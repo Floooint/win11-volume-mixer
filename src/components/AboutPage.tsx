@@ -81,7 +81,7 @@ function Sponsor() {
   );
 }
 
-function AboutContent() {
+function AboutContent({ onQuickStart }: { onQuickStart: () => void }) {
   const [name, setName] = useState("");
   const [version, setVersion] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -125,6 +125,17 @@ function AboutContent() {
           >
             <Ripple />
             {t.about.revealSettings}
+          </button>
+        </div>
+        <div className="flex min-h-7 items-center justify-between gap-3">
+          <span className="shrink-0 text-muted-foreground">{t.about.quickstart}</span>
+          <button
+            type="button"
+            onClick={onQuickStart}
+            className="relative isolate rounded-md px-1.5 py-0.5 text-primary hover:bg-accent"
+          >
+            <Ripple />
+            {t.quickstart.reopen}
           </button>
         </div>
         <div className="flex min-h-7 items-center justify-between gap-3">
@@ -209,10 +220,10 @@ function AboutContent() {
 }
 
 /** 设置窗口的“关于”页：版本、作者、链接、赞助与致谢。 */
-export function AboutPage() {
+export function AboutPage({ onQuickStart }: { onQuickStart: () => void }) {
   return (
     <div className="mt-1.5 rounded-lg border border-border bg-card p-3.5">
-      <AboutContent />
+      <AboutContent onQuickStart={onQuickStart} />
     </div>
   );
 }

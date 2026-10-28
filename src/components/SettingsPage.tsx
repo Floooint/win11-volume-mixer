@@ -118,7 +118,7 @@ function ModesDescription({ current }: { current: WindowPolicy }) {
   );
 }
 
-const THEMES: SelectOption<ThemeMode>[] = [
+export const THEMES: SelectOption<ThemeMode>[] = [
   { value: "system", label: t.common.followSystem, icon: Contrast },
   { value: "light", label: t.settings.themes.light, icon: Sun },
   { value: "dark", label: t.settings.themes.dark, icon: Moon },
@@ -128,7 +128,7 @@ const THEMES: SelectOption<ThemeMode>[] = [
  * 强调色：第一个色块为“跟随系统”，其余为预设色，最后是自定义颜色。
  * 预设色按深浅主题调整亮度；自定义颜色原样使用（见 src/lib/accent.ts）。
  */
-function AccentPicker({
+export function AccentPicker({
   value,
   onChange,
   onPreview,
@@ -191,7 +191,7 @@ function AccentPicker({
   );
 }
 
-const TRAY_STYLES: SelectOption<TrayStyle>[] = [
+export const TRAY_STYLES: SelectOption<TrayStyle>[] = [
   { value: "speaker", label: t.settings.trayStyles.speaker, icon: Volume2 },
   { value: "headphones", label: t.settings.trayStyles.headphones, icon: Headphones },
   { value: "note", label: t.settings.trayStyles.note, icon: Music },
@@ -335,8 +335,8 @@ const POPUP_SPEEDS: SelectOption<PopupSpeed>[] = [
 ];
 
 /** 与后端 `config::WHEEL_STEP_RANGE` 保持一致。 */
-const MIN_WHEEL_STEP = 1;
-const MAX_WHEEL_STEP = 100;
+export const MIN_WHEEL_STEP = 1;
+export const MAX_WHEEL_STEP = 100;
 
 /** 与后端 `SMART_SECONDS_RANGE` 保持一致。 */
 const MIN_SECONDS = 10;
@@ -355,7 +355,7 @@ const WIDTH_STEP = 10;
  * 窗口宽度：拖动时只更新显示的数字，松手后保存并调整窗口（键盘调节时 Radix 在按键松开时触发 `onValueCommit`）。
  * 点击数字可直接输入宽度，回车或失焦确认，Esc 取消，↑ / ↓ 每次调 1。
  */
-function WidthSetting({
+export function WidthSetting({
   value,
   defaultValue,
   onCommit,
@@ -460,9 +460,9 @@ function WidthValue({ value, onCommit }: { value: number; onCommit: (width: numb
 }
 
 /**
- * 开机自启。状态直接读写系统中的注册，不经过设置文件。首次运行时在主界面询问，没有默认值。
+ * 开机自启。状态直接读写系统中的注册，不经过设置文件。首次运行时在快速入门中选择，没有默认值。
  */
-function AutostartSetting() {
+export function AutostartSetting() {
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -528,7 +528,7 @@ type TitleBarPatch = Partial<
   Pick<Settings, "showPinButton" | "showGroupButton" | "showSceneButton" | "showSettingsButton">
 >;
 
-function TitleBarButtons({
+export function TitleBarButtons({
   pin,
   group,
   scene,
@@ -753,7 +753,14 @@ const PAGES: { key: PageKey; label: string; icon: LucideIcon }[] = [
  * 设置页，在单独的设置窗口中显示（见 src-tauri/src/settings_window.rs）：左侧目录，
  * 右侧为当前一页，内容超出时滚动。每页分成几张卡片，依赖上一项的设置缩进挂在它下面。
  */
-export function SettingsPage({ onClose }: { onClose: () => void }) {
+export function SettingsPage({
+  onClose,
+  onQuickStart,
+}: {
+  onClose: () => void;
+  /** “关于”页重新打开快速入门。 */
+  onQuickStart: () => void;
+}) {
   const settings = useSettingsStore((s) => s.settings);
   const defaults = useSettingsStore((s) => s.defaults);
   const error = useSettingsStore((s) => s.error);
@@ -1240,7 +1247,7 @@ export function SettingsPage({ onClose }: { onClose: () => void }) {
           </>
         );
       case "about":
-        return <AboutPage />;
+        return <AboutPage onQuickStart={onQuickStart} />;
     }
   };
 

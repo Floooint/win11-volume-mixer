@@ -6,6 +6,7 @@
 //!
 //! 流程：[`open`] 创建窗口（初始隐藏）→ 前端首帧渲染后调用 [`ready`] → 后端定位并显示。
 //! 主窗口宽度变化时 [`follow`] 跟着重新定位。
+//! 设置中没有记下看过快速入门时，同一个窗口先显示快速入门（[`request_quickstart`]），在里面改的就是设置。
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -23,6 +24,12 @@ const GAP: f64 = 8.0;
 /// 快捷键要求打开设置时主窗口还在创建中：等主窗口显示后再打开（见 `window::ready`）。
 static REQUESTED: AtomicBool = AtomicBool::new(false);
 
+/// 还没看过快速入门：下一次打开的设置窗口显示快速入门（见 [`request_quickstart`]）。
+static QUICKSTART: AtomicBool = AtomicBool::new(false);
+
+/// 当前的设置窗口是为快速入门打开的：关闭时记下已经看过（见 [`destroy`]）。
+static SHOWING_QUICKSTART: AtomicBool = AtomicBool::new(false);
+
 /// 正在创建设置窗口：`build` 返回前按标签查不到窗口，期间也算打开着，
 /// 避免快速连点时建出两个窗口，或主窗口在此期间因失焦收起。
 static CREATING: AtomicBool = AtomicBool::new(false);
@@ -34,6 +41,12 @@ pub fn is_open<R: Runtime, M: Manager<R>>(manager: &M) -> bool {
 /// 记下“要打开设置窗口”，由 [`open_requested`] 在主窗口显示后打开。
 pub fn request() {
     REQUESTED.store(true, Ordering::SeqCst);
+}
+
+/// 还没看过快速入门（`Settings::quickstart_done`）时启动调用：主窗口显示后，在它旁边打开显示快速入门的设置窗口。
+pub fn request_quickstart() {
+    QUICKSTART.store(true, Ordering::SeqCst);
+    request();
 }
 
 /// 有待处理的打开请求、且主窗口已显示时打开设置窗口。
@@ -134,8 +147,24 @@ pub fn destroy<R: Runtime, M: Manager<R>>(manager: &M) {
     crate::details::hide_if_anchored(manager, LABEL);
     let _ = window.destroy();
     notify(manager, false);
+    // 快速入门以任何方式结束（开始使用、跳过、关闭、主窗口收起）都记为已看过，之后启动不再显示。
+    if SHOWING_QUICKSTART.swap(false, Ordering::SeqCst)
+        && let Err(e) = manager
+            .state::<crate::config::Config>()
+            .update(|s| s.quickstart_done = true)
+    {
+        eprintln!("[settings] 记录已看过快速入门失败：{}", e.message);
+    }
     if let Some(main) = manager.get_webview_window(MAIN) {
         let _ = main.set_always_on_top(crate::window::pin_mode(manager).always_on_top());
+    }
+    // 显示快速入门时主窗口一直不因失焦收起（见 `window::init`），关闭快速入门后恢复。
+    // 还要在主界面询问开机自启时（旧版本升级上来）保持不收起，等回答后再恢复。
+    if !manager
+        .state::<crate::config::Config>()
+        .read(|s| s.autostart_prompt)
+    {
+        crate::window::release_hold(manager);
     }
 }
 
@@ -158,10 +187,14 @@ fn create<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     config.max_width = None;
     config.visible = false;
     config.always_on_top = true;
+    // 前端据此先显示快速入门（见 src/App.tsx 的 `SettingsWindow`）。
+    let quickstart = QUICKSTART.swap(false, Ordering::SeqCst);
     let window = WebviewWindowBuilder::from_config(app, &config)?
         .additional_browser_args(&crate::window::browser_args_for(app))
         .theme(crate::window::theme_for(app))
+        .initialization_script(format!("window.__QUICKSTART__ = {quickstart};"))
         .build()?;
+    SHOWING_QUICKSTART.store(quickstart, Ordering::SeqCst);
     // 与主窗口相同的右键菜单（复制文字等）。
     let _ = window.with_webview(move |webview| {
         crate::context_menu::install(&webview.controller(), &webview.environment())

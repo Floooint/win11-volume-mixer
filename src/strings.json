@@ -410,6 +410,7 @@
     "releases": "下载新版本",
     "settingsFile": "设置文件",
     "revealSettings": "在文件夹中显示",
+    "quickstart": "快速入门",
     "debugPanel": "调试面板",
     "debugMain": "主窗口",
     "debugSettings": "设置窗口",
@@ -439,5 +440,33 @@
       "earTrumpet": "显示系统音量浮层与托盘滚轮",
       "windhawk": "显示系统音量浮层与托盘滚轮"
     }
+  },
+
+  "quickstart": {
+    "title": "快速入门",
+    "steps": {
+      "welcome": "托盘图标与外观",
+      "main": "主窗口",
+      "wheel": "托盘与任务栏",
+      "shortcuts": "快捷键",
+      "done": "完成"
+    },
+    "welcome": "欢迎使用[wave][rainbow]更优雅的音量控制器[/][/]！",
+    "trayLead": "按照下图 将托盘图标移到任务栏上",
+    "trayWaiting": "隐藏在后台",
+    "trayDone": "已在任务栏上",
+    "trayOpenSettings": "打开任务栏设置",
+    "mainLead": "根据喜好调整",
+    "wheelLead": "在[b]任务栏[/]上滚动滚轮试试",
+    "shortcutsTitle": "设置快捷键",
+    "shortcutsLead": "可留空暂不设置",
+    "doneTitle": "[rainbow]完成了！[/]",
+    "doneLead": "[b]右键[/]右侧主窗口上的应用可隐藏、重命名不需要的应用\n单击托盘图标打开主窗口，更多选项在设置中",
+    "skip": "跳过",
+    "prev": "上一步",
+    "next": "下一步",
+    "finish": "开始使用",
+    "close": "关闭快速入门",
+    "reopen": "重新打开"
   }
 }

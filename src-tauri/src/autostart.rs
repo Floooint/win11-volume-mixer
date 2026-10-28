@@ -4,7 +4,7 @@
 //! - 覆盖安装时安装包默认先卸载旧版本，旧版的卸载程序会删掉 Run 项；
 //! - 便携版文件名带版本号，换成新版后 Run 项仍指向旧文件。
 //!
-//! 首次运行时不自动开启，而是打开窗口询问（见 `Settings::autostart_prompt`）。
+//! 首次运行时不自动开启，而是在快速入门的最后一步选择（见 `settings_window::request_quickstart`）。
 
 use std::path::{Path, PathBuf};
 
@@ -134,7 +134,7 @@ fn decide(
         (Some(true), Some(_)) => Repair::Nothing,
         (None, Some(p)) if replaceable(p) => Repair::Adopt { register: !ours(p) },
         (None, Some(_)) => Repair::Nothing,
-        // 首次运行时窗口本来就会询问。
+        // 首次运行时在快速入门中选择。
         (None, None) if first_run => Repair::Nothing,
         (None, None) => Repair::Ask,
     }
@@ -308,7 +308,7 @@ mod tests {
         assert_eq!(
             run(None, None, true),
             Repair::Nothing,
-            "首次运行本来就会询问"
+            "首次运行时在快速入门中选择"
         );
     }
 }

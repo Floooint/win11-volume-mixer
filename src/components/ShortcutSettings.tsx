@@ -64,8 +64,11 @@ const SHORTCUTS: { key: ShortcutKey; action: ShortcutAction; title: string; icon
   },
 ];
 
-/** 全局快捷键：各项分别设置，默认都不设置。注册失败（被占用）的显示原因。 */
-export function ShortcutSettings() {
+/**
+ * 全局快捷键：各项分别设置，默认都不设置。注册失败（被占用）的显示原因。
+ * `hideNextOutput`：不显示“切换到下一个常用设备”（快速入门中还没设置常用设备，这一项只会置灰）。
+ */
+export function ShortcutSettings({ hideNextOutput = false }: { hideNextOutput?: boolean }) {
   const settings = useSettingsStore((s) => s.settings);
   const save = useSettingsStore((s) => s.save);
   const [errors, setErrors] = useState<ShortcutError[]>([]);
@@ -74,10 +77,11 @@ export function ShortcutSettings() {
 
   if (!settings) return null;
   const quickSwitch = settings.outputQuickSwitch && settings.favoriteOutputs.length > 0;
+  const shown = SHORTCUTS.filter(({ action }) => !(hideNextOutput && action === "nextOutput"));
 
   return (
     <>
-      {SHORTCUTS.map(({ key, action, title, icon, help }) => {
+      {shown.map(({ key, action, title, icon, help }) => {
         const error = errors.find((e) => e.action === action)?.message;
         return (
           <SettingRow

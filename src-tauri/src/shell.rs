@@ -63,7 +63,7 @@ pub fn open_url(url: &str) -> AppResult<()> {
     shell_open(HSTRING::from(url), None)
 }
 
-/// 可以打开的系统声音设置。前两项与任务栏音量图标右键菜单中的相同。
+/// 可以打开的系统设置。前两项与任务栏音量图标右键菜单中的相同。
 #[derive(Debug, Clone, Copy, serde::Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum SystemSettingsPage {
@@ -73,6 +73,8 @@ pub enum SystemSettingsPage {
     Sound,
     /// 控制面板中的“声音”对话框（播放、录制、声音、通信），即 Windows 设置里的“更多声音设置”。
     SoundControlPanel,
+    /// Windows 设置：个性化 › 任务栏，其中“其他系统托盘图标”可以把本程序的图标放到任务栏上（快速入门）。
+    Taskbar,
 }
 
 /// 打开指定的系统声音设置。只开放固定的几个地址，前端不能传入任意地址或命令。
@@ -86,6 +88,7 @@ pub fn open_system_settings(page: SystemSettingsPage) -> AppResult<()> {
             HSTRING::from("control.exe"),
             Some(HSTRING::from("mmsys.cpl")),
         ),
+        SystemSettingsPage::Taskbar => shell_open(HSTRING::from("ms-settings:taskbar"), None),
     }
 }
 

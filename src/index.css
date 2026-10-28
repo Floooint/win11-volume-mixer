@@ -231,3 +231,185 @@
     --rainbow-shift: 360deg;
   }
 }
+
+/*
+ * 快速入门第一步的示意动画（src/components/QuickStart.tsx 的 TrayDemo）：点开任务栏右侧的 ^，
+ * 把音量图标从隐藏的图标中拖到任务栏上，5 秒一轮。
+ * 位置都按距演示区右边、下边的像素写定（演示区宽度随窗口变化，任务栏的图标靠右排列）：
+ * 任务栏高 44，从右往左依次为时间（宽 36）、Wi-Fi（16）、放图标的位置（22）、^（26），
+ * 两边留 16、相互间隔 12。隐藏的图标浮在 ^ 的正上方，中间一个是音量图标。
+ * 鼠标是一个尺寸为 0 的点（指针尖端），这里的位置就是尖端所在的位置。
+ * 系统开启“减少动画”时停在点开 ^、指向音量图标的一帧。
+ */
+.qs-demo {
+  background: linear-gradient(160deg, #6f97c8, #a387c9);
+}
+
+@media (prefers-color-scheme: dark) {
+  .qs-demo {
+    background: linear-gradient(160deg, #22406a, #4a2f6a);
+  }
+}
+
+.qs-demo-clock {
+  right: 16px;
+  bottom: 0;
+}
+
+.qs-demo-wifi {
+  right: 64px;
+  bottom: 14px;
+}
+
+.qs-demo-slot {
+  right: 92px;
+  bottom: 11px;
+  opacity: 0;
+  animation: qs-demo-slot 5s infinite;
+}
+
+.qs-demo-chevron {
+  right: 126px;
+  bottom: 9px;
+  background: color-mix(in oklch, var(--foreground) 14%, transparent);
+  animation: qs-demo-chevron 5s infinite;
+}
+
+/* 宽 98、高 38，水平中心与 ^ 对齐，中间一格的中心在（139, 71）。 */
+.qs-demo-flyout {
+  right: 90px;
+  bottom: 52px;
+  animation: qs-demo-flyout 5s infinite;
+}
+
+.qs-demo-source {
+  animation: qs-demo-source 5s infinite;
+}
+
+.qs-demo-cursor {
+  right: 136px;
+  bottom: 69px;
+  animation: qs-demo-cursor 5s infinite;
+}
+
+/* 拖动中的图标：中心在指针尖端左上方一点，与 Windows 拖动托盘图标时一样半透明。 */
+.qs-demo-ghost {
+  opacity: 0;
+  animation: qs-demo-ghost 5s infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .qs-demo * {
+    animation: none !important;
+  }
+}
+
+@keyframes qs-demo-cursor {
+  0% {
+    right: 40px;
+    bottom: 104px;
+    animation-timing-function: ease-in-out;
+  }
+  /* 点击 ^ */
+  8%,
+  11% {
+    right: 136px;
+    bottom: 20px;
+    animation-timing-function: ease-in-out;
+  }
+  /* 移到隐藏的图标中的音量图标上，按住 */
+  20%,
+  24% {
+    right: 136px;
+    bottom: 69px;
+    animation-timing-function: ease-in-out;
+  }
+  /* 拖到任务栏上松开 */
+  56%,
+  64% {
+    right: 100px;
+    bottom: 20px;
+    animation-timing-function: ease-in-out;
+  }
+  80%,
+  100% {
+    right: 40px;
+    bottom: 104px;
+  }
+}
+
+@keyframes qs-demo-chevron {
+  0%,
+  9% {
+    background: transparent;
+  }
+  10%,
+  62% {
+    background: color-mix(in oklch, var(--foreground) 14%, transparent);
+  }
+  66%,
+  100% {
+    background: transparent;
+  }
+}
+
+@keyframes qs-demo-flyout {
+  0%,
+  10% {
+    opacity: 0;
+    translate: 0 6px;
+  }
+  14%,
+  60% {
+    opacity: 1;
+    translate: 0 0;
+  }
+  65%,
+  100% {
+    opacity: 0;
+    translate: 0 6px;
+  }
+}
+
+@keyframes qs-demo-source {
+  0%,
+  24% {
+    opacity: 1;
+  }
+  25%,
+  95% {
+    opacity: 0.15;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes qs-demo-ghost {
+  0%,
+  24% {
+    opacity: 0;
+  }
+  25%,
+  56% {
+    opacity: 0.85;
+  }
+  58%,
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes qs-demo-slot {
+  0%,
+  56% {
+    opacity: 0;
+  }
+  58%,
+  92% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}

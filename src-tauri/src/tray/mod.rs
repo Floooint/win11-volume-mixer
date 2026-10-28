@@ -5,6 +5,7 @@
 
 mod glyph;
 mod osd;
+mod promoted;
 mod theme;
 mod wheel;
 
@@ -225,6 +226,7 @@ pub fn set_prewarm(app: &AppHandle, enabled: bool) {
 }
 
 /// 音量快捷键：按“每格音量”调节系统音量 / 切换静音，浮层和提示音与托盘滚轮相同。
+pub use promoted::is_promoted;
 pub use wheel::{adjust_master, toggle_mute};
 
 /// 托盘图标的位置（物理像素），取不到时为 `None`。

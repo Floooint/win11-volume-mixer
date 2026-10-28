@@ -1,8 +1,9 @@
 import * as TooltipPrimitive from "@radix-ui/react-tooltip";
 import { MotionConfig } from "motion/react";
-import { type ReactNode, useEffect, useLayoutEffect } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useState } from "react";
 import { commands } from "@/bindings";
 import { MainPage } from "@/components/MainPage";
+import { QuickStart } from "@/components/QuickStart";
 import { SettingsPage } from "@/components/SettingsPage";
 import { useApplyAccent, useSystemAccent } from "@/lib/accent";
 import { markOpen } from "@/lib/open-timing";
@@ -55,9 +56,27 @@ export function SettingsWindow() {
     return () => cancelAnimationFrame(frame);
   }, [loaded]);
 
+  // 还没看过快速入门时后端注入 `__QUICKSTART__`，先显示快速入门，结束后直接关闭窗口；
+  // 从“关于”页重新打开的，结束后回到设置。
+  const [quickstart, setQuickstart] = useState<"first" | "again" | null>(
+    window.__QUICKSTART__ ? "first" : null,
+  );
+  const close = () => void commands.closeSettingsWindow();
+
   return (
     <WindowShell>
-      <SettingsPage onClose={() => void commands.closeSettingsWindow()} />
+      {quickstart ? (
+        <QuickStart onClose={quickstart === "first" ? close : () => setQuickstart(null)} />
+      ) : (
+        <SettingsPage onClose={close} onQuickStart={() => setQuickstart("again")} />
+      )}
     </WindowShell>
   );
+}
+
+declare global {
+  interface Window {
+    /** 设置窗口先显示快速入门（src-tauri/src/settings_window.rs 创建窗口时注入）。 */
+    __QUICKSTART__?: boolean;
+  }
 }

@@ -346,12 +346,15 @@ pub struct Settings {
     pub wheel_osd: bool,
     /// 托盘图标颜色 `#RRGGBB`；`None` 表示跟随任务栏深浅色（深色任务栏为白色，浅色为黑色）。
     pub tray_color: Option<String>,
-    /// 还没询问过是否开机自启：首次运行或旧版本升级上来（见 `autostart::repair`）时为 `true`，
+    /// 还没询问过是否开机自启：旧版本升级上来、注册已被删掉（见 `autostart::repair`）时为 `true`，
     /// 启动时据此打开窗口、主界面弹出询问，回答后清除。
     pub autostart_prompt: bool,
     /// 用户在本程序中选择的开机自启，启动时据此修复被安装包删掉或路径过时的注册（见 `autostart.rs`）。
     /// `None` 表示还没记录过（0.3.0 及以前的设置文件）。只由后端修改，`set_settings` 不覆盖。
     pub autostart: Option<bool>,
+    /// 已经看过快速入门。没有这一项（新装，或从没有快速入门的旧版本升级上来）时启动后显示快速入门，
+    /// 关闭后记为 `true`。只记在设置文件中，删掉设置文件就会重新显示。只由后端修改，`set_settings` 不覆盖。
+    pub quickstart_done: bool,
     /// 主界面用常用设备按钮代替设备名，点击即切换。
     pub output_quick_switch: bool,
     /// 常用输出设备，按按钮顺序排列，最多 `MAX_FAVORITE_OUTPUTS` 个。
@@ -421,6 +424,7 @@ impl Default for Settings {
             tray_color: None,
             autostart_prompt: false,
             autostart: None,
+            quickstart_done: false,
             output_quick_switch: false,
             favorite_outputs: Vec::new(),
             output_button_style: OutputButtonStyle::default(),
@@ -632,10 +636,6 @@ impl Config {
             })
             .unwrap_or_default();
         settings = settings.normalized();
-        // 升级前的设置文件没有这一项，按默认值（已询问过）处理，不再打扰老用户。
-        if first_run {
-            settings.autostart_prompt = true;
-        }
 
         // 仅用于对比测量，不写回文件。
         match std::env::var("VOLUME_MIXER_WINDOW").as_deref() {
@@ -944,6 +944,7 @@ mod tests {
             tray_color: Some("#FFFFFF".into()),
             autostart_prompt: false,
             autostart: Some(true),
+            quickstart_done: true,
             output_quick_switch: true,
             favorite_outputs: vec![FavoriteOutput {
                 id: "dev".into(),
@@ -966,7 +967,7 @@ mod tests {
         };
         assert_eq!(
             serde_json::to_string(&settings).unwrap(),
-            r##"{"windowPolicy":"smart","smartReleaseSeconds":60,"prewarmOnHover":false,"volumeFeedback":false,"animationFps":120,"popupDirection":"fromTop","popupStyle":"slideFromEdge","popupSpeed":"slow","windowWidth":400,"masterAtBottom":true,"appsReversed":true,"showTitle":true,"showPinButton":true,"showGroupButton":false,"showSceneButton":true,"showSettingsButton":false,"hardwareAcceleration":true,"theme":"dark","accent":"#744DA9","pinnedApps":[],"hiddenApps":[],"groups":[],"appAliases":[],"scenes":[],"hiddenOutputs":[],"outputAliases":[],"trayStyle":"number","taskbarWheel":true,"wheelStep":4,"wheelFeedback":false,"wheelFeedbackQuietWhenPlaying":true,"wheelOsd":true,"trayColor":"#FFFFFF","autostartPrompt":false,"autostart":true,"outputQuickSwitch":true,"favoriteOutputs":[{"id":"dev","name":"耳机","icon":"headset"}],"outputButtonStyle":"compact","outputButtonName":true,"outputButtonIcon":false,"outputMoreButton":true,"shortcutToggleWindow":"Ctrl+Alt+V","shortcutOpenSettings":null,"shortcutNextOutput":null,"shortcutVolumeUp":null,"shortcutVolumeDown":null,"shortcutToggleMute":"Ctrl+Alt+M","recordAppHistory":false,"seenApps":[],"seenOutputs":[]}"##
+            r##"{"windowPolicy":"smart","smartReleaseSeconds":60,"prewarmOnHover":false,"volumeFeedback":false,"animationFps":120,"popupDirection":"fromTop","popupStyle":"slideFromEdge","popupSpeed":"slow","windowWidth":400,"masterAtBottom":true,"appsReversed":true,"showTitle":true,"showPinButton":true,"showGroupButton":false,"showSceneButton":true,"showSettingsButton":false,"hardwareAcceleration":true,"theme":"dark","accent":"#744DA9","pinnedApps":[],"hiddenApps":[],"groups":[],"appAliases":[],"scenes":[],"hiddenOutputs":[],"outputAliases":[],"trayStyle":"number","taskbarWheel":true,"wheelStep":4,"wheelFeedback":false,"wheelFeedbackQuietWhenPlaying":true,"wheelOsd":true,"trayColor":"#FFFFFF","autostartPrompt":false,"autostart":true,"quickstartDone":true,"outputQuickSwitch":true,"favoriteOutputs":[{"id":"dev","name":"耳机","icon":"headset"}],"outputButtonStyle":"compact","outputButtonName":true,"outputButtonIcon":false,"outputMoreButton":true,"shortcutToggleWindow":"Ctrl+Alt+V","shortcutOpenSettings":null,"shortcutNextOutput":null,"shortcutVolumeUp":null,"shortcutVolumeDown":null,"shortcutToggleMute":"Ctrl+Alt+M","recordAppHistory":false,"seenApps":[],"seenOutputs":[]}"##
         );
     }
 
@@ -983,6 +984,7 @@ mod tests {
         assert!(settings.output_button_name && settings.output_button_icon);
         assert_eq!(settings.output_button_style, OutputButtonStyle::Segmented);
         assert_eq!(settings.shortcut_toggle_window, None);
+        assert!(!settings.quickstart_done, "旧版本升级上来也要显示快速入门");
     }
 
     #[test]

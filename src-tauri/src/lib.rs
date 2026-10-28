@@ -71,6 +71,7 @@ fn specta_builder() -> Builder<tauri::Wry> {
             commands::remove_app_history,
             commands::clear_output_history,
             commands::open_system_settings,
+            commands::is_tray_icon_promoted,
             commands::open_devtools,
         ])
         .events(collect_events![
@@ -166,9 +167,20 @@ pub fn run() {
             accent::watch(app.handle());
             tray::create(app)?;
             shortcuts::apply(app.handle());
-            // 首次运行或旧版本升级上来、需要询问是否开机自启时打开窗口（平时启动只在托盘）。
-            let ask = app.state::<config::Config>().read(|s| s.autostart_prompt);
-            window::init(app.handle(), ask, tray::rect(app.handle()))?;
+            // 设置中没有记下看过快速入门（新装、删掉了设置文件、从旧版本升级上来）时打开窗口和
+            // 快速入门；需要询问是否开机自启时打开窗口，在主界面询问。平时启动只在托盘。
+            let config = app.state::<config::Config>();
+            let quickstart = !config.read(|s| s.quickstart_done);
+            let ask = config.read(|s| s.autostart_prompt);
+            if quickstart {
+                settings_window::request_quickstart();
+                // 开机自启在快速入门最后一步选择，主界面不再同时询问。没选就关掉快速入门的，
+                // 下次启动时 `autostart::repair` 会重新要求询问。
+                if ask && let Err(e) = config.update(|s| s.autostart_prompt = false) {
+                    eprintln!("[startup] 保存设置失败：{}", e.message);
+                }
+            }
+            window::init(app.handle(), quickstart || ask, tray::rect(app.handle()))?;
             Ok(())
         })
         .build(tauri::generate_context!())

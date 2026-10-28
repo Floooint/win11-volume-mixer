@@ -104,7 +104,7 @@ pub struct WindowState {
     /// 且同一数据目录下参数必须一致，因此整个程序运行期间固定使用这个值，改设置后重启生效。
     hardware_acceleration: OnceLock<bool>,
     pin: Mutex<PinMode>,
-    /// 首次运行时自动打开的窗口在回答“是否开机自启”之前不因失焦隐藏：
+    /// 启动时自动打开的窗口（快速入门、询问开机自启）在关闭快速入门或回答询问之前不因失焦隐藏：
     /// 启动程序的窗口（如安装程序）随后可能夺回焦点，询问会一闪而过。
     hold_open: AtomicBool,
 }
@@ -612,7 +612,7 @@ fn disable_system_transitions<R: Runtime>(window: &WebviewWindow<R>) {
 }
 
 /// 启动时调用：常驻和智能模式下预先创建窗口，首次打开也能立即显示。
-/// `show` 为 `true` 时（需要询问开机自启）创建后立即在托盘位置 `tray` 附近显示。
+/// `show` 为 `true` 时（显示快速入门、需要询问开机自启）创建后立即在托盘位置 `tray` 附近显示。
 pub fn init<R: Runtime>(app: &AppHandle<R>, show: bool, tray: Option<Rect>) -> tauri::Result<()> {
     let policy = policy(app);
     eprintln!("[window] 运行模式：{policy:?}");
@@ -1356,7 +1356,7 @@ pub fn set_pin_mode<R: Runtime>(window: &WebviewWindow<R>, mode: PinMode) {
     }
 }
 
-/// 已回答首次运行的询问，窗口恢复失焦自动隐藏。
+/// 已关闭快速入门或回答了开机自启的询问，窗口恢复失焦自动隐藏。
 pub fn release_hold<R: Runtime, M: Manager<R>>(manager: &M) {
     manager
         .state::<WindowState>()

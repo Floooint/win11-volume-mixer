@@ -1,0 +1,494 @@
+import {
+  ArrowDownToLine,
+  ArrowUpDown,
+  Bell,
+  Check,
+  ChevronUp,
+  Heading,
+  Lightbulb,
+  PanelTop,
+  Monitor,
+  Mouse,
+  Palette,
+  Shapes,
+  SlidersVertical,
+  SunMoon,
+  Volume2,
+  Wifi,
+  X,
+} from "lucide-react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { commands } from "@/bindings";
+import { IconButton } from "@/components/IconButton";
+import { RichText } from "@/components/RichText";
+import { Ripple } from "@/components/Ripple";
+import {
+  NumberInput,
+  Select,
+  SettingRow,
+  SettingsGroup,
+  SubSettings,
+  Switch,
+} from "@/components/SettingControls";
+import {
+  AccentPicker,
+  AutostartSetting,
+  MAX_WHEEL_STEP,
+  MIN_WHEEL_STEP,
+  THEMES,
+  TitleBarButtons,
+  TRAY_STYLES,
+  WidthSetting,
+} from "@/components/SettingsPage";
+import { ShortcutSettings } from "@/components/ShortcutSettings";
+import { cn } from "@/lib/utils";
+import { t } from "@/lib/strings";
+import { useSettingsStore } from "@/stores/settings";
+
+const STEPS = ["welcome", "main", "wheel", "shortcuts", "done"] as const;
+type Step = (typeof STEPS)[number];
+
+/**
+ * 快速入门：设置中没有记下看过（`quickstartDone`）时，启动后在设置窗口中显示（见 src-tauri/src/settings_window.rs），
+ * 关闭后记为看过；之后可在“关于”页重新打开。
+ * 改的就是设置，立即保存生效，旁边的主窗口和托盘图标随之变化，所以不另做预览。
+ * 关闭、跳过都保留已经改过的设置；点“开始使用”时记下开机自启的选择，之后启动不再询问。
+ */
+export function QuickStart({ onClose }: { onClose: () => void }) {
+  const [index, setIndex] = useState(0);
+  const step = STEPS[index];
+  const last = index === STEPS.length - 1;
+
+  const finish = async () => {
+    await commands.setAutostart(await commands.getAutostart());
+    onClose();
+  };
+
+  return (
+    <div className="flex h-full flex-col">
+      <header className="flex shrink-0 items-center justify-between gap-1 pt-3 pr-2 pb-1 pl-4">
+        <h1 className="text-sm font-semibold">{t.quickstart.title}</h1>
+        <IconButton label={t.quickstart.close} onClick={onClose}>
+          <X size={16} />
+        </IconButton>
+      </header>
+      <StepBar index={index} onSelect={setIndex} />
+      {/* 以步骤为 key：切换时滚动位置回到顶部，并播放淡入动画。 */}
+      <div key={step} className="scroll-area min-h-0 flex-1 overflow-y-auto motion-safe:animate-page-in">
+        <div className="flex min-w-0 flex-col pr-2 pb-4 pl-4">
+          <StepContent step={step} />
+        </div>
+      </div>
+      <footer className="flex shrink-0 items-center gap-2 border-t border-border px-4 py-3">
+        {!last && (
+          <button
+            type="button"
+            onClick={onClose}
+            className="relative isolate rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
+          >
+            <Ripple />
+            {t.quickstart.skip}
+          </button>
+        )}
+        <span className="flex-1" />
+        {index > 0 && (
+          <FooterButton onClick={() => setIndex(index - 1)}>{t.quickstart.prev}</FooterButton>
+        )}
+        <FooterButton primary onClick={() => (last ? void finish() : setIndex(index + 1))}>
+          {last ? t.quickstart.finish : t.quickstart.next}
+        </FooterButton>
+      </footer>
+    </div>
+  );
+}
+
+/** 每块的填充时长；一次跨过多块时（点击后面的步骤）逐块依次填充，每块晚这么久开始。 */
+const FILL_MS = 220;
+
+/**
+ * 步骤条：每步一块，已到达的块填上强调色，文字在色块上。前进时强调色从左往右铺进下一块，
+ * 后退时从右往左退出。系统开启“减少动画”时直接切换。
+ */
+function StepBar({ index, onSelect }: { index: number; onSelect: (index: number) => void }) {
+  // 上一次的步骤：据此算出这次要变化的是哪几块、各自的先后顺序。
+  const previous = useRef(index);
+  useEffect(() => {
+    previous.current = index;
+  }, [index]);
+  const from = previous.current;
+  /** 第 i 块开始变化前等待的时间：离起点越远越晚。 */
+  const delay = (i: number) =>
+    index > from && i > from && i <= index
+      ? (i - from - 1) * FILL_MS
+      : index < from && i > index && i <= from
+        ? (from - i) * FILL_MS
+        : 0;
+
+  return (
+    <nav aria-label={t.quickstart.title} className="flex shrink-0 gap-1 px-4 pt-1 pb-3">
+      {STEPS.map((key, i) => {
+        const filled = i <= index;
+        const style = { transitionDelay: `${delay(i)}ms`, transitionDuration: `${FILL_MS}ms` };
+        return (
+          <button
+            key={key}
+            type="button"
+            aria-current={i === index ? "step" : undefined}
+            onClick={() => onSelect(i)}
+            className={cn(
+              "relative isolate flex h-7 min-w-0 flex-1 items-center justify-center overflow-hidden px-1 text-xs",
+              // 只有两端是圆角，整条看起来是一根分段的进度条。
+              "first:rounded-l-md last:rounded-r-md",
+              "bg-muted-foreground/12 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:outline-none",
+              !filled && "hover:bg-muted-foreground/20",
+            )}
+          >
+            <span
+              aria-hidden
+              style={style}
+              className={cn(
+                "absolute inset-0 -z-10 bg-primary motion-safe:transition-transform motion-safe:ease-out",
+                // 前进时从左边铺开，后退时向左收回。
+                "origin-left",
+                filled ? "scale-x-100" : "scale-x-0",
+              )}
+            />
+            <span
+              style={style}
+              className={cn(
+                "truncate motion-safe:transition-colors",
+                filled ? "text-primary-foreground" : "text-muted-foreground",
+                i === index && "font-semibold",
+              )}
+            >
+              {t.quickstart.steps[key]}
+            </span>
+          </button>
+        );
+      })}
+    </nav>
+  );
+}
+
+function FooterButton({
+  primary,
+  onClick,
+  children,
+}: {
+  primary?: boolean;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={cn(
+        "relative isolate h-8 rounded-md px-4 text-sm",
+        "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:outline-none",
+        primary
+          ? "bg-primary font-medium text-primary-foreground hover:bg-primary/90"
+          : "border border-border bg-card hover:bg-accent",
+      )}
+    >
+      <Ripple />
+      {children}
+    </button>
+  );
+}
+
+/** 每一步的标题，说明放在下面第一行（见 `Lead`）。 */
+function Heading2({ title, lead }: { title: string; lead: string }) {
+  return (
+    <>
+      <h2 className="px-1 text-lg font-semibold">
+        <RichText text={title} />
+      </h2>
+      <Lead text={lead} />
+    </>
+  );
+}
+
+/**
+ * 一段说明：强调色的浅底、左侧竖条和灯泡图标，比设置项更醒目。
+ * 文案中的 `\n` 换行（与“关于”页的赞助文案相同）；多行时灯泡对齐第一行。
+ */
+function Lead({ text }: { text: string }) {
+  return (
+    <p className="relative mt-1.5 flex items-start gap-2.5 overflow-hidden rounded-lg border border-primary/35 bg-primary/10 py-2.5 pr-3.5 pl-4 font-medium">
+      <span aria-hidden className="absolute inset-y-0 left-0 w-1 bg-primary" />
+      <Lightbulb size={18} aria-hidden className="mt-px shrink-0 text-primary" />
+      <span className="min-w-0 leading-relaxed whitespace-pre-line">
+        <RichText text={text} />
+      </span>
+    </p>
+  );
+}
+
+function StepContent({ step }: { step: Step }) {
+  const settings = useSettingsStore((s) => s.settings);
+  const defaults = useSettingsStore((s) => s.defaults);
+  const save = useSettingsStore((s) => s.save);
+  const preview = useSettingsStore((s) => s.preview);
+  if (!settings) return null;
+  const s = settings;
+
+  switch (step) {
+    // 第一页：把托盘图标放到任务栏上，再选外观。
+    case "welcome":
+      return (
+        <>
+          <Heading2 title={t.quickstart.welcome} lead={t.quickstart.trayLead} />
+          <TrayStep />
+          <SettingsGroup>
+            <SettingRow icon={SunMoon} title={t.settings.theme}>
+              <Select
+                label={t.settings.theme}
+                value={s.theme}
+                options={THEMES}
+                onChange={(theme) => save({ theme })}
+              />
+            </SettingRow>
+            <SettingRow
+              icon={Palette}
+              title={t.settings.accent}
+              below={
+                <AccentPicker
+                  value={s.accent}
+                  onChange={(accent) => save({ accent })}
+                  onPreview={(accent) => preview({ accent })}
+                />
+              }
+            />
+          </SettingsGroup>
+        </>
+      );
+    case "main":
+      return (
+        <>
+          <Heading2 title={t.quickstart.steps.main} lead={t.quickstart.mainLead} />
+          {/* 前几项与设置页“主窗口 › 布局”的顺序相同。 */}
+          <SettingsGroup>
+            <WidthSetting
+              value={s.windowWidth}
+              defaultValue={defaults?.windowWidth}
+              onCommit={(windowWidth) => save({ windowWidth })}
+            />
+            <SettingRow icon={ArrowDownToLine} title={t.settings.masterAtBottom}>
+              <Switch
+                label={t.settings.masterAtBottom}
+                checked={s.masterAtBottom}
+                onChange={(masterAtBottom) => save({ masterAtBottom })}
+              />
+            </SettingRow>
+            <SettingRow icon={ArrowUpDown} title={t.settings.appsReversed} help={t.settings.appsReversedHelp}>
+              <Switch
+                label={t.settings.appsReversed}
+                checked={s.appsReversed}
+                onChange={(appsReversed) => save({ appsReversed })}
+              />
+            </SettingRow>
+            <SettingRow icon={Heading} title={t.settings.showTitle}>
+              <Switch
+                label={t.settings.showTitle}
+                checked={s.showTitle}
+                onChange={(showTitle) => save({ showTitle })}
+              />
+            </SettingRow>
+            <SettingRow icon={PanelTop} title={t.settings.titleButtons}>
+              <TitleBarButtons
+                scene={s.showSceneButton}
+                group={s.showGroupButton}
+                pin={s.showPinButton}
+                settings={s.showSettingsButton}
+                onChange={(patch) => {
+                  // 与设置页相同：隐藏后无法再取消定住，先恢复为自动隐藏。
+                  if (patch.showPinButton === false) void commands.setPinMode("normal");
+                  void save(patch);
+                }}
+              />
+            </SettingRow>
+          </SettingsGroup>
+        </>
+      );
+    case "wheel":
+      return (
+        <>
+          <Heading2 title={t.quickstart.steps.wheel} lead={t.quickstart.wheelLead} />
+          <SettingsGroup>
+            <SettingRow icon={Shapes} title={t.settings.trayStyle}>
+              <Select
+                label={t.settings.trayStyleLabel}
+                value={s.trayStyle}
+                options={TRAY_STYLES}
+                onChange={(trayStyle) => save({ trayStyle })}
+              />
+            </SettingRow>
+            <SettingRow icon={Mouse} title={t.settings.taskbarWheel} help={t.settings.taskbarWheelHelp}>
+              <Switch
+                label={t.settings.taskbarWheel}
+                checked={s.taskbarWheel}
+                onChange={(taskbarWheel) => save({ taskbarWheel })}
+              />
+            </SettingRow>
+            <SettingRow icon={SlidersVertical} title={t.settings.wheelStep}>
+              <span className="flex items-center gap-1.5">
+                <NumberInput
+                  label={t.settings.wheelStepLabel}
+                  value={s.wheelStep}
+                  min={MIN_WHEEL_STEP}
+                  max={MAX_WHEEL_STEP}
+                  step={1}
+                  onCommit={(wheelStep) => wheelStep !== null && save({ wheelStep })}
+                />
+                %
+              </span>
+            </SettingRow>
+            <SettingRow icon={Monitor} title={t.settings.wheelOsd} help={t.settings.wheelOsdHelp}>
+              <Switch
+                label={t.settings.wheelOsd}
+                checked={s.wheelOsd}
+                onChange={(wheelOsd) => save({ wheelOsd })}
+              />
+            </SettingRow>
+            {/* 与设置页“托盘与任务栏 › 滚轮”相同：开启提示音后展开子设置。 */}
+            <SettingRow
+              icon={Bell}
+              title={t.settings.wheelFeedback}
+              sub={
+                s.wheelFeedback && (
+                  <SubSettings>
+                    <SettingRow title={t.settings.quietWhenPlaying} help={t.settings.quietWhenPlayingHelp}>
+                      <Switch
+                        label={t.settings.quietWhenPlayingLabel}
+                        checked={s.wheelFeedbackQuietWhenPlaying}
+                        onChange={(wheelFeedbackQuietWhenPlaying) =>
+                          save({ wheelFeedbackQuietWhenPlaying })
+                        }
+                      />
+                    </SettingRow>
+                  </SubSettings>
+                )
+              }
+            >
+              <Switch
+                label={t.settings.wheelFeedback}
+                checked={s.wheelFeedback}
+                onChange={(wheelFeedback) => save({ wheelFeedback })}
+              />
+            </SettingRow>
+          </SettingsGroup>
+        </>
+      );
+    case "shortcuts":
+      return (
+        <>
+          <Heading2 title={t.quickstart.shortcutsTitle} lead={t.quickstart.shortcutsLead} />
+          <SettingsGroup>
+            <ShortcutSettings hideNextOutput />
+          </SettingsGroup>
+        </>
+      );
+    case "done":
+      return (
+        <>
+          <Heading2 title={t.quickstart.doneTitle} lead={t.quickstart.doneLead} />
+          <SettingsGroup>
+            <AutostartSetting />
+          </SettingsGroup>
+        </>
+      );
+  }
+}
+
+/** 托盘图标是否在任务栏上，每秒读一次：用户拖动图标后自动打勾。读不到（旧版本 Windows）时不显示状态。 */
+function TrayStep() {
+  const [promoted, setPromoted] = useState<boolean | null>(null);
+  useEffect(() => {
+    const check = () => void commands.isTrayIconPromoted().then(setPromoted);
+    check();
+    const timer = setInterval(check, 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  return (
+    <div className="mt-2.5 flex flex-col gap-2.5 px-1">
+      <TrayDemo />
+      <div className="flex items-center gap-2.5">
+        {promoted !== null && (
+          <>
+            <span
+              aria-hidden
+              className={cn(
+                "flex size-4.5 shrink-0 items-center justify-center rounded-full",
+                promoted ? "bg-primary text-primary-foreground" : "border-2 border-muted-foreground/50",
+              )}
+            >
+              {promoted && <Check size={12} strokeWidth={3} />}
+            </span>
+            <span role="status">{promoted ? t.quickstart.trayDone : t.quickstart.trayWaiting}</span>
+          </>
+        )}
+        <span className="flex-1" />
+        {!promoted && (
+          <button
+            type="button"
+            onClick={() => void commands.openSystemSettings("taskbar")}
+            className="relative isolate rounded-md px-1.5 py-0.5 text-xs text-primary hover:bg-accent"
+          >
+            <Ripple />
+            {t.quickstart.trayOpenSettings}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** 示意动画（index.css 的 `.qs-demo`）：点开任务栏右侧的 ^，把音量图标拖到任务栏上。 */
+function TrayDemo() {
+  const dim = <span className="size-3.5 rounded-sm bg-current opacity-30" />;
+  // 由下往上依次为任务栏、隐藏的图标、鼠标（拖动中的图标跟着鼠标）。各元素的位置写在 index.css 中。
+  return (
+    <div aria-hidden className="qs-demo relative isolate h-36 overflow-hidden rounded-lg border border-border">
+      <div className="absolute inset-x-0 bottom-0 z-0 h-11 bg-card/95 text-xs">
+        <span className="qs-demo-chevron absolute flex size-6.5 items-center justify-center rounded-md">
+          <ChevronUp size={14} strokeWidth={2.4} />
+        </span>
+        <span className="qs-demo-slot absolute flex size-5.5 items-center justify-center">
+          <Volume2 size={16} />
+        </span>
+        <Wifi size={16} className="qs-demo-wifi absolute" />
+        <span className="qs-demo-clock absolute flex h-11 w-9 items-center justify-end">12:00</span>
+      </div>
+      <div className="qs-demo-flyout absolute z-10 flex gap-1 rounded-lg bg-popover p-1.5 text-popover-foreground shadow-lg">
+        <span className="flex size-6.5 items-center justify-center">{dim}</span>
+        <span className="qs-demo-source flex size-6.5 items-center justify-center">
+          <Volume2 size={16} />
+        </span>
+        <span className="flex size-6.5 items-center justify-center">{dim}</span>
+      </div>
+      {/* 鼠标所在的点（尺寸为 0），拖动中的图标和指针都相对它放置。 */}
+      <span className="qs-demo-cursor absolute z-20 size-0">
+        <span className="qs-demo-ghost absolute -top-4 -left-4 flex size-6.5 items-center justify-center text-foreground">
+          <Volume2 size={16} />
+        </span>
+        <WinCursor />
+      </span>
+    </div>
+  );
+}
+
+/** Windows 11 默认的鼠标指针（白色箭头、黑色描边），箭头尖端对准所在的点。 */
+function WinCursor() {
+  return (
+    <svg width="13" height="20" viewBox="0 0 13 20" className="absolute -top-px -left-px drop-shadow-sm">
+      <path
+        d="M1 1v15.6l3.9-3.6 2.7 6.1 2.4-1.1-2.7-6h5.2z"
+        fill="#fff"
+        stroke="#000"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}

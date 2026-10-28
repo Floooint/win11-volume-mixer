@@ -98,6 +98,8 @@ export const commands = {
 	clearOutputHistory: () => typedError<null, AppError>(__TAURI_INVOKE("clear_output_history")),
 	/**  打开 Windows 设置中的“音量合成器”或“声音”页（设置页“输出设备”右上角的链接）。 */
 	openSystemSettings: (page: SystemSettingsPage) => typedError<null, AppError>(__TAURI_INVOKE("open_system_settings", { page })),
+	/**  托盘图标是否已放到任务栏上（快速入门第一步）；读不到时为 `None`，见 `tray::is_promoted`。 */
+	isTrayIconPromoted: () => __TAURI_INVOKE<boolean | null>("is_tray_icon_promoted"),
 	/**  打开主窗口或设置窗口网页的调试面板（WebView2 开发者工具，设置页“关于”中）。 */
 	openDevtools: (target: DevtoolsTarget) => typedError<null, AppError>(__TAURI_INVOKE("open_devtools", { target })),
 };
@@ -489,7 +491,7 @@ export type Settings_Deserialize = {
 	/**  托盘图标颜色 `#RRGGBB`；`None` 表示跟随任务栏深浅色（深色任务栏为白色，浅色为黑色）。 */
 	trayColor?: string | null,
 	/**
-	 *  还没询问过是否开机自启：首次运行或旧版本升级上来（见 `autostart::repair`）时为 `true`，
+	 *  还没询问过是否开机自启：旧版本升级上来、注册已被删掉（见 `autostart::repair`）时为 `true`，
 	 *  启动时据此打开窗口、主界面弹出询问，回答后清除。
 	 */
 	autostartPrompt?: boolean,
@@ -498,6 +500,11 @@ export type Settings_Deserialize = {
 	 *  `None` 表示还没记录过（0.3.0 及以前的设置文件）。只由后端修改，`set_settings` 不覆盖。
 	 */
 	autostart?: boolean | null,
+	/**
+	 *  已经看过快速入门。没有这一项（新装，或从没有快速入门的旧版本升级上来）时启动后显示快速入门，
+	 *  关闭后记为 `true`。只记在设置文件中，删掉设置文件就会重新显示。只由后端修改，`set_settings` 不覆盖。
+	 */
+	quickstartDone?: boolean,
 	/**  主界面用常用设备按钮代替设备名，点击即切换。 */
 	outputQuickSwitch?: boolean,
 	/**  常用输出设备，按按钮顺序排列，最多 `MAX_FAVORITE_OUTPUTS` 个。 */
@@ -600,7 +607,7 @@ export type Settings_Serialize = {
 	/**  托盘图标颜色 `#RRGGBB`；`None` 表示跟随任务栏深浅色（深色任务栏为白色，浅色为黑色）。 */
 	trayColor: string | null,
 	/**
-	 *  还没询问过是否开机自启：首次运行或旧版本升级上来（见 `autostart::repair`）时为 `true`，
+	 *  还没询问过是否开机自启：旧版本升级上来、注册已被删掉（见 `autostart::repair`）时为 `true`，
 	 *  启动时据此打开窗口、主界面弹出询问，回答后清除。
 	 */
 	autostartPrompt: boolean,
@@ -609,6 +616,11 @@ export type Settings_Serialize = {
 	 *  `None` 表示还没记录过（0.3.0 及以前的设置文件）。只由后端修改，`set_settings` 不覆盖。
 	 */
 	autostart: boolean | null,
+	/**
+	 *  已经看过快速入门。没有这一项（新装，或从没有快速入门的旧版本升级上来）时启动后显示快速入门，
+	 *  关闭后记为 `true`。只记在设置文件中，删掉设置文件就会重新显示。只由后端修改，`set_settings` 不覆盖。
+	 */
+	quickstartDone: boolean,
 	/**  主界面用常用设备按钮代替设备名，点击即切换。 */
 	outputQuickSwitch: boolean,
 	/**  常用输出设备，按按钮顺序排列，最多 `MAX_FAVORITE_OUTPUTS` 个。 */
@@ -649,14 +661,16 @@ export type ShortcutError = {
 	message: string,
 };
 
-/**  可以打开的系统声音设置。前两项与任务栏音量图标右键菜单中的相同。 */
+/**  可以打开的系统设置。前两项与任务栏音量图标右键菜单中的相同。 */
 export type SystemSettingsPage = 
 /**  Windows 设置：系统 › 声音 › 音量合成器。 */
 "volumeMixer" | 
 /**  Windows 设置：系统 › 声音。 */
 "sound" | 
 /**  控制面板中的“声音”对话框（播放、录制、声音、通信），即 Windows 设置里的“更多声音设置”。 */
-"soundControlPanel";
+"soundControlPanel" | 
+/**  Windows 设置：个性化 › 任务栏，其中“其他系统托盘图标”可以把本程序的图标放到任务栏上（快速入门）。 */
+"taskbar";
 
 /**  界面深浅色。 */
 export type ThemeMode = 

@@ -202,11 +202,12 @@ pub fn set_settings(
     if !settings.autostart_prompt {
         crate::window::release_hold(&window);
     }
-    // 开机自启的记录、用过声音的应用和连接过的设备只由后端修改（`set_autostart`、启动时的修复、
-    // `app_history`），前端手中的可能已过时，保留当前的值。在 `update` 的锁内读取，
+    // 开机自启的记录、是否看过快速入门、用过声音的应用和连接过的设备只由后端修改（`set_autostart`、
+    // 启动时的修复、`settings_window`、`app_history`），前端手中的可能已过时，保留当前的值。在 `update` 的锁内读取，
     // 同时进行的记录不会被这次保存覆盖。
     let result = config.update(|current| {
         settings.autostart = current.autostart;
+        settings.quickstart_done = current.quickstart_done;
         settings.seen_apps = std::mem::take(&mut current.seen_apps);
         settings.seen_outputs = std::mem::take(&mut current.seen_outputs);
         *current = settings;
@@ -326,6 +327,13 @@ pub fn open_devtools(
 #[specta::specta]
 pub fn open_system_settings(page: crate::shell::SystemSettingsPage) -> AppResult<()> {
     crate::shell::open_system_settings(page)
+}
+
+/// 托盘图标是否已放到任务栏上（快速入门第一步）；读不到时为 `None`，见 `tray::is_promoted`。
+#[tauri::command]
+#[specta::specta]
+pub fn is_tray_icon_promoted() -> Option<bool> {
+    crate::tray::is_promoted()
 }
 
 /// 点击主窗口其他位置、列表滚动或开始拖动时隐藏详情浮窗。
