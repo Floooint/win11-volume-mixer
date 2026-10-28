@@ -25,21 +25,19 @@ export const commands = {
 	/**  新建窗口内容就绪，报告前端各阶段的时间点，后端输出分段耗时（见 `timing.rs`）。 */
 	reportOpenTiming: (marks: TimingMark[]) => __TAURI_INVOKE<void>("report_open_timing", { marks: marks.map(i=>i) }),
 	/**
-	 *  前端内容高度（逻辑像素）变化时调用，窗口高度随之调整。
-	 *  返回高度动画的时长（毫秒），立即完成时为 0；动画期间前端隐藏滚动条。
+	 *  前端内容高度（逻辑像素）变化时调用，面板和窗口随之调整（见 `window::fit_height`）。
+	 *  返回面板贴着的边，以及窗口高度动画的时长（毫秒，只有面板占满窗口时可能大于 0）。
 	 */
-	fitWindowHeight: (contentHeight: number) => __TAURI_INVOKE<number>("fit_window_height", { contentHeight }),
+	fitWindowHeight: (contentHeight: number) => __TAURI_INVOKE<WindowFit>("fit_window_height", { contentHeight }),
 	/**  一次系统音量调节结束（松开滑块、滚轮停止）时调用，按设置播放提示音。 */
 	playVolumeFeedback: () => __TAURI_INVOKE<void>("play_volume_feedback"),
 	/**  窗口所在显示器的刷新率（Hz），读取失败时为 `None`。设置页用它显示默认帧率。 */
 	getRefreshRate: () => __TAURI_INVOKE<number | null>("get_refresh_rate"),
-	getSettings: () => __TAURI_INVOKE<Settings_Serialize>("get_settings").then((v) => (({...v,groups:v.groups.map(i=>({...i,apps:i.apps.map(i=>i)})),scenes:v.scenes.map(i=>({...i,apps:i.apps.map(i=>i)}))}) as typeof v)),
+	getSettings: () => __TAURI_INVOKE<Settings_Serialize>("get_settings").then((v) => (({...v,groups:v.groups.map(i=>({...i,apps:i.apps.map(i=>i)})),scenes:v.scenes.map(i=>({...i,apps:i.apps.map(i=>i)})),seenApps:v.seenApps.map(i=>i),seenOutputs:v.seenOutputs.map(i=>i)}) as typeof v)),
 	/**  各设置项的默认值。设置页据此判断是否显示“恢复默认”。 */
-	getDefaultSettings: () => __TAURI_INVOKE<Settings_Serialize>("get_default_settings").then((v) => (({...v,groups:v.groups.map(i=>({...i,apps:i.apps.map(i=>i)})),scenes:v.scenes.map(i=>({...i,apps:i.apps.map(i=>i)}))}) as typeof v)),
+	getDefaultSettings: () => __TAURI_INVOKE<Settings_Serialize>("get_default_settings").then((v) => (({...v,groups:v.groups.map(i=>({...i,apps:i.apps.map(i=>i)})),scenes:v.scenes.map(i=>({...i,apps:i.apps.map(i=>i)})),seenApps:v.seenApps.map(i=>i),seenOutputs:v.seenOutputs.map(i=>i)}) as typeof v)),
 	/**  保存设置并立即生效。窗口隐藏策略在下一次隐藏窗口时生效。 */
-	setSettings: (settings: Settings_Deserialize) => typedError<null, AppError>(__TAURI_INVOKE("set_settings", { settings: ({...settings,groups:settings.groups?.map(i=>({...i,apps:i.apps.map(i=>i)})),scenes:settings.scenes?.map(i=>({...i,apps:i.apps.map(i=>i)}))}) })),
-	/**  设置页拖动宽度滑块时预览窗口宽度（逻辑像素），不写入设置；松手后由 `set_settings` 保存。 */
-	previewWindowWidth: (width: number) => __TAURI_INVOKE<void>("preview_window_width", { width }),
+	setSettings: (settings: Settings_Deserialize) => typedError<null, AppError>(__TAURI_INVOKE("set_settings", { settings: ({...settings,groups:settings.groups?.map(i=>({...i,apps:i.apps.map(i=>i)})),scenes:settings.scenes?.map(i=>({...i,apps:i.apps.map(i=>i)})),seenApps:settings.seenApps?.map(i=>i),seenOutputs:settings.seenOutputs?.map(i=>i)}) })),
 	/**  是否开机自启（读取系统中的实际注册状态）。 */
 	getAutostart: () => __TAURI_INVOKE<boolean>("get_autostart"),
 	getPinMode: () => __TAURI_INVOKE<PinMode>("get_pin_mode"),
@@ -56,7 +54,7 @@ export const commands = {
 	 *  `anchor_top` 为应用行上边缘相对窗口内容区的位置（逻辑像素）。
 	 *  必须是异步命令：Windows 上在同步命令（主线程）中创建窗口，WebView 无法完成创建。
 	 */
-	toggleAppDetails: (details: AppDetails, anchorTop: number) => __TAURI_INVOKE<void>("toggle_app_details", { details, anchorTop }),
+	toggleAppDetails: (details: AppDetails, anchorTop: number) => __TAURI_INVOKE<void>("toggle_app_details", { details: ({...details,lastSeen:details.lastSeen==null?details.lastSeen:details.lastSeen}), anchorTop }),
 	/**  点击主窗口其他位置、列表滚动或开始拖动时隐藏详情浮窗。 */
 	hideAppDetails: () => __TAURI_INVOKE<void>("hide_app_details"),
 	/**  在资源管理器中打开文件所在的文件夹并选中它（详情浮窗中点击路径）。 */
@@ -70,9 +68,38 @@ export const commands = {
 	app: AppAudio,
 	/**  用户起的名称。 */
 	alias: string | null,
-} | null>("get_app_details"),
+	/**  应用没在运行（设置页“应用”列表中的记录）时为 `false`，`app` 中的音量为上次记下的音量。 */
+	running: boolean,
+	/**  没在运行时，最近一次出现或退出的时间（自 1970 年起的毫秒数）；不知道时为 `None`。 */
+	lastSeen: number | null,
+} | null>("get_app_details").then((v) => (v==null?v:({...v,lastSeen:v.lastSeen==null?v.lastSeen:v.lastSeen}) as typeof v)),
 	/**  详情浮窗渲染完成，报告内容高度（逻辑像素），后端据此定位并显示。 */
 	detailsReady: (contentHeight: number) => __TAURI_INVOKE<void>("details_ready", { contentHeight }),
+	/**  最近一次注册快捷键时失败的项。保存设置后读取，显示在设置页对应一行下方。 */
+	getShortcutErrors: () => __TAURI_INVOKE<ShortcutError[]>("get_shortcut_errors"),
+	/**  设置页开始 / 结束录入快捷键：录入期间暂停全局快捷键，否则按下已注册的组合时页面收不到。 */
+	pauseShortcuts: (paused: boolean) => __TAURI_INVOKE<void>("pause_shortcuts", { paused }),
+	/**
+	 *  打开设置窗口（主界面的设置按钮），放在主窗口旁边。
+	 *  必须是异步命令：在同步命令（主线程）中创建窗口，WebView 无法完成创建（同 `toggle_app_details`）。
+	 */
+	openSettingsWindow: () => __TAURI_INVOKE<void>("open_settings_window"),
+	/**  关闭设置窗口（设置页的关闭按钮）。 */
+	closeSettingsWindow: () => __TAURI_INVOKE<void>("close_settings_window"),
+	/**  设置窗口是否打开着（主界面挂载时读取，之后由 `settings://window` 事件更新）。 */
+	isSettingsWindowOpen: () => __TAURI_INVOKE<boolean>("is_settings_window_open"),
+	/**  设置窗口首次渲染完成，此时定位并显示。 */
+	settingsReady: () => __TAURI_INVOKE<void>("settings_ready"),
+	/**  清空设置页“应用”列表中的记录（正在运行的应用仍会显示）。 */
+	clearAppHistory: () => typedError<null, AppError>(__TAURI_INVOKE("clear_app_history")),
+	/**  删除设置页“应用”列表中一个应用的记录（右键菜单）。 */
+	removeAppHistory: (appId: string) => typedError<null, AppError>(__TAURI_INVOKE("remove_app_history", { appId })),
+	/**  清空设置页“设备列表”中已断开设备的记录（已连接的设备仍会显示）。 */
+	clearOutputHistory: () => typedError<null, AppError>(__TAURI_INVOKE("clear_output_history")),
+	/**  打开 Windows 设置中的“音量合成器”或“声音”页（设置页“输出设备”右上角的链接）。 */
+	openSystemSettings: (page: SystemSettingsPage) => typedError<null, AppError>(__TAURI_INVOKE("open_system_settings", { page })),
+	/**  打开主窗口或设置窗口网页的调试面板（WebView2 开发者工具，设置页“关于”中）。 */
+	openDevtools: (target: DevtoolsTarget) => typedError<null, AppError>(__TAURI_INVOKE("open_devtools", { target })),
 };
 
 /** Events */
@@ -82,8 +109,11 @@ export const events = {
 	audioMaster: makeEvent<MasterChangedEvent>("audio://master"),
 	audioOutputs: makeEvent<OutputsChangedEvent>("audio://outputs"),
 	audioSnapshot: makeEvent<AudioSnapshotEvent>("audio://snapshot"),
-	detailsShow: makeEvent<AppDetailsEvent>("details://show"),
+	detailsShow: makeEvent<AppDetailsEvent>("details://show", (v) => ({...v,details:({...v.details,lastSeen:v.details.lastSeen==null?v.details.lastSeen:v.details.lastSeen})}), (v) => ({...v,details:({...v.details,lastSeen:v.details.lastSeen==null?v.details.lastSeen:v.details.lastSeen})})),
+	settingsChanged: makeEvent<SettingsChangedEvent>("settings://changed"),
+	settingsWindow: makeEvent<SettingsWindowEvent>("settings://window"),
 	themeAccent: makeEvent<AccentColors>("theme://accent"),
+	windowPanelAnchor: makeEvent<PanelAnchorEvent>("window://panel-anchor"),
 };
 
 /* Types */
@@ -124,10 +154,19 @@ export type AppDetails = {
 	app: AppAudio,
 	/**  用户起的名称。 */
 	alias: string | null,
+	/**  应用没在运行（设置页“应用”列表中的记录）时为 `false`，`app` 中的音量为上次记下的音量。 */
+	running: boolean,
+	/**  没在运行时，最近一次出现或退出的时间（自 1970 年起的毫秒数）；不知道时为 `None`。 */
+	lastSeen: number | null,
 };
 
-/**  要显示的内容变化时推送给浮窗。 */
-export type AppDetailsEvent = AppDetails;
+/**
+ *  要显示的内容变化时推送给浮窗。用带字段名的结构体：单字段元组结构体时，
+ *  tauri-specta 为 `last_seen` 生成的转换代码按数组取值，无法通过类型检查。
+ */
+export type AppDetailsEvent = {
+	details: AppDetails,
+};
 
 export type AppError = {
 	code: ErrorCode,
@@ -166,12 +205,18 @@ export type AudioSnapshot = {
 /**  设备切换或需要整体重建时推送完整状态。 */
 export type AudioSnapshotEvent = AudioSnapshot;
 
+/**  常用输出设备按钮上的图标。 */
+export type DeviceIcon = "speaker" | "headphones" | "headset" | "monitor" | "tv" | "laptop";
+
 export type DeviceInfo = {
 	id: string,
 	name: string,
 	/**  设备的系统总音量。 */
 	master: VolumeState,
 };
+
+/**  可以打开调试面板的窗口。 */
+export type DevtoolsTarget = "main" | "settings";
 
 export type ErrorCode = 
 /**  当前没有输出设备。 */
@@ -186,6 +231,17 @@ export type ErrorCode =
 "ConfigFailure" | 
 /**  调用资源管理器等系统界面失败（如打开文件所在的文件夹）。 */
 "ShellFailure";
+
+/**
+ *  常用输出设备，主界面上显示为一个切换按钮。记下名称，设备断开时也能显示。
+ *  按钮上的名称用设备的重命名（`output_aliases`），不另存。
+ */
+export type FavoriteOutput = {
+	id: string,
+	name: string,
+	/**  `None` 表示按设备类型显示图标。 */
+	icon: DeviceIcon | null,
+};
 
 /**  分组中的一个应用。 */
 export type GroupMember = {
@@ -205,6 +261,15 @@ export type OutputAlias = {
 	/**  用户起的名称，界面和托盘中优先显示。 */
 	alias: string,
 };
+
+/**  主界面常用设备按钮的样式。 */
+export type OutputButtonStyle = 
+/**  分段控件：按钮合在一条底色里，选中的一段为卡片色。 */
+"segmented" | 
+/**  浅色按钮：选中的为浅色强调底，其余没有边框和底色。 */
+"light" | 
+/**  紧凑图标：只有图标，放在“总音量”标题行右侧。 */
+"compact";
 
 export type OutputDevice = {
 	id: string,
@@ -232,6 +297,23 @@ export type OutputRole =
 
 /**  输出设备列表变化（插拔、改名、默认通信设备变化）。默认设备变化时推送完整快照。 */
 export type OutputsChangedEvent = OutputDevice[];
+
+/**  主窗口中的面板（可见、可点击的部分）贴着窗口的哪条边，见 `fit_height`。 */
+export type PanelAnchor = 
+/**
+ *  任务栏在底部（或在左右两侧、托盘在下半部分）：窗口固定为最大高度，面板贴着窗口底边，
+ *  高度在页面里变化。
+ */
+"bottom" | 
+/**  任务栏在顶部（或在左右两侧、托盘在上半部分）：同上，面板贴着窗口顶边。 */
+"top" | 
+/**  第一次调整高度之前：还不知道贴着哪条边，面板占满窗口（此时窗口还没显示）。 */
+"fill";
+
+/**  打开窗口时任务栏已移到另一边，面板改贴另一条边（见 `refit`）。 */
+export type PanelAnchorEvent = {
+	anchor: PanelAnchor,
+};
 
 /**  窗口固定方式，由标题栏的图钉按钮切换，只在本次运行中保持。 */
 export type PinMode = 
@@ -296,7 +378,45 @@ export type SceneApp = {
 	muted: boolean,
 };
 
+/**
+ *  用过声音的应用，设置页“应用”列表据此显示没在运行的应用。由后端在应用出现和退出时记录
+ *  （见 `app_history.rs`），按最近一次出现或退出的时间排列，新的在前。
+ */
+export type SeenApp = {
+	appId: string,
+	name: string,
+	/**  图标来源，与 `AppAudio::icon` 相同。 */
+	icon: string | null,
+	processName: string | null,
+	exePath: string | null,
+	/**  最近一次出现或退出的时间，自 1970 年起的毫秒数。 */
+	lastSeen: number,
+};
+
+/**
+ *  连接过的输出设备，设置页“设备列表”据此显示已断开的设备。由后端在设备连接和断开时记录
+ *  （见 `app_history.rs`），按最近一次连接或断开的时间排列，新的在前。
+ */
+export type SeenOutput = {
+	id: string,
+	name: string,
+	kind: OutputKind,
+	/**  最近一次连接或断开的时间，自 1970 年起的毫秒数。 */
+	lastSeen: number,
+};
+
 export type Settings = Settings_Serialize | Settings_Deserialize;
+
+/**
+ *  设置已保存。主窗口和设置窗口各有一份设置，另一个窗口收到后重新读取。
+ *  不带设置内容：带上时 tauri-specta 生成的转换代码无法通过类型检查。
+ */
+export type SettingsChangedEvent = null;
+
+/**  设置窗口打开或关闭。打开期间主窗口不会自动隐藏，主界面据此把图钉按钮显示为定住。 */
+export type SettingsWindowEvent = {
+	open: boolean,
+};
 
 export type Settings_Deserialize = {
 	windowPolicy?: WindowPolicy_Deserialize,
@@ -321,12 +441,18 @@ export type Settings_Deserialize = {
 	masterAtBottom?: boolean,
 	/**  应用列表倒序：活跃应用排在底部，更靠近任务栏。默认开启。 */
 	appsReversed?: boolean,
-	/**  标题栏显示“固定窗口”按钮。 */
+	/**
+	 *  标题栏显示“固定窗口”按钮。
+	 *  标题栏左侧显示程序名称。
+	 */
+	showTitle?: boolean,
 	showPinButton?: boolean,
 	/**  标题栏显示“新建分组”按钮。 */
 	showGroupButton?: boolean,
 	/**  标题栏显示“保存为场景”按钮。 */
 	showSceneButton?: boolean,
+	/**  标题栏显示“设置”按钮。隐藏后从托盘右键菜单打开设置。 */
+	showSettingsButton?: boolean,
 	/**
 	 *  界面使用 GPU 渲染，默认开启。关闭时窗口显示期间少占约 70 MB 内存（实测见
 	 *  docs/architecture.md），界面简单，软件渲染也足够流畅。重启程序后生效。
@@ -352,7 +478,7 @@ export type Settings_Deserialize = {
 	trayStyle?: TrayStyle,
 	/**  在任务栏任意位置滚动滚轮调节系统音量（默认只在托盘图标上）。 */
 	taskbarWheel?: boolean,
-	/**  托盘 / 任务栏滚轮每格调节的百分点（1–10）。 */
+	/**  托盘 / 任务栏滚轮每格、音量快捷键每次调节的百分点（1–100）。 */
 	wheelStep?: number,
 	/**  托盘 / 任务栏滚轮停止后播放提示音。 */
 	wheelFeedback?: boolean,
@@ -362,8 +488,45 @@ export type Settings_Deserialize = {
 	wheelOsd?: boolean,
 	/**  托盘图标颜色 `#RRGGBB`；`None` 表示跟随任务栏深浅色（深色任务栏为白色，浅色为黑色）。 */
 	trayColor?: string | null,
-	/**  还没询问过是否开机自启：首次运行时为 `true`，主界面据此弹出询问，回答后清除。 */
+	/**
+	 *  还没询问过是否开机自启：首次运行或旧版本升级上来（见 `autostart::repair`）时为 `true`，
+	 *  启动时据此打开窗口、主界面弹出询问，回答后清除。
+	 */
 	autostartPrompt?: boolean,
+	/**
+	 *  用户在本程序中选择的开机自启，启动时据此修复被安装包删掉或路径过时的注册（见 `autostart.rs`）。
+	 *  `None` 表示还没记录过（0.3.0 及以前的设置文件）。只由后端修改，`set_settings` 不覆盖。
+	 */
+	autostart?: boolean | null,
+	/**  主界面用常用设备按钮代替设备名，点击即切换。 */
+	outputQuickSwitch?: boolean,
+	/**  常用输出设备，按按钮顺序排列，最多 `MAX_FAVORITE_OUTPUTS` 个。 */
+	favoriteOutputs?: FavoriteOutput[],
+	outputButtonStyle?: OutputButtonStyle,
+	/**
+	 *  常用设备按钮上显示设备名，默认开启。与 `output_button_icon` 至少开启一项（由设置页保证）。
+	 *  紧凑图标样式只显示图标，不看这两项。
+	 */
+	outputButtonName?: boolean,
+	/**  常用设备按钮上显示图标，默认开启。 */
+	outputButtonIcon?: boolean,
+	/**  常用设备按钮最后显示“⋯”（打开全部设备），默认开启。 */
+	outputMoreButton?: boolean,
+	/**  全局快捷键，格式如 `Ctrl+Alt+V`；`None` 表示未设置。 */
+	shortcutToggleWindow?: string | null,
+	shortcutOpenSettings?: string | null,
+	/**  切换到下一个常用输出设备，只在开启快捷切换时注册。 */
+	shortcutNextOutput?: string | null,
+	/**  增减系统音量（每次为 `wheel_step`，按住连续调节）和切换静音。 */
+	shortcutVolumeUp?: string | null,
+	shortcutVolumeDown?: string | null,
+	shortcutToggleMute?: string | null,
+	/**  记录用过声音的应用（`seen_apps`），默认开启。关闭后不再记录，已有的记录保留。 */
+	recordAppHistory?: boolean,
+	/**  用过声音的应用，新的在前，最多 `MAX_SEEN_APPS` 个。只由后端修改，`set_settings` 不覆盖。 */
+	seenApps?: SeenApp[],
+	/**  连接过的输出设备，新的在前，最多 `MAX_SEEN_OUTPUTS` 个。只由后端修改，`set_settings` 不覆盖。 */
+	seenOutputs?: SeenOutput[],
 };
 
 export type Settings_Serialize = {
@@ -389,12 +552,18 @@ export type Settings_Serialize = {
 	masterAtBottom: boolean,
 	/**  应用列表倒序：活跃应用排在底部，更靠近任务栏。默认开启。 */
 	appsReversed: boolean,
-	/**  标题栏显示“固定窗口”按钮。 */
+	/**
+	 *  标题栏显示“固定窗口”按钮。
+	 *  标题栏左侧显示程序名称。
+	 */
+	showTitle: boolean,
 	showPinButton: boolean,
 	/**  标题栏显示“新建分组”按钮。 */
 	showGroupButton: boolean,
 	/**  标题栏显示“保存为场景”按钮。 */
 	showSceneButton: boolean,
+	/**  标题栏显示“设置”按钮。隐藏后从托盘右键菜单打开设置。 */
+	showSettingsButton: boolean,
 	/**
 	 *  界面使用 GPU 渲染，默认开启。关闭时窗口显示期间少占约 70 MB 内存（实测见
 	 *  docs/architecture.md），界面简单，软件渲染也足够流畅。重启程序后生效。
@@ -420,7 +589,7 @@ export type Settings_Serialize = {
 	trayStyle: TrayStyle,
 	/**  在任务栏任意位置滚动滚轮调节系统音量（默认只在托盘图标上）。 */
 	taskbarWheel: boolean,
-	/**  托盘 / 任务栏滚轮每格调节的百分点（1–10）。 */
+	/**  托盘 / 任务栏滚轮每格、音量快捷键每次调节的百分点（1–100）。 */
 	wheelStep: number,
 	/**  托盘 / 任务栏滚轮停止后播放提示音。 */
 	wheelFeedback: boolean,
@@ -430,9 +599,64 @@ export type Settings_Serialize = {
 	wheelOsd: boolean,
 	/**  托盘图标颜色 `#RRGGBB`；`None` 表示跟随任务栏深浅色（深色任务栏为白色，浅色为黑色）。 */
 	trayColor: string | null,
-	/**  还没询问过是否开机自启：首次运行时为 `true`，主界面据此弹出询问，回答后清除。 */
+	/**
+	 *  还没询问过是否开机自启：首次运行或旧版本升级上来（见 `autostart::repair`）时为 `true`，
+	 *  启动时据此打开窗口、主界面弹出询问，回答后清除。
+	 */
 	autostartPrompt: boolean,
+	/**
+	 *  用户在本程序中选择的开机自启，启动时据此修复被安装包删掉或路径过时的注册（见 `autostart.rs`）。
+	 *  `None` 表示还没记录过（0.3.0 及以前的设置文件）。只由后端修改，`set_settings` 不覆盖。
+	 */
+	autostart: boolean | null,
+	/**  主界面用常用设备按钮代替设备名，点击即切换。 */
+	outputQuickSwitch: boolean,
+	/**  常用输出设备，按按钮顺序排列，最多 `MAX_FAVORITE_OUTPUTS` 个。 */
+	favoriteOutputs: FavoriteOutput[],
+	outputButtonStyle: OutputButtonStyle,
+	/**
+	 *  常用设备按钮上显示设备名，默认开启。与 `output_button_icon` 至少开启一项（由设置页保证）。
+	 *  紧凑图标样式只显示图标，不看这两项。
+	 */
+	outputButtonName: boolean,
+	/**  常用设备按钮上显示图标，默认开启。 */
+	outputButtonIcon: boolean,
+	/**  常用设备按钮最后显示“⋯”（打开全部设备），默认开启。 */
+	outputMoreButton: boolean,
+	/**  全局快捷键，格式如 `Ctrl+Alt+V`；`None` 表示未设置。 */
+	shortcutToggleWindow: string | null,
+	shortcutOpenSettings: string | null,
+	/**  切换到下一个常用输出设备，只在开启快捷切换时注册。 */
+	shortcutNextOutput: string | null,
+	/**  增减系统音量（每次为 `wheel_step`，按住连续调节）和切换静音。 */
+	shortcutVolumeUp: string | null,
+	shortcutVolumeDown: string | null,
+	shortcutToggleMute: string | null,
+	/**  记录用过声音的应用（`seen_apps`），默认开启。关闭后不再记录，已有的记录保留。 */
+	recordAppHistory: boolean,
+	/**  用过声音的应用，新的在前，最多 `MAX_SEEN_APPS` 个。只由后端修改，`set_settings` 不覆盖。 */
+	seenApps: SeenApp[],
+	/**  连接过的输出设备，新的在前，最多 `MAX_SEEN_OUTPUTS` 个。只由后端修改，`set_settings` 不覆盖。 */
+	seenOutputs: SeenOutput[],
 };
+
+/**  快捷键对应的操作。 */
+export type ShortcutAction = "toggleWindow" | "openSettings" | "nextOutput" | "volumeUp" | "volumeDown" | "toggleMute";
+
+/**  某个快捷键没能注册的原因。 */
+export type ShortcutError = {
+	action: ShortcutAction,
+	message: string,
+};
+
+/**  可以打开的系统声音设置。前两项与任务栏音量图标右键菜单中的相同。 */
+export type SystemSettingsPage = 
+/**  Windows 设置：系统 › 声音 › 音量合成器。 */
+"volumeMixer" | 
+/**  Windows 设置：系统 › 声音。 */
+"sound" | 
+/**  控制面板中的“声音”对话框（播放、录制、声音、通信），即 Windows 设置里的“更多声音设置”。 */
+"soundControlPanel";
 
 /**  界面深浅色。 */
 export type ThemeMode = 
@@ -458,6 +682,11 @@ export type TrayStyle =
 export type VolumeState = {
 	volume: number,
 	muted: boolean,
+};
+
+/**  `fit_window_height` 的结果。 */
+export type WindowFit = {
+	anchor: PanelAnchor,
 };
 
 /**  窗口隐藏后的运行模式。实测数据见 docs/architecture.md“决策记录”。 */

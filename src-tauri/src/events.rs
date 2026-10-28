@@ -35,6 +35,19 @@ pub struct AppRemoveEvent {
     pub app_id: String,
 }
 
+/// 设置已保存。主窗口和设置窗口各有一份设置，另一个窗口收到后重新读取。
+/// 不带设置内容：带上时 tauri-specta 生成的转换代码无法通过类型检查。
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+#[tauri_specta(event_name = "settings://changed")]
+pub struct SettingsChangedEvent;
+
+/// 设置窗口打开或关闭。打开期间主窗口不会自动隐藏，主界面据此把图钉按钮显示为定住。
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+#[tauri_specta(event_name = "settings://window")]
+pub struct SettingsWindowEvent {
+    pub open: bool,
+}
+
 pub fn emit(app: &AppHandle, update: Update) {
     let result = match update {
         Update::Snapshot(snapshot) => AudioSnapshotEvent(snapshot).emit(app),

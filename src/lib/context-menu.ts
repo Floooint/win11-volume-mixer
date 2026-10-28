@@ -1,3 +1,5 @@
+import { t } from "@/lib/strings";
+
 /**
  * 右键菜单中由前端提供的项（复制、置顶、隐藏等）。右键时记下菜单项，后端在弹出原生菜单前读取
  * `window.__contextMenuItems` 并插入（见 src-tauri/src/context_menu.rs）。
@@ -57,7 +59,7 @@ export function installContextMenu() {
       const text = target && target.children.length === 0 ? target.textContent?.trim() : "";
       const duplicate = items.some((item) => "value" in item && item.value === text);
       if (text && text.length <= MAX_TEXT && !duplicate) {
-        items = [{ label: "复制文字", value: text }, ...items];
+        items = [{ label: t.contextMenu.copyText, value: text }, ...items];
       }
       window.__contextMenuItems = items;
     },

@@ -6,6 +6,7 @@ import { Tooltip } from "@/components/Tooltip";
 import { VolumeIcon } from "@/components/VolumeIcon";
 import { VolumeSlider } from "@/components/VolumeSlider";
 import { cn } from "@/lib/utils";
+import { fmt, t } from "@/lib/strings";
 
 type VolumeRowProps = {
   name: string;
@@ -24,21 +25,28 @@ type VolumeRowProps = {
   trailing?: ReactNode;
   /** 所在的滚动列表，见 `VolumeSlider` 的同名参数。 */
   scrollAreaRef?: RefObject<HTMLElement | null>;
+  /** 音量数字放在滑块后面（名称右侧留给 `trailing`，如紧凑样式的设备图标）。 */
+  valueAfterSlider?: boolean;
+  /** 音量数字一直显示（总音量），否则只在悬停或焦点在行内时显示。 */
+  valueAlwaysVisible?: boolean;
   className?: string;
 };
 
 /**
- * 音量数字：平时隐藏，鼠标悬停在这一行（或键盘焦点在行内）时显示；点击后变为输入框，
- * 回车或失焦确认，Esc 取消，↑ / ↓ 每次调 1。静音时显示“静音”（始终可见），点击同样可输入音量。
+ * 音量数字：平时隐藏（`alwaysVisible` 时一直显示），鼠标悬停在这一行（或键盘焦点在行内）时显示；
+ * 点击后变为输入框，回车或失焦确认，Esc 取消，↑ / ↓ 每次调 1。
+ * 静音时显示“静音”（始终可见），点击同样可输入音量。
  */
 function VolumeValue({
   name,
   volume,
+  alwaysVisible,
   onChange,
   onCommit,
 }: {
   name: string;
   volume: VolumeState;
+  alwaysVisible: boolean;
   onChange: (volume: number) => void;
   onCommit?: (volume: number) => void;
 }) {
@@ -60,7 +68,7 @@ function VolumeValue({
     return (
       <input
         autoFocus
-        aria-label={`${name} 音量（0–100）`}
+        aria-label={fmt(t.volume.inputLabel, { name })}
         inputMode="numeric"
         maxLength={3}
         value={draft}
@@ -88,27 +96,27 @@ function VolumeValue({
     );
   }
   return (
-    <Tooltip content="点击输入音量">
-      <button
-        type="button"
-        aria-label={
-          volume.muted ? `${name} 已静音，点击输入音量` : `${name} 音量 ${percent}%，点击输入`
-        }
-        onClick={() => {
-          cancelled.current = false;
-          setDraft(String(percent));
-        }}
-        className={cn(
-          "rounded px-1 text-xs tabular-nums text-muted-foreground transition-opacity",
-          "hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-          // 静音提示始终可见；数字只在悬停或焦点在行内时显示（仍占位，显示时不跳动）。
-          !volume.muted &&
-            "opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100",
-        )}
-      >
-        {volume.muted ? "静音" : `${percent}%`}
-      </button>
-    </Tooltip>
+    <button
+      type="button"
+      aria-label={
+        volume.muted ? fmt(t.volume.mutedLabel, { name }) : fmt(t.volume.volumeLabel, { name, percent })
+      }
+      onClick={() => {
+        cancelled.current = false;
+        setDraft(String(percent));
+      }}
+      className={cn(
+        // 不换行、不被压缩：放在滑块后面时（紧凑图标样式），“静音”会被挤成竖排两行。
+        "shrink-0 rounded px-1 text-xs whitespace-nowrap tabular-nums text-muted-foreground transition-opacity",
+        "hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+        // 静音提示始终可见；数字只在悬停或焦点在行内时显示（仍占位，显示时不跳动）。
+        !volume.muted &&
+          !alwaysVisible &&
+          "opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100",
+      )}
+    >
+      {volume.muted ? t.common.mute : `${percent}%`}
+    </button>
   );
 }
 
@@ -127,10 +135,21 @@ export function VolumeRow({
   leading,
   trailing,
   scrollAreaRef,
+  valueAfterSlider = false,
+  valueAlwaysVisible = false,
   className,
 }: VolumeRowProps) {
   const rowRef = useRef<HTMLDivElement>(null);
   const inactive = active === false;
+  const value = (
+    <VolumeValue
+      name={name}
+      volume={volume}
+      alwaysVisible={valueAlwaysVisible}
+      onChange={onVolumeChange}
+      onCommit={onVolumeCommit}
+    />
+  );
 
   return (
     <div ref={rowRef} className={cn("group/row flex items-center gap-3", className)}>
@@ -145,7 +164,7 @@ export function VolumeRow({
                 size={14}
                 animate
                 loop
-                aria-label="正在播放"
+                aria-label={t.common.playing}
                 className="shrink-0 text-primary"
               />
             )}
@@ -163,12 +182,7 @@ export function VolumeRow({
             </Tooltip>
           </div>
           <div className="flex shrink-0 items-center gap-1">
-            <VolumeValue
-              name={name}
-              volume={volume}
-              onChange={onVolumeChange}
-              onCommit={onVolumeCommit}
-            />
+            {!valueAfterSlider && value}
             {trailing}
           </div>
         </div>
@@ -187,14 +201,14 @@ export function VolumeRow({
           )}
         >
           <IconButton
-            label={volume.muted ? `取消静音 ${name}` : `静音 ${name}`}
+            label={fmt(volume.muted ? t.volume.unmuteApp : t.volume.muteApp, { name })}
             onClick={() => onMuteChange(!volume.muted)}
             className="-ml-1.5 size-7"
           >
             <VolumeIcon volume={volume.volume} muted={volume.muted} />
           </IconButton>
           <VolumeSlider
-            label={`${name} 音量`}
+            label={fmt(t.volume.sliderLabel, { name })}
             value={volume.volume}
             muted={volume.muted}
             onChange={onVolumeChange}
@@ -202,6 +216,7 @@ export function VolumeRow({
             wheelAreaRef={rowRef}
             scrollAreaRef={scrollAreaRef}
           />
+          {valueAfterSlider && value}
         </div>
       </div>
     </div>

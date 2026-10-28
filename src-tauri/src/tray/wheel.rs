@@ -216,28 +216,40 @@ impl Listener {
             }
         }
         let notches = take_steps(&mut self.remainder, delta);
-        if notches == 0 {
-            return;
+        if notches != 0 {
+            adjust_master(&self.app, notches);
         }
-        let (step, feedback, quiet_when_playing, show_osd) = self.app.state::<Config>().read(|s| {
-            (
-                s.wheel_step,
-                s.wheel_feedback,
-                s.wheel_feedback_quiet_when_playing,
-                s.wheel_osd,
-            )
-        });
-        let (direct, system) = split(notches, step, show_osd);
-        if system == 0 {
-            self.app
-                .state::<AudioService>()
-                .post(|reply| Command::AdjustMasterVolume(direct as f32 / 100.0, reply));
-        } else {
-            adjust_with_osd(self.app.clone(), direct, system);
-        }
-        if feedback {
-            schedule_feedback(self.app.clone(), quiet_when_playing);
-        }
+    }
+}
+
+/// 把系统音量调高（`notches` 为正）或调低 `notches` 格，每格为设置中的“每格音量”。
+/// 按设置显示 Windows 音量浮层、调节停止后播放提示音。托盘 / 任务栏滚轮和音量快捷键共用。
+pub fn adjust_master(app: &AppHandle, notches: i32) {
+    let (step, feedback, quiet_when_playing, show_osd) = app.state::<Config>().read(|s| {
+        (
+            s.wheel_step,
+            s.wheel_feedback,
+            s.wheel_feedback_quiet_when_playing,
+            s.wheel_osd,
+        )
+    });
+    let (direct, system) = split(notches, step, show_osd);
+    if system == 0 {
+        app.state::<AudioService>()
+            .post(|reply| Command::AdjustMasterVolume(direct as f32 / 100.0, reply));
+    } else {
+        adjust_with_osd(app.clone(), direct, system);
+    }
+    if feedback {
+        schedule_feedback(app.clone(), quiet_when_playing);
+    }
+}
+
+/// 切换系统静音（静音快捷键）。按设置显示 Windows 音量浮层：交给系统切换，与键盘静音键相同。
+pub fn toggle_mute(app: &AppHandle) {
+    let show_osd = app.state::<Config>().read(|s| s.wheel_osd);
+    if !(show_osd && osd::toggle_mute()) {
+        app.state::<AudioService>().post(Command::ToggleMasterMute);
     }
 }
 

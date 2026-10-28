@@ -1,5 +1,6 @@
 mod accent;
 mod animation;
+mod app_history;
 mod audio;
 mod autostart;
 mod clipboard;
@@ -11,7 +12,10 @@ mod error;
 mod events;
 mod feedback;
 mod icon;
+mod settings_window;
 mod shell;
+mod shortcuts;
+mod strings;
 mod timing;
 mod tray;
 mod window;
@@ -45,7 +49,6 @@ fn specta_builder() -> Builder<tauri::Wry> {
             commands::get_settings,
             commands::get_default_settings,
             commands::set_settings,
-            commands::preview_window_width,
             commands::get_autostart,
             commands::get_pin_mode,
             commands::set_pin_mode,
@@ -58,6 +61,17 @@ fn specta_builder() -> Builder<tauri::Wry> {
             commands::reveal_settings_file,
             commands::get_app_details,
             commands::details_ready,
+            commands::get_shortcut_errors,
+            commands::pause_shortcuts,
+            commands::open_settings_window,
+            commands::close_settings_window,
+            commands::is_settings_window_open,
+            commands::settings_ready,
+            commands::clear_app_history,
+            commands::remove_app_history,
+            commands::clear_output_history,
+            commands::open_system_settings,
+            commands::open_devtools,
         ])
         .events(collect_events![
             events::AudioSnapshotEvent,
@@ -67,6 +81,9 @@ fn specta_builder() -> Builder<tauri::Wry> {
             events::AppRemoveEvent,
             accent::AccentColors,
             details::AppDetailsEvent,
+            events::SettingsChangedEvent,
+            events::SettingsWindowEvent,
+            window::PanelAnchorEvent,
         ])
 }
 
@@ -92,7 +109,9 @@ fn fix_optional_array_transforms(path: &str) {
     };
     let fixed = text
         .replace("settings.groups.map(", "settings.groups?.map(")
-        .replace("settings.scenes.map(", "settings.scenes?.map(");
+        .replace("settings.scenes.map(", "settings.scenes?.map(")
+        .replace("settings.seenApps.map(", "settings.seenApps?.map(")
+        .replace("settings.seenOutputs.map(", "settings.seenOutputs?.map(");
     if fixed != text {
         let _ = std::fs::write(path, fixed);
     }
@@ -113,6 +132,8 @@ pub fn run() {
         .plugin(tauri_plugin_autostart::Builder::new().build())
         .manage(window::WindowState::default())
         .manage(details::DetailsState::default())
+        // 必须在音频服务启动前注册：音频线程启动后立即推送第一份快照。
+        .manage(app_history::AppHistory::default())
         // 必须在音频服务启动前注册：音频线程初始化后立即报告音量状态，托盘此时可能还没创建。
         .manage(tray::TrayState::default())
         .manage(accent::AccentWatcher::default())
@@ -130,18 +151,24 @@ pub fn run() {
 
             // 设置必须在创建窗口之前加载：窗口隐藏策略由它决定。
             app.manage(config::Config::load(app.handle()));
+            // 覆盖安装或更换便携版后，按记下的选择修复开机自启的注册。
+            autostart::repair(app.handle());
 
             let handle = app.handle().clone();
             app.manage(AudioService::start(move |update| match update {
                 Update::MasterStatus(status) => tray::show_status(&handle, status),
                 Update::TrayOutputs(outputs) => tray::show_outputs(&handle, outputs),
-                update => events::emit(&handle, update),
+                update => {
+                    app_history::observe(&handle, &update);
+                    events::emit(&handle, update);
+                }
             }));
             accent::watch(app.handle());
             tray::create(app)?;
-            // 首次运行时打开窗口，询问是否开机自启（平时启动只在托盘）。
-            let first_run = app.state::<config::Config>().is_first_run();
-            window::init(app.handle(), first_run, tray::rect(app.handle()))?;
+            shortcuts::apply(app.handle());
+            // 首次运行或旧版本升级上来、需要询问是否开机自启时打开窗口（平时启动只在托盘）。
+            let ask = app.state::<config::Config>().read(|s| s.autostart_prompt);
+            window::init(app.handle(), ask, tray::rect(app.handle()))?;
             Ok(())
         })
         .build(tauri::generate_context!())
@@ -154,6 +181,8 @@ pub fn run() {
             code: None, api, ..
         } => api.prevent_exit(),
         RunEvent::Exit => {
+            // 记下正在运行的应用此刻的音量（设置页“应用”列表中显示为上次的音量）。
+            app_history::flush(app);
             // 在进程退出前注销 COM 回调并释放音频资源。
             app.state::<AudioService>().shutdown();
         }

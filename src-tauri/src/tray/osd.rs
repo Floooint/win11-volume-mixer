@@ -11,8 +11,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows_core::w;
 
-/// `HSHELL_APPCOMMAND` 与 `APPCOMMAND_VOLUME_DOWN` / `APPCOMMAND_VOLUME_UP`，见 WinUser.h。
+/// `HSHELL_APPCOMMAND` 与 `APPCOMMAND_VOLUME_MUTE` / `_DOWN` / `_UP`，见 WinUser.h。
 const HSHELL_APPCOMMAND: usize = 12;
+const APPCOMMAND_VOLUME_MUTE: isize = 8;
 const APPCOMMAND_VOLUME_DOWN: isize = 9;
 const APPCOMMAND_VOLUME_UP: isize = 10;
 
@@ -21,6 +22,20 @@ pub const SYSTEM_STEP: u32 = 2;
 
 /// 让系统把音量调高（`up`）或调低 2% 并显示音量浮层。找不到任务栏窗口时返回 `false`。
 pub fn adjust(up: bool) -> bool {
+    post(if up {
+        APPCOMMAND_VOLUME_UP
+    } else {
+        APPCOMMAND_VOLUME_DOWN
+    })
+}
+
+/// 让系统切换静音并显示音量浮层，与键盘静音键相同。找不到任务栏窗口时返回 `false`。
+pub fn toggle_mute() -> bool {
+    post(APPCOMMAND_VOLUME_MUTE)
+}
+
+/// 向任务栏投递一个音量 app command。
+fn post(command: isize) -> bool {
     let Some(target) = task_switcher() else {
         return false;
     };
@@ -28,11 +43,6 @@ pub fn adjust(up: bool) -> bool {
     if message == 0 {
         return false;
     }
-    let command = if up {
-        APPCOMMAND_VOLUME_UP
-    } else {
-        APPCOMMAND_VOLUME_DOWN
-    };
     // lParam 的高位字为 app command（低位为设备、按键标志，这里为 0），即 MAKELPARAM(0, command)。
     let result = unsafe {
         PostMessageW(

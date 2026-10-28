@@ -22,6 +22,17 @@ export function toggleAppDetails(e: React.MouseEvent<HTMLElement>, details: AppD
   void commands.toggleAppDetails(details, e.currentTarget.getBoundingClientRect().top);
 }
 
+/**
+ * 应用行的按键事件：行本身有键盘焦点时，Enter / 空格显示或隐藏这个应用的详情。
+ * 焦点在行内的按钮、输入框上时由它们自己处理。
+ */
+export function toggleAppDetailsByKey(e: React.KeyboardEvent<HTMLElement>, details: AppDetails) {
+  if (e.target !== e.currentTarget || e.repeat || (e.key !== "Enter" && e.key !== " ")) return;
+  // 空格默认会滚动页面。
+  e.preventDefault();
+  void commands.toggleAppDetails(details, e.currentTarget.getBoundingClientRect().top);
+}
+
 /** 隐藏详情浮窗（开始拖动、切换页面等）。 */
 export function closeAppDetails() {
   void commands.hideAppDetails();

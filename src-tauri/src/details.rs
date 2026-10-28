@@ -1,5 +1,6 @@
-//! 应用详情浮窗：点击应用行后在主窗口旁（优先左侧）显示应用名、进程名、路径等；
-//! 再次点击同一应用、点击主窗口其他位置或主窗口失去焦点时消失。
+//! 应用详情浮窗：点击应用行后在所在窗口旁（优先左侧）显示应用名、进程名、路径等。
+//! 应用行在主窗口或设置窗口（“应用”列表）中，浮窗贴着该窗口显示。
+//! 再次点击同一应用、点击窗口其他位置、窗口失去焦点或关闭时消失。
 //!
 //! 单独的无边框小窗口（与主窗口同样的 Mica 背景），带 `WS_EX_NOACTIVATE`，显示时不抢焦点。
 //! 点击浮窗时 WebView2 仍会激活它，主窗口和浮窗之间切换焦点不算失焦（见 `window::handle_event`）。
@@ -33,17 +34,26 @@ pub struct AppDetails {
     pub app: AppAudio,
     /// 用户起的名称。
     pub alias: Option<String>,
+    /// 应用没在运行（设置页“应用”列表中的记录）时为 `false`，`app` 中的音量为上次记下的音量。
+    pub running: bool,
+    /// 没在运行时，最近一次出现或退出的时间（自 1970 年起的毫秒数）；不知道时为 `None`。
+    pub last_seen: Option<f64>,
 }
 
-/// 要显示的内容变化时推送给浮窗。
+/// 要显示的内容变化时推送给浮窗。用带字段名的结构体：单字段元组结构体时，
+/// tauri-specta 为 `last_seen` 生成的转换代码按数组取值，无法通过类型检查。
 #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
 #[tauri_specta(event_name = "details://show")]
-pub struct AppDetailsEvent(pub AppDetails);
+pub struct AppDetailsEvent {
+    pub details: AppDetails,
+}
 
 /// 当前的显示请求。
 struct Request {
     details: AppDetails,
-    /// 应用行的上边缘，相对主窗口内容区（逻辑像素）。
+    /// 浮窗贴着显示的窗口：主窗口，或设置窗口（“应用”列表）。
+    anchor: String,
+    /// 应用行的上边缘，相对 `anchor` 窗口的内容区（逻辑像素）。
     anchor_top: f64,
 }
 
@@ -52,32 +62,33 @@ pub struct DetailsState {
     request: Mutex<Option<Request>>,
 }
 
-/// 点击应用行：浮窗正显示这个应用时隐藏，否则显示它的详情。
-/// `anchor_top` 为应用行的上边缘，相对主窗口内容区（逻辑像素）。
-pub fn toggle<R: Runtime>(app: &AppHandle<R>, details: AppDetails, anchor_top: f64) {
+/// 点击应用行：浮窗正在同一窗口旁显示这个应用时隐藏，否则显示它的详情。
+/// `anchor` 为应用行所在的窗口，`anchor_top` 为应用行的上边缘，相对该窗口内容区（逻辑像素）。
+pub fn toggle<R: Runtime>(app: &AppHandle<R>, anchor: &str, details: AppDetails, anchor_top: f64) {
     let showing = app.state::<DetailsState>().request.lock().is_ok_and(|r| {
         r.as_ref()
-            .is_some_and(|r| r.details.app.app_id == details.app.app_id)
+            .is_some_and(|r| r.anchor == anchor && r.details.app.app_id == details.app.app_id)
     });
     if showing {
         hide(app);
     } else {
-        show(app, details, anchor_top);
+        show(app, anchor, details, anchor_top);
     }
 }
 
-fn show<R: Runtime>(app: &AppHandle<R>, details: AppDetails, anchor_top: f64) {
+fn show<R: Runtime>(app: &AppHandle<R>, anchor: &str, details: AppDetails, anchor_top: f64) {
     let state = app.state::<DetailsState>();
     if let Ok(mut request) = state.request.lock() {
         *request = Some(Request {
             details: details.clone(),
+            anchor: anchor.into(),
             anchor_top,
         });
     }
     match app.get_webview_window(LABEL) {
         // 已有浮窗：推送新内容，浮窗重新渲染后调用 `ready`。
         Some(_) => {
-            if let Err(e) = AppDetailsEvent(details).emit_to(app, LABEL) {
+            if let Err(e) = (AppDetailsEvent { details }).emit_to(app, LABEL) {
                 eprintln!("[details] 推送详情失败：{e}");
             }
         }
@@ -98,7 +109,7 @@ pub fn current<R: Runtime>(app: &AppHandle<R>) -> Option<AppDetails> {
 
 /// 浮窗渲染完成，`content_height` 为内容高度（逻辑像素）。此时定位并显示（不激活）。
 pub fn ready<R: Runtime>(window: &WebviewWindow<R>, content_height: f64) {
-    let anchor_top = {
+    let (anchor, anchor_top) = {
         let state = window.state::<DetailsState>();
         let Ok(request) = state.request.lock() else {
             return;
@@ -107,12 +118,12 @@ pub fn ready<R: Runtime>(window: &WebviewWindow<R>, content_height: f64) {
         let Some(request) = request.as_ref() else {
             return;
         };
-        request.anchor_top
+        (request.anchor.clone(), request.anchor_top)
     };
-    let Some(main) = window.get_webview_window(MAIN) else {
+    let Some(anchor) = window.get_webview_window(&anchor) else {
         return;
     };
-    if let Err(e) = place(window, &main, anchor_top, content_height) {
+    if let Err(e) = place(window, &anchor, anchor_top, content_height) {
         eprintln!("[details] 显示浮窗失败：{e}");
     }
 }
@@ -121,9 +132,12 @@ pub fn ready<R: Runtime>(window: &WebviewWindow<R>, content_height: f64) {
 /// 可在任意线程调用：窗口操作转到主线程执行，保证先交还焦点再隐藏。
 pub fn hide<R: Runtime, M: Manager<R>>(manager: &M) {
     let state = manager.state::<DetailsState>();
-    if let Ok(mut request) = state.request.lock() {
-        *request = None;
-    }
+    let anchor = state
+        .request
+        .lock()
+        .ok()
+        .and_then(|mut r| r.take())
+        .map_or_else(|| MAIN.to_string(), |r| r.anchor);
     let app = manager.app_handle().clone();
     let _ = manager.app_handle().run_on_main_thread(move || {
         // 渲染期间已重新请求显示（如立即点击了另一个应用），不隐藏。
@@ -135,14 +149,28 @@ pub fn hide<R: Runtime, M: Manager<R>>(manager: &M) {
         let Some(window) = app.get_webview_window(LABEL).filter(|_| !requested) else {
             return;
         };
-        // 浮窗有焦点时（点击过浮窗）先把焦点交回主窗口，否则隐藏后系统会激活别的程序，主窗口随之失焦隐藏。
+        // 浮窗有焦点时（点击过浮窗）先把焦点交回所贴的窗口，否则隐藏后系统会激活别的程序，主窗口随之失焦隐藏。
         if window.is_focused().unwrap_or(false)
-            && let Some(main) = app.get_webview_window(MAIN)
+            && let Some(anchor) = app
+                .get_webview_window(&anchor)
+                .or_else(|| app.get_webview_window(MAIN))
         {
-            let _ = main.set_focus();
+            let _ = anchor.set_focus();
         }
         hide_window(&window);
     });
+}
+
+/// 浮窗贴着 `anchor` 窗口显示时隐藏（该窗口关闭时调用）。
+pub fn hide_if_anchored<R: Runtime, M: Manager<R>>(manager: &M, anchor: &str) {
+    let anchored = manager
+        .state::<DetailsState>()
+        .request
+        .lock()
+        .is_ok_and(|r| r.as_ref().is_some_and(|r| r.anchor == anchor));
+    if anchored {
+        hide(manager);
+    }
 }
 
 /// 隐藏浮窗。浮窗由 `SetWindowPos` 直接显示（见 [`place`]），Tauri 记录的可见状态一直是隐藏，
@@ -182,7 +210,7 @@ fn create<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
         .expect("tauri.conf.json 中缺少主窗口配置")
         .clone();
     config.label = LABEL.into();
-    config.title = "应用详情".into();
+    config.title = crate::strings::t().windows.details_title.clone();
     config.width = WIDTH;
     config.height = 160.0;
     config.min_width = None;

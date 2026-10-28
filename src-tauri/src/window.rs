@@ -15,6 +15,7 @@ use tauri::{
 
 use serde::{Deserialize, Serialize};
 use specta::Type;
+use tauri_specta::Event;
 
 use crate::animation::{self, Generation, Motion};
 use crate::audio::{AudioService, AudioSnapshot, Command};
@@ -52,7 +53,7 @@ pub enum PinMode {
 }
 
 impl PinMode {
-    fn always_on_top(self) -> bool {
+    pub(crate) fn always_on_top(self) -> bool {
         self != Self::Pinned
     }
 
@@ -93,10 +94,12 @@ pub struct WindowState {
     enter_size: Mutex<Option<PhysicalSize<u32>>>,
     /// 为打开而新建窗口时的分段计时，前端报告内容就绪后输出并清除。
     open_timing: Mutex<Option<OpenTiming>>,
-    /// 高度动画代数，新的高度变化会取消进行中的动画。
+    /// 高度动画代数，新的高度变化会取消进行中的动画（以及面板变矮后延迟缩小的可见区域）。
     resize: Generation,
-    /// 设置页拖动宽度滑块时的预览宽度（逻辑像素），保存后清除。
-    preview_width: Mutex<Option<u32>>,
+    /// 面板贴着的边和高度，见 `fit_height`。
+    panel: Mutex<Panel>,
+    /// 前端上次报告的内容高度（逻辑像素），打开窗口时按它重新调整面板（见 `refit`）。
+    content: Mutex<f64>,
     /// 首次创建窗口时的“硬件加速”设置。WebView2 的启动参数只在浏览器进程创建时生效，
     /// 且同一数据目录下参数必须一致，因此整个程序运行期间固定使用这个值，改设置后重启生效。
     hardware_acceleration: OnceLock<bool>,
@@ -111,15 +114,9 @@ struct Pending {
     requested_at: Instant,
 }
 
-/// 当前窗口宽度（逻辑像素）：正在预览时用预览值，否则用设置值。
+/// 设置中的窗口宽度（逻辑像素）。
 fn logical_width<R: Runtime, M: Manager<R>>(manager: &M) -> f64 {
-    let preview = manager
-        .state::<WindowState>()
-        .preview_width
-        .lock()
-        .ok()
-        .and_then(|w| *w);
-    let width = preview.unwrap_or_else(|| manager.state::<Config>().read(|s| s.window_width));
+    let width = manager.state::<Config>().read(|s| s.window_width);
     f64::from(width.clamp(*WIDTH_RANGE.start(), *WIDTH_RANGE.end()))
 }
 
@@ -279,6 +276,62 @@ enum Edge {
     Right,
 }
 
+/// 主窗口中的面板（可见、可点击的部分）贴着窗口的哪条边，见 `fit_height`。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum PanelAnchor {
+    /// 任务栏在底部（或在左右两侧、托盘在下半部分）：窗口固定为最大高度，面板贴着窗口底边，
+    /// 高度在页面里变化。
+    Bottom,
+    /// 任务栏在顶部（或在左右两侧、托盘在上半部分）：同上，面板贴着窗口顶边。
+    Top,
+    /// 第一次调整高度之前：还不知道贴着哪条边，面板占满窗口（此时窗口还没显示）。
+    #[default]
+    Fill,
+}
+
+/// `fit_window_height` 的结果。
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct WindowFit {
+    pub anchor: PanelAnchor,
+}
+
+/// 打开窗口时任务栏已移到另一边，面板改贴另一条边（见 `refit`）。
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+#[tauri_specta(event_name = "window://panel-anchor")]
+pub struct PanelAnchorEvent {
+    pub anchor: PanelAnchor,
+}
+
+/// 主窗口中面板的状态。
+#[derive(Debug, Clone, Copy, Default)]
+struct Panel {
+    anchor: PanelAnchor,
+    /// 面板高度（物理像素）。
+    height: u32,
+}
+
+/// 窗口中可见的部分（面板），相对窗口左上角，物理像素。滑入 / 滑出按它计算，
+/// 窗口里透明的部分不算，否则面板要多走一大段才进出屏幕。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Visible {
+    top: i32,
+    width: i32,
+    height: i32,
+}
+
+impl Visible {
+    /// 整个窗口都可见（面板占满窗口）。
+    fn whole(size: (i32, i32)) -> Self {
+        Self {
+            top: 0,
+            width: size.0,
+            height: size.1,
+        }
+    }
+}
+
 /// 由显示器区域与工作区的差异判断任务栏所在的边；自动隐藏任务栏时默认为底部。
 fn taskbar_edge(monitor: Rect, work_area: Rect) -> Edge {
     let gaps = [
@@ -304,13 +357,13 @@ fn popup_edge(direction: PopupDirection, monitor: Rect, work_area: Rect) -> Edge
     }
 }
 
-/// 位于 `pos`、外框尺寸为 `size` 的窗口沿 `edge` 方向刚好完全移出显示器时的左上角位置。
-fn offscreen_position(edge: Edge, pos: (i32, i32), size: (i32, i32), monitor: Rect) -> (i32, i32) {
+/// 位于 `pos` 的窗口沿 `edge` 方向移到可见部分 `visible` 刚好完全离开显示器时的左上角位置。
+fn offscreen_position(edge: Edge, pos: (i32, i32), visible: Visible, monitor: Rect) -> (i32, i32) {
     let (x, y) = pos;
     match edge {
-        Edge::Bottom => (x, monitor.bottom().round() as i32),
-        Edge::Top => (x, monitor.y.round() as i32 - size.1),
-        Edge::Left => (monitor.x.round() as i32 - size.0, y),
+        Edge::Bottom => (x, monitor.bottom().round() as i32 - visible.top),
+        Edge::Top => (x, monitor.y.round() as i32 - visible.top - visible.height),
+        Edge::Left => (monitor.x.round() as i32 - visible.width, y),
         Edge::Right => (monitor.right().round() as i32, y),
     }
 }
@@ -321,14 +374,14 @@ fn enter_start(
     style: PopupStyle,
     edge: Edge,
     target: (i32, i32),
-    size: (i32, i32),
+    visible: Visible,
     monitor: Rect,
     distance: i32,
 ) -> (i32, i32) {
     let (x, y) = target;
     match (style, edge) {
         (PopupStyle::None, _) => target,
-        (PopupStyle::SlideFromEdge, _) => offscreen_position(edge, target, size, monitor),
+        (PopupStyle::SlideFromEdge, _) => offscreen_position(edge, target, visible, monitor),
         (PopupStyle::Slide, Edge::Bottom) => (x, y + distance),
         (PopupStyle::Slide, Edge::Top) => (x, y - distance),
         (PopupStyle::Slide, Edge::Left) => (x - distance, y),
@@ -471,7 +524,13 @@ fn create<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<WebviewWindow<R>> {
         .expect("tauri.conf.json 中缺少主窗口配置");
     mark_open(app, "开始创建窗口");
     state_of(app).loading.store(true, Ordering::SeqCst);
-    let window = WebviewWindowBuilder::from_config(app, config)?
+    // 主窗口大部分是透明的（只有面板可见，见 `fit_height`）：不用 Mica 和系统阴影，
+    // 它们会铺满整个窗口，面板的底色、圆角和边框由页面自己画。
+    // 设置窗口和详情浮窗以主窗口配置为模板创建，读的是原配置，仍有 Mica 和阴影。
+    let mut config = config.clone();
+    config.window_effects = None;
+    config.shadow = false;
+    let window = WebviewWindowBuilder::from_config(app, &config)?
         .additional_browser_args(&browser_args_for(app))
         .theme(theme_for(app))
         .initialization_script(initial_state_script(app))
@@ -553,7 +612,7 @@ fn disable_system_transitions<R: Runtime>(window: &WebviewWindow<R>) {
 }
 
 /// 启动时调用：常驻和智能模式下预先创建窗口，首次打开也能立即显示。
-/// `show` 为 `true` 时（首次运行）创建后立即在托盘位置 `tray` 附近显示。
+/// `show` 为 `true` 时（需要询问开机自启）创建后立即在托盘位置 `tray` 附近显示。
 pub fn init<R: Runtime>(app: &AppHandle<R>, show: bool, tray: Option<Rect>) -> tauri::Result<()> {
     let policy = policy(app);
     eprintln!("[window] 运行模式：{policy:?}");
@@ -636,6 +695,12 @@ pub fn ready<R: Runtime>(app: &AppHandle<R>) {
     if let (Some(pending), Some(window)) = (pending, main_window(app)) {
         mark_open(app, "窗口开始显示（滑入）");
         present(&window, pending.tray);
+        // 快捷键“打开设置”时主窗口还在创建，此时才能按它的位置打开设置窗口。
+        // 本函数在同步命令中执行，创建窗口要转到异步线程，否则 WebView 无法完成创建、程序卡死。
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            crate::settings_window::open_requested(&app);
+        });
         eprintln!(
             "[window] 打开耗时 {:?}（新建窗口）",
             pending.requested_at.elapsed()
@@ -674,6 +739,7 @@ pub fn report_open_timing<R: Runtime>(app: &AppHandle<R>, marks: &[TimingMark]) 
 
 fn present<R: Runtime>(window: &WebviewWindow<R>, tray: Option<Rect>) {
     let tray = remember_tray(window, tray);
+    refit(window, tray);
     let tray_monitor = match tray.map(|tray| tray_monitor(window, tray)) {
         Some(Ok(monitor)) => monitor,
         Some(Err(e)) => {
@@ -711,7 +777,6 @@ fn present<R: Runtime>(window: &WebviewWindow<R>, tray: Option<Rect>) {
         return;
     };
     let hwnd = hwnd.0 as isize;
-    let (width, height) = (size.width as i32, size.height as i32);
     let monitor = tray_monitor.or_else(|| window.current_monitor().ok().flatten());
     let (start, enter) = match &monitor {
         Some(monitor) => {
@@ -720,7 +785,7 @@ fn present<R: Runtime>(window: &WebviewWindow<R>, tray: Option<Rect>) {
                 popup.style,
                 popup.edge,
                 (target.x, target.y),
-                (width, height),
+                visible_part(window, size),
                 monitor_rects(monitor).0,
                 slide_distance(monitor.scale_factor()),
             );
@@ -816,6 +881,8 @@ fn hide<R: Runtime>(window: &tauri::Window<R>) {
     }
     // 详情浮窗随主窗口一起消失，并释放它的内存。
     crate::details::destroy(window);
+    // 设置窗口也一起关闭（托盘图标、快捷键收起主窗口时）。
+    crate::settings_window::destroy(window);
     // 也会取消进行中的滑入动画和高度动画。
     let generation = state.animation.next();
     state.entering.store(false, Ordering::SeqCst);
@@ -832,7 +899,7 @@ fn hide<R: Runtime>(window: &tauri::Window<R>) {
                 let to = offscreen_position(
                     popup.edge,
                     (origin.x, origin.y),
-                    (size.width as i32, size.height as i32),
+                    visible_part(&window, size),
                     monitor_rects(&monitor).0,
                 );
                 let state = window.state::<WindowState>();
@@ -908,40 +975,142 @@ pub fn fitted_height(content: f64, scale: f64, screen_height: f64, work_area_hei
     (content * scale).clamp(min, max).ceil() as u32
 }
 
-/// 前端报告内容高度（逻辑像素）后调整窗口高度，并保持贴近托盘。
-/// 窗口可见时以动画过渡，返回动画时长（毫秒），立即完成时返回 0。
-pub fn fit_height<R: Runtime>(window: &WebviewWindow<R>, content: f64) -> u32 {
-    match try_fit_height(window, content) {
-        Ok(Some(duration)) => duration.as_millis() as u32,
-        Ok(None) => 0,
-        Err(e) => {
-            eprintln!("[window] 调整高度失败：{e}");
-            0
-        }
+/// 面板贴着窗口的哪条边：任务栏在底部或顶部时贴着任务栏一侧。任务栏在左右两侧时窗口在托盘旁
+/// 垂直居中、限制在工作区内，托盘在下半部分时贴着底边，否则贴着顶边。Windows 的托盘在竖向任务栏
+/// 的底端，这时窗口底边被工作区限制住，面板底边和原来按内容高度调整窗口时的位置相同。
+fn panel_anchor(taskbar: Edge, tray: Option<Rect>, work_area: Rect) -> PanelAnchor {
+    match taskbar {
+        Edge::Bottom => PanelAnchor::Bottom,
+        Edge::Top => PanelAnchor::Top,
+        Edge::Left | Edge::Right => match tray {
+            Some(tray) if tray.y + tray.height / 2.0 < work_area.y + work_area.height / 2.0 => {
+                PanelAnchor::Top
+            }
+            _ => PanelAnchor::Bottom,
+        },
     }
 }
 
-fn try_fit_height<R: Runtime>(
-    window: &WebviewWindow<R>,
-    content: f64,
-) -> tauri::Result<Option<Duration>> {
+/// 按显示器上当前的任务栏位置和托盘位置，面板应贴着的边。
+fn current_anchor(tray: Option<Rect>, monitor: &tauri::Monitor) -> PanelAnchor {
+    let (screen, work_area) = monitor_rects(monitor);
+    panel_anchor(taskbar_edge(screen, work_area), tray, work_area)
+}
+
+/// 打开窗口前调用：任务栏移到另一边后，按新的位置重新调整面板并通知前端。
+/// 内容高度没变时前端不会再报告高度，不这样做面板会一直贴着原来的边。
+fn refit<R: Runtime>(window: &WebviewWindow<R>, tray: Option<Rect>) {
+    let state = state_of(window);
+    let before = state.panel.lock().map(|p| p.anchor).unwrap_or_default();
+    let content = state.content.lock().map(|c| *c).unwrap_or_default();
+    // 还没调整过（窗口刚创建）时由前端第一次报告高度负责。
+    if before == PanelAnchor::Fill || content <= 0.0 {
+        return;
+    }
+    let Ok(Some(monitor)) = window.current_monitor() else {
+        return;
+    };
+    if current_anchor(tray, &monitor) == before {
+        return;
+    }
+    let fit = fit_height(window, content);
+    if let Err(e) = (PanelAnchorEvent { anchor: fit.anchor }).emit_to(window.app_handle(), MAIN) {
+        eprintln!("[window] 通知面板位置失败：{e}");
+    }
+}
+
+/// 前端报告内容高度（逻辑像素）后调整面板和窗口，并保持贴近托盘。
+///
+/// 窗口固定为最大高度、贴着任务栏，面板贴着窗口底边或顶边（见 `panel_anchor`），
+/// 内容高度变化时窗口不动，只有页面里的面板变高变矮（`use-fit-window-height.ts`）。
+/// 窗口里面板以外的部分是透明的，并用窗口区域（`SetWindowRgn`）裁掉，鼠标点在那里会穿透到下面的窗口。
+/// 这样做是因为逐帧改变窗口高度时，WebView2 比窗口边框晚约一帧重绘，旧画面画在新位置上，
+/// 贴着任务栏的内容（总音量置底时）会跟着上下跳（展开分组、切换输出设备时实测约 50 px）。
+pub fn fit_height<R: Runtime>(window: &WebviewWindow<R>, content: f64) -> WindowFit {
+    try_fit_height(window, content).unwrap_or_else(|e| {
+        eprintln!("[window] 调整高度失败：{e}");
+        let anchor = state_of(window)
+            .panel
+            .lock()
+            .map(|p| p.anchor)
+            .unwrap_or_default();
+        WindowFit { anchor }
+    })
+}
+
+fn try_fit_height<R: Runtime>(window: &WebviewWindow<R>, content: f64) -> tauri::Result<WindowFit> {
+    let state = window.state::<WindowState>();
+    let previous = state.panel.lock().map(|p| *p).unwrap_or_default();
+    let unchanged = WindowFit {
+        anchor: previous.anchor,
+    };
     if !content.is_finite() || content <= 0.0 {
-        return Ok(None);
+        return Ok(unchanged);
+    }
+    if let Ok(mut last) = state.content.lock() {
+        *last = content;
     }
     let Some(monitor) = window.current_monitor()?.or(window.primary_monitor()?) else {
-        return Ok(None);
+        return Ok(unchanged);
     };
-    let height = fitted_height(
-        content,
-        monitor.scale_factor(),
-        monitor.size().height.into(),
-        monitor.work_area().size.height.into(),
-    );
+    let scale = monitor.scale_factor();
+    let (screen, work_area) = monitor_rects(&monitor);
+    let panel_height = fitted_height(content, scale, screen.height, work_area.height);
+    let tray = state.last_tray.lock().ok().and_then(|t| *t);
+    let anchor = current_anchor(tray, &monitor);
+    let fit = WindowFit { anchor };
+    // 窗口固定为面板的最大高度。
+    let height = fitted_height(f64::INFINITY, scale, screen.height, work_area.height);
     // `set_size` 设置的是内容区尺寸，而 `outer_size` 含边框。若用读回的外框宽度去设置，
     // 每次调整都会多出边框宽度，窗口越来越宽。因此宽度始终使用配置中的固定值。
-    let width = (logical_width(window) * monitor.scale_factor()).round() as u32;
+    let width = (logical_width(window) * scale).round() as u32;
     let size = window.inner_size()?;
-    let state = window.state::<WindowState>();
+    let hwnd = window.hwnd()?.0 as isize;
+    if let Ok(mut panel) = state.panel.lock() {
+        *panel = Panel {
+            anchor,
+            height: panel_height,
+        };
+    }
+
+    // 面板高度变化时应用行会移动，贴着主窗口的详情浮窗与应用行对不齐，收起它。
+    // 从设置页“应用”列表打开的浮窗贴着设置窗口，不受影响。
+    if panel_height != previous.height || size.height != height || size.width != width {
+        crate::details::hide_if_anchored(window, MAIN);
+    }
+
+    // 窗口的可见区域。变高时立即扩大，页面里的面板随后才开始变高（见 `use-fit-window-height.ts`）；
+    // 变矮时面板先在页面里收起，结束后再缩小，否则还没收起的部分会被裁掉。
+    let same = previous.anchor == anchor;
+    let shown = if same {
+        previous.height.max(panel_height)
+    } else {
+        panel_height
+    };
+    let generation = state.resize.next();
+    set_panel_region(
+        hwnd,
+        Panel {
+            anchor,
+            height: shown,
+        },
+        width,
+        height,
+    );
+    if same && panel_height < previous.height {
+        let window = window.clone();
+        let panel = Panel {
+            anchor,
+            height: panel_height,
+        };
+        std::thread::spawn(move || {
+            std::thread::sleep(animation::RESIZE.duration + REGION_SHRINK_SLACK);
+            if window.state::<WindowState>().resize.is_current(generation) {
+                set_panel_region(hwnd, panel, width, height);
+            }
+        });
+    }
+
     // 滑入期间交给滑入动画：它每帧按最新尺寸重新贴近托盘，位置和尺寸一次设置。
     // 若在这里只改尺寸，窗口会以左上角为准向下伸出（新建窗口时列表稍后才加载，高度会变大），
     // 底边一直伸到屏幕底部，滑入结束后才跳回任务栏上方。
@@ -954,38 +1123,83 @@ fn try_fit_height<R: Runtime>(
             width + outer.width.saturating_sub(size.width),
             height + outer.height.saturating_sub(size.height),
         ));
-        return Ok(None);
+        return Ok(fit);
     }
     if size.height == height && size.width == width {
-        return Ok(None);
+        return Ok(fit);
     }
 
-    // 窗口高度变化时应用行会移动，详情浮窗与应用行对不齐，收起它。
-    crate::details::hide(window);
-
-    let tray = state.last_tray.lock().ok().and_then(|t| *t);
     // 滑出动画进行中不打断：只调整尺寸，隐藏后由下次显示负责定位。
     let visible = window.is_visible()?
         && !state.hiding.load(Ordering::SeqCst)
         && !state.entering.load(Ordering::SeqCst);
-    if visible && let Some(tray) = tray {
-        return animate_height(window, tray, PhysicalSize::new(width, height));
+    let inner = PhysicalSize::new(width, height);
+    // 窗口大小只在第一次调整（从配置中的大小变为最大高度）、宽度或显示器变化时改变，
+    // 一次设置到位，不做动画。
+    match tray {
+        Some(tray) if visible => {
+            state.resize.next();
+            resize_near_tray(window, tray, inner)?;
+        }
+        _ => window.set_size(inner)?,
     }
-
-    state.resize.next();
-    window.set_size(PhysicalSize::new(width, height))?;
-    Ok(None)
+    Ok(fit)
 }
 
-/// 预览宽度（设置页拖动滑块时），`None` 表示结束预览、恢复为设置值。立即生效，不写入设置。
-pub fn preview_width<R: Runtime>(window: &WebviewWindow<R>, width: Option<u32>) {
-    if let Ok(mut preview) = window.state::<WindowState>().preview_width.lock() {
-        *preview = width;
+/// 面板变矮时，页面里的收起动画结束后再缩小可见区域，多等这么久，确保动画已经结束。
+const REGION_SHRINK_SLACK: Duration = Duration::from_millis(40);
+
+/// 把窗口的可见区域设为面板所在的矩形（窗口坐标，物理像素），区域以外不显示，鼠标点击穿透到下面的窗口。
+/// 多留 1 px：页面里的面板高度按逻辑像素取整，换算后可能比这里多出不到 1 px，免得裁掉面板边框。
+fn set_panel_region(hwnd: isize, panel: Panel, width: u32, window_height: u32) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::Graphics::Gdi::{CreateRectRgn, DeleteObject, HGDIOBJ, SetWindowRgn};
+    let window_height = window_height as i32;
+    let height = (panel.height as i32 + 1).min(window_height);
+    let (top, bottom) = match panel.anchor {
+        PanelAnchor::Top => (0, height),
+        PanelAnchor::Bottom | PanelAnchor::Fill => (window_height - height, window_height),
+    };
+    // SAFETY: 区域交给系统后由系统管理；设置失败时由这里释放。hwnd 来自存活的主窗口，
+    // 窗口销毁后调用只会失败。
+    unsafe {
+        let region = CreateRectRgn(0, top, width as i32, bottom);
+        if region.is_invalid() {
+            eprintln!("[window] 创建窗口区域失败");
+            return;
+        }
+        if SetWindowRgn(HWND(hwnd as *mut _), Some(region), true) == 0 {
+            eprintln!("[window] 设置窗口区域失败");
+            let _ = DeleteObject(HGDIOBJ(region.0));
+        }
     }
-    apply_width(window);
 }
 
-/// 按当前宽度（预览值或设置值）调整窗口，高度不变，并保持贴近托盘。
+/// 窗口中可见的部分：面板模式下为面板所在的一段，否则为整个窗口。`size` 为窗口外框尺寸。
+fn visible_part<R: Runtime, M: Manager<R>>(manager: &M, size: PhysicalSize<u32>) -> Visible {
+    let (width, height) = (size.width as i32, size.height as i32);
+    let panel = state_of(manager)
+        .panel
+        .lock()
+        .map(|p| *p)
+        .unwrap_or_default();
+    let panel_height = (panel.height as i32).min(height);
+    match panel.anchor {
+        PanelAnchor::Fill => Visible::whole((width, height)),
+        PanelAnchor::Bottom => Visible {
+            top: height - panel_height,
+            width,
+            height: panel_height,
+        },
+        PanelAnchor::Top => Visible {
+            top: 0,
+            width,
+            height: panel_height,
+        },
+    }
+}
+
+/// 按设置中的宽度调整窗口，高度不变，并保持贴近托盘。
 pub fn apply_width<R: Runtime>(window: &WebviewWindow<R>) {
     if let Err(e) = try_apply_width(window) {
         eprintln!("[window] 调整宽度失败：{e}");
@@ -1001,6 +1215,11 @@ fn try_apply_width<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<()> {
     let state = window.state::<WindowState>();
     // 取消进行中的高度动画，它按旧宽度逐帧设置尺寸。
     state.resize.next();
+    // 面板模式下按新宽度重设可见区域。
+    let panel = state.panel.lock().map(|p| *p).unwrap_or_default();
+    if panel.anchor != PanelAnchor::Fill {
+        set_panel_region(window.hwnd()?.0 as isize, panel, width, inner.height);
+    }
     let tray = state.last_tray.lock().ok().and_then(|t| *t);
     let visible = window.is_visible()? && !state.hiding.load(Ordering::SeqCst);
     let new_inner = PhysicalSize::new(width, inner.height);
@@ -1019,53 +1238,45 @@ fn try_apply_width<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<()> {
                 to_size.width as i32,
                 to_size.height as i32,
             );
+            // 设置窗口跟着移动。用算出的位置，不读回：异步设置的位置读回可能还是旧值。
+            crate::settings_window::follow(
+                window,
+                Some(Rect {
+                    x: pos.x.into(),
+                    y: pos.y.into(),
+                    width: to_size.width.into(),
+                    height: to_size.height.into(),
+                }),
+            );
             return Ok(());
         }
     }
     window.set_size(new_inner)
 }
 
-/// 以动画把窗口内容区调整到 `inner`，同时移动窗口保持贴近托盘（任务栏在底部时底边不动）。
-/// 每帧用一次 `SetWindowPos` 同时设置位置和尺寸，避免先改尺寸再移动造成的跳动。
-fn animate_height<R: Runtime>(
+/// 把窗口内容区一次调整到 `inner`，同时移动窗口保持贴近托盘（窗口大小变化时）。
+fn resize_near_tray<R: Runtime>(
     window: &WebviewWindow<R>,
     tray: Rect,
     inner: PhysicalSize<u32>,
-) -> tauri::Result<Option<Duration>> {
-    let from_size = window.outer_size()?;
-    let from_pos = window.outer_position()?;
+) -> tauri::Result<()> {
+    let outer = window.outer_size()?;
     let current_inner = window.inner_size()?;
-    let border_w = from_size.width.saturating_sub(current_inner.width);
-    let border_h = from_size.height.saturating_sub(current_inner.height);
-    let to_size = PhysicalSize::new(inner.width + border_w, inner.height + border_h);
-    let Some(to_pos) = target_near_tray(window, tray, to_size)? else {
-        window.set_size(inner)?;
-        return Ok(None);
+    let to_size = PhysicalSize::new(
+        inner.width + outer.width.saturating_sub(current_inner.width),
+        inner.height + outer.height.saturating_sub(current_inner.height),
+    );
+    let Some(pos) = target_near_tray(window, tray, to_size)? else {
+        return window.set_size(inner);
     };
-    let hwnd = window.hwnd()?.0 as isize;
-
-    let state = window.state::<WindowState>();
-    let generation = state.resize.next();
-    let fps = fps(&window.as_ref().window());
-    let window = window.clone();
-    std::thread::spawn(move || {
-        let state = window.state::<WindowState>();
-        animation::run(
-            animation::RESIZE,
-            fps,
-            || state.resize.is_current(generation) && !state.hiding.load(Ordering::SeqCst),
-            |p| {
-                set_bounds(
-                    hwnd,
-                    animation::lerp(from_pos.x, to_pos.x, p),
-                    animation::lerp(from_pos.y, to_pos.y, p),
-                    animation::lerp(from_size.width as i32, to_size.width as i32, p),
-                    animation::lerp(from_size.height as i32, to_size.height as i32, p),
-                );
-            },
-        );
-    });
-    Ok(Some(animation::RESIZE.duration))
+    set_bounds(
+        window.hwnd()?.0 as isize,
+        pos.x,
+        pos.y,
+        to_size.width as i32,
+        to_size.height as i32,
+    );
+    Ok(())
 }
 
 /// 同时设置窗口外框的位置和尺寸（物理像素）。异步投递给窗口所在线程，不等待它处理。
@@ -1138,7 +1349,9 @@ pub fn set_pin_mode<R: Runtime>(window: &WebviewWindow<R>, mode: PinMode) {
     if let Ok(mut pin) = window.state::<WindowState>().pin.lock() {
         *pin = mode;
     }
-    if let Err(e) = window.set_always_on_top(mode.always_on_top()) {
+    // 设置窗口打开期间主窗口始终置顶，关闭设置窗口时再按固定方式恢复。
+    let on_top = mode.always_on_top() || crate::settings_window::is_open(window);
+    if let Err(e) = window.set_always_on_top(on_top) {
         eprintln!("[window] 设置置顶失败：{e}");
     }
 }
@@ -1210,13 +1423,55 @@ pub fn toggle<R: Runtime>(app: &AppHandle<R>, tray: Rect) {
     }
 }
 
+/// 快捷键“打开 / 收起窗口”：窗口打开着（且不在滑出中）就收起，否则在托盘附近打开。
+pub fn toggle_visible<R: Runtime>(app: &AppHandle<R>, tray: Option<Rect>) {
+    let hiding = state_of(app).hiding.load(Ordering::SeqCst);
+    match main_window(app) {
+        Some(window) if window.is_visible().unwrap_or(false) && !hiding => {
+            hide(&window.as_ref().window())
+        }
+        _ => show(app, tray),
+    }
+}
+
+/// 打开设置窗口（设置按钮、快捷键）：主窗口没打开时先打开它，设置窗口放在它旁边。
+pub fn open_settings<R: Runtime>(app: &AppHandle<R>, tray: Option<Rect>) {
+    let hiding = state_of(app).hiding.load(Ordering::SeqCst);
+    let visible = main_window(app).is_some_and(|w| w.is_visible().unwrap_or(false));
+    if visible && !hiding {
+        crate::settings_window::open(app);
+        return;
+    }
+    // 主窗口显示后再按它的位置打开（新建窗口时在 `ready` 中）。
+    crate::settings_window::request();
+    show(app, tray);
+    crate::settings_window::open_requested(app);
+}
+
+/// 主窗口最终所在的外框矩形（物理像素）：有托盘位置时按贴近托盘计算，不受滑入动画影响。
+pub fn final_rect<R: Runtime>(window: &WebviewWindow<R>) -> Option<Rect> {
+    let size = window.outer_size().ok()?;
+    let tray = state_of(window).last_tray.lock().ok().and_then(|t| *t);
+    let position = match tray {
+        Some(tray) => target_near_tray(window, tray, size).ok().flatten(),
+        None => None,
+    }
+    .or_else(|| window.outer_position().ok())?;
+    Some(Rect {
+        x: position.x.into(),
+        y: position.y.into(),
+        width: size.width.into(),
+        height: size.height.into(),
+    })
+}
+
 /// 失焦自动隐藏；关闭请求（如 Alt+F4）改为隐藏，程序继续在托盘运行。
 ///
 /// 主窗口和详情浮窗算作一个整体：点击浮窗（WebView2 会激活它）或从浮窗点回主窗口时，
 /// 焦点只是在两者之间切换，不算失焦。焦点离开两者时收起浮窗，主窗口按固定模式决定是否隐藏。
 pub fn handle_event<R: Runtime>(window: &tauri::Window<R>, event: &WindowEvent) {
     let label = window.label();
-    if label != MAIN && label != crate::details::LABEL {
+    if label != MAIN && label != crate::details::LABEL && label != crate::settings_window::LABEL {
         return;
     }
     match event {
@@ -1228,6 +1483,8 @@ pub fn handle_event<R: Runtime>(window: &tauri::Window<R>, event: &WindowEvent) 
             api.prevent_close();
             if label == MAIN {
                 hide(window);
+            } else if label == crate::settings_window::LABEL {
+                crate::settings_window::close(window);
             } else {
                 // 浮窗有焦点时按 Alt+F4：只隐藏，保留窗口并清除显示状态。
                 crate::details::hide(window);
@@ -1242,12 +1499,14 @@ fn foreground_is_ours<R: Runtime, M: Manager<R>>(manager: &M) -> bool {
     use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
     // SAFETY: 只读取前台窗口句柄。
     let foreground = unsafe { GetForegroundWindow() };
-    [MAIN, crate::details::LABEL].iter().any(|label| {
-        manager
-            .get_webview_window(label)
-            .and_then(|w| w.hwnd().ok())
-            .is_some_and(|hwnd| hwnd.0 == foreground.0)
-    })
+    [MAIN, crate::details::LABEL, crate::settings_window::LABEL]
+        .iter()
+        .any(|label| {
+            manager
+                .get_webview_window(label)
+                .and_then(|w| w.hwnd().ok())
+                .is_some_and(|hwnd| hwnd.0 == foreground.0)
+        })
 }
 
 /// 焦点离开主窗口和详情浮窗：按固定模式隐藏主窗口。
@@ -1260,6 +1519,8 @@ fn hide_on_blur<R: Runtime>(app: &AppHandle<R>) {
     if !window.is_visible().unwrap_or(false)
         || !pin_mode(app).hides_on_blur()
         || state.hold_open.load(Ordering::SeqCst)
+        // 打开设置窗口期间不因失焦隐藏，两个窗口一直置顶，调设置时能同时看到主界面。
+        || crate::settings_window::is_open(app)
     {
         return;
     }
@@ -1415,7 +1676,7 @@ mod tests {
 
     #[test]
     fn 滑出时刚好完全离开屏幕() {
-        let (pos, size) = ((1500, 60), (380, 520));
+        let (pos, size) = ((1500, 60), Visible::whole((380, 520)));
         assert_eq!(
             offscreen_position(Edge::Bottom, pos, size, MONITOR),
             (1500, 1080)
@@ -1435,9 +1696,87 @@ mod tests {
     }
 
     #[test]
+    fn 面板模式下按面板而不是整个窗口计算滑出位置() {
+        // 窗口高 864，面板贴着底边、高 300（窗口顶部 564 px 是透明的）。
+        let pos = (1500, 156);
+        let bottom = Visible {
+            top: 564,
+            width: 380,
+            height: 300,
+        };
+        assert_eq!(
+            offscreen_position(Edge::Bottom, pos, bottom, MONITOR),
+            (1500, 1080 - 564),
+            "面板顶边刚好到屏幕底边"
+        );
+        assert_eq!(
+            offscreen_position(Edge::Top, pos, bottom, MONITOR),
+            (1500, -864),
+            "面板底边刚好到屏幕顶边"
+        );
+        let top = Visible {
+            top: 0,
+            width: 380,
+            height: 300,
+        };
+        assert_eq!(
+            offscreen_position(Edge::Top, (1500, 60), top, MONITOR),
+            (1500, -300),
+            "面板贴着顶边时只需移出面板的高度"
+        );
+    }
+
+    #[test]
+    fn 面板贴着靠近托盘的一边() {
+        // 任务栏在左侧，宽 48 px。
+        let work_area = rect(48.0, 0.0, 1872.0, 1080.0);
+        let tray_at = |y: f64| Some(rect(0.0, y, 48.0, 40.0));
+        assert_eq!(
+            panel_anchor(Edge::Bottom, None, MONITOR),
+            PanelAnchor::Bottom
+        );
+        assert_eq!(
+            panel_anchor(Edge::Top, tray_at(1000.0), MONITOR),
+            PanelAnchor::Top
+        );
+        assert_eq!(
+            panel_anchor(Edge::Left, tray_at(1030.0), work_area),
+            PanelAnchor::Bottom,
+            "竖向任务栏的托盘在底端时贴着底边"
+        );
+        assert_eq!(
+            panel_anchor(Edge::Right, tray_at(10.0), work_area),
+            PanelAnchor::Top
+        );
+        assert_eq!(
+            panel_anchor(Edge::Left, None, work_area),
+            PanelAnchor::Bottom
+        );
+    }
+
+    #[test]
+    fn 任务栏在左侧时面板底边与原来按内容高度调整窗口时相同() {
+        let monitor = rect(0.0, 0.0, 1920.0, 1080.0);
+        let work_area = rect(48.0, 0.0, 1872.0, 1080.0);
+        let tray = rect(0.0, 1030.0, 48.0, 40.0);
+        let max = fitted_height(f64::INFINITY, 1.0, monitor.height, work_area.height) as f64;
+        // 原来：窗口高度等于面板高度。现在：窗口固定为最大高度，面板贴着底边。
+        for panel in [200.0, 500.0, max] {
+            let (_, old_y) = position_near_tray(tray, 400.0, panel, monitor, work_area, 1.0);
+            let (_, new_y) = position_near_tray(tray, 400.0, max, monitor, work_area, 1.0);
+            assert_eq!(old_y + panel, new_y + max, "面板高度 {panel}");
+        }
+    }
+
+    #[test]
+    fn 面板模式下窗口固定为最大高度() {
+        assert_eq!(fitted_height(f64::INFINITY, 1.0, 1080.0, 1032.0), 864);
+    }
+
+    #[test]
     fn 副显示器上滑出到该显示器之外() {
         let monitor = rect(1920.0, -200.0, 1920.0, 1080.0);
-        let (pos, size) = ((2000, 0), (380, 520));
+        let (pos, size) = ((2000, 0), Visible::whole((380, 520)));
         assert_eq!(
             offscreen_position(Edge::Top, pos, size, monitor),
             (2000, -720)
@@ -1450,8 +1789,16 @@ mod tests {
 
     #[test]
     fn 轻微滑入从任务栏一侧偏移一小段() {
-        let start =
-            |edge| enter_start(PopupStyle::Slide, edge, (100, 200), (380, 520), MONITOR, 24);
+        let start = |edge| {
+            enter_start(
+                PopupStyle::Slide,
+                edge,
+                (100, 200),
+                Visible::whole((380, 520)),
+                MONITOR,
+                24,
+            )
+        };
         assert_eq!(start(Edge::Bottom), (100, 224));
         assert_eq!(start(Edge::Top), (100, 176), "任务栏在顶部时从上方滑入");
         assert_eq!(start(Edge::Left), (76, 200));
@@ -1464,7 +1811,7 @@ mod tests {
             PopupStyle::SlideFromEdge,
             Edge::Top,
             (100, 60),
-            (380, 520),
+            Visible::whole((380, 520)),
             MONITOR,
             24,
         );
@@ -1477,7 +1824,7 @@ mod tests {
             PopupStyle::None,
             Edge::Bottom,
             (100, 200),
-            (380, 520),
+            Visible::whole((380, 520)),
             MONITOR,
             24,
         );
@@ -1493,4 +1840,48 @@ mod tests {
         assert!(x >= 1920.0 && x + W <= 3840.0);
         assert_eq!(y, 1032.0 - H - 12.0);
     }
+}
+
+/// 可以打开调试面板的窗口。
+#[derive(Debug, Clone, Copy, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum DevtoolsTarget {
+    Main,
+    Settings,
+}
+
+/// 打开窗口网页的调试面板（WebView2 开发者工具，单独的普通窗口，可最小化、最大化、关闭）。
+/// 正式版创建窗口时关闭了开发者工具，这里先临时开启；窗口重新创建后恢复关闭。
+pub fn open_devtools<R: Runtime>(
+    app: &AppHandle<R>,
+    target: DevtoolsTarget,
+) -> crate::error::AppResult<()> {
+    let label = match target {
+        DevtoolsTarget::Main => MAIN,
+        DevtoolsTarget::Settings => crate::settings_window::LABEL,
+    };
+    let failed = || {
+        crate::error::AppError::new(
+            crate::error::ErrorCode::ShellFailure,
+            &crate::strings::t().errors.cannot_open,
+        )
+    };
+    let window = app.get_webview_window(label).ok_or_else(failed)?;
+    window
+        .with_webview(|webview| {
+            // SAFETY: 在主线程上使用该窗口自己的 WebView2 对象。
+            let result = unsafe {
+                webview.controller().CoreWebView2().and_then(|core| {
+                    core.Settings()?.SetAreDevToolsEnabled(true)?;
+                    core.OpenDevToolsWindow()
+                })
+            };
+            if let Err(e) = result {
+                eprintln!("[window] 打开调试面板失败：{e}");
+            }
+        })
+        .map_err(|e| {
+            eprintln!("[window] 打开调试面板失败：{e}");
+            failed()
+        })
 }

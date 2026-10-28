@@ -1,61 +1,127 @@
-import { BookmarkPlus, ChevronDown, FolderPlus, Pin } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import {
+  Activity,
+  AppWindow,
+  ArrowDown,
+  ArrowDownToLine,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  ArrowUpDown,
+  ArrowUpFromLine,
+  Bell,
+  BookmarkPlus,
+  ChevronsUp,
+  CircleOff,
+  Contrast,
+  Cpu,
+  ExternalLink,
+  FolderPlus,
+  Gauge,
+  Hash,
+  Heading,
+  History,
+  Headphones,
+  Info,
+  Keyboard,
+  LayoutGrid,
+  Leaf,
+  type LucideIcon,
+  MemoryStick,
+  Monitor,
+  Moon,
+  Mouse,
+  Move,
+  MoveHorizontal,
+  Music,
+  Paintbrush,
+  PanelBottom,
+  PanelTop,
+  Palette,
+  Pin,
+  Power,
+  Rabbit,
+  RotateCcw,
+  Settings as SettingsIcon,
+  Shapes,
+  SlidersHorizontal,
+  SlidersVertical,
+  Sparkles,
+  Speaker,
+  Sun,
+  SunMoon,
+  Turtle,
+  Volume2,
+  WandSparkles,
+  Wrench,
+  X,
+  Zap,
+} from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import {
   commands,
-  type OutputAlias,
-  type OutputDevice,
   type PopupDirection,
   type PopupSpeed,
   type PopupStyle,
   type SavedApp,
-  type SavedOutput,
+  type Settings_Serialize as Settings,
+  type SystemSettingsPage,
   type ThemeMode,
   type TrayStyle,
   type WindowPolicy_Serialize as WindowPolicy,
 } from "@/bindings";
-import { AboutSection } from "@/components/AboutSection";
-import { ArrowLeft } from "@/components/animate-ui/icons/arrow-left";
+import { AboutPage } from "@/components/AboutPage";
+import { AppsSettings } from "@/components/AppsSettings";
 import { ColorPicker, CustomSwatch } from "@/components/ColorPicker";
-import { Expand } from "@/components/Expand";
 import { IconButton } from "@/components/IconButton";
-import { OutputIcon } from "@/components/OutputPicker";
+import { OutputSettings } from "@/components/OutputSettings";
+import { RichText } from "@/components/RichText";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { Ripple } from "@/components/Ripple";
+import { ShortcutSettings } from "@/components/ShortcutSettings";
 import { Tooltip } from "@/components/Tooltip";
 import {
   NumberInput,
   Select,
   type SelectOption,
   SettingRow,
+  SettingsCard,
+  SettingsGroup,
   Slider,
+  SubSettings,
   Switch,
 } from "@/components/SettingControls";
-import { useFitWindowHeight } from "@/hooks/use-fit-window-height";
 import { ACCENT_PRESETS, isCustomAccent, useSystemAccent } from "@/lib/accent";
 import { cn } from "@/lib/utils";
 import { useAudioStore } from "@/stores/audio";
 import { useSettingsStore } from "@/stores/settings";
+import { fmt, t } from "@/lib/strings";
 
 const MODES: (SelectOption<WindowPolicy> & { hint: string })[] = [
-  { value: "smart", label: "智能", hint: "收起一段时间后关闭界面，兼顾打开速度和内存" },
-  { value: "resident", label: "常驻", hint: "界面一直保留，打开最快，后台内存较高" },
-  { value: "silent", label: "静默", hint: "收起就关闭界面，内存最低，打开慢约 0.5 秒" },
+  { value: "smart", label: t.settings.modes.smart, hint: t.settings.modes.smartHint, icon: Sparkles },
+  { value: "resident", label: t.settings.modes.resident, hint: t.settings.modes.residentHint, icon: Zap },
+  { value: "silent", label: t.settings.modes.silent, hint: t.settings.modes.silentHint, icon: Leaf },
 ];
 
-/** 运行模式的说明：总述加每种模式一行。 */
-const MODES_HELP = (
-  <>
-    <p>窗口收起后如何处理界面：</p>
-    {MODES.map((mode) => (
-      <p key={mode.value}>
-        <span className="font-medium">{mode.label}</span>：{mode.hint}
-      </p>
-    ))}
-  </>
-);
+/** 运行模式的说明，直接显示在标题下方：每种模式一行，当前模式加深。 */
+function ModesDescription({ current }: { current: WindowPolicy }) {
+  return (
+    <>
+      {MODES.map((mode) => (
+        <span
+          key={mode.value}
+          className={cn("block", mode.value === current && "text-foreground")}
+        >
+          <span className="font-medium">{mode.label}</span>：<RichText text={mode.hint} />
+        </span>
+      ))}
+    </>
+  );
+}
 
 const THEMES: SelectOption<ThemeMode>[] = [
-  { value: "system", label: "跟随系统" },
-  { value: "light", label: "浅色" },
-  { value: "dark", label: "深色" },
+  { value: "system", label: t.common.followSystem, icon: Contrast },
+  { value: "light", label: t.settings.themes.light, icon: Sun },
+  { value: "dark", label: t.settings.themes.dark, icon: Moon },
 ];
 
 /**
@@ -74,14 +140,14 @@ function AccentPicker({
 }) {
   const system = useSystemAccent();
   const swatches = [
-    { value: null, label: "跟随系统", color: system?.light ?? "#005FB8" },
+    { value: null, label: t.common.followSystem, color: system?.light ?? "#005FB8" },
     ...ACCENT_PRESETS.map((preset) => ({ ...preset, color: preset.value })),
   ];
   const custom = isCustomAccent(value);
   const [open, setOpen] = useState(false);
   return (
     <>
-      <div role="radiogroup" aria-label="强调色" className="mt-1.5 flex flex-wrap gap-1.5">
+      <div role="radiogroup" aria-label={t.settings.accent} className="mt-1.5 flex flex-wrap gap-1.5">
         {swatches.map((swatch) => {
           const selected = value === swatch.value;
           return (
@@ -126,23 +192,23 @@ function AccentPicker({
 }
 
 const TRAY_STYLES: SelectOption<TrayStyle>[] = [
-  { value: "speaker", label: "系统样式" },
-  { value: "headphones", label: "耳机" },
-  { value: "note", label: "音符" },
-  { value: "number", label: "音量数字" },
+  { value: "speaker", label: t.settings.trayStyles.speaker, icon: Volume2 },
+  { value: "headphones", label: t.settings.trayStyles.headphones, icon: Headphones },
+  { value: "note", label: t.settings.trayStyles.note, icon: Music },
+  { value: "number", label: t.settings.trayStyles.number, icon: Hash },
 ];
 
 /** 托盘图标颜色：`null` 跟随任务栏（深色任务栏为白色，浅色为黑色）。偏亮的颜色在深色任务栏上更清楚。 */
 const TRAY_COLORS: { value: string | null; label: string }[] = [
-  { value: null, label: "跟随任务栏" },
-  { value: "#FFFFFF", label: "白" },
-  { value: "#000000", label: "黑" },
-  { value: "#60CDFF", label: "蓝" },
-  { value: "#6CCB5F", label: "绿" },
-  { value: "#FFD400", label: "黄" },
-  { value: "#FF8C00", label: "橙" },
-  { value: "#FF4F5E", label: "红" },
-  { value: "#C8A2FF", label: "紫" },
+  { value: null, label: t.settings.trayColorAuto },
+  { value: "#FFFFFF", label: t.colors.white },
+  { value: "#000000", label: t.colors.black },
+  { value: "#60CDFF", label: t.colors.blue },
+  { value: "#6CCB5F", label: t.colors.green },
+  { value: "#FFD400", label: t.colors.yellow },
+  { value: "#FF8C00", label: t.colors.orange },
+  { value: "#FF4F5E", label: t.colors.red },
+  { value: "#C8A2FF", label: t.colors.purple },
 ];
 
 /** 与 `tray/glyph.rs` 中的字符一致。 */
@@ -213,7 +279,7 @@ function TrayColorPicker({
   const [open, setOpen] = useState(false);
   return (
     <>
-      <div role="radiogroup" aria-label="托盘图标颜色" className="mt-1.5 flex flex-wrap gap-1.5">
+      <div role="radiogroup" aria-label={t.settings.trayColorLabel} className="mt-1.5 flex flex-wrap gap-1.5">
         {TRAY_COLORS.map((swatch) => {
           const selected = value === swatch.value;
           return (
@@ -249,30 +315,28 @@ function TrayColorPicker({
 }
 
 const POPUP_DIRECTIONS: SelectOption<PopupDirection>[] = [
-  { value: "auto", label: "自动" },
-  { value: "fromBottom", label: "从下往上" },
-  { value: "fromTop", label: "从上往下" },
-  { value: "fromLeft", label: "从左往右" },
-  { value: "fromRight", label: "从右往左" },
+  { value: "auto", label: t.settings.popupDirections.auto, icon: WandSparkles },
+  { value: "fromBottom", label: t.settings.popupDirections.fromBottom, icon: ArrowUp },
+  { value: "fromTop", label: t.settings.popupDirections.fromTop, icon: ArrowDown },
+  { value: "fromLeft", label: t.settings.popupDirections.fromLeft, icon: ArrowRight },
+  { value: "fromRight", label: t.settings.popupDirections.fromRight, icon: ArrowLeft },
 ];
 
 const POPUP_STYLES: SelectOption<PopupStyle>[] = [
-  { value: "slide", label: "轻微滑入" },
-  { value: "slideFromEdge", label: "从屏幕边缘滑入" },
-  { value: "none", label: "无动画" },
+  { value: "slide", label: t.settings.popupStyles.slide, icon: ChevronsUp },
+  { value: "slideFromEdge", label: t.settings.popupStyles.slideFromEdge, icon: ArrowUpFromLine },
+  { value: "none", label: t.settings.popupStyles.none, icon: CircleOff },
 ];
 
 const POPUP_SPEEDS: SelectOption<PopupSpeed>[] = [
-  { value: "fast", label: "快" },
-  { value: "normal", label: "标准" },
-  { value: "slow", label: "慢" },
+  { value: "fast", label: t.settings.popupSpeeds.fast, icon: Rabbit },
+  { value: "normal", label: t.settings.popupSpeeds.normal, icon: Gauge },
+  { value: "slow", label: t.settings.popupSpeeds.slow, icon: Turtle },
 ];
 
-/** 在后端 `config::WHEEL_STEP_RANGE`（1–10）之内。 */
-type WheelStep = "1" | "2" | "4" | "6" | "8" | "10";
-const WHEEL_STEPS: SelectOption<WheelStep>[] = (["1", "2", "4", "6", "8", "10"] as const).map(
-  (value) => ({ value, label: `${value}%` }),
-);
+/** 与后端 `config::WHEEL_STEP_RANGE` 保持一致。 */
+const MIN_WHEEL_STEP = 1;
+const MAX_WHEEL_STEP = 100;
 
 /** 与后端 `SMART_SECONDS_RANGE` 保持一致。 */
 const MIN_SECONDS = 10;
@@ -283,13 +347,13 @@ const MIN_FPS = 30;
 const MAX_FPS = 240;
 
 /** 与后端 `config::WIDTH_RANGE` 保持一致。 */
-const MIN_WIDTH = 280;
-const MAX_WIDTH = 500;
+const MIN_WIDTH = 200;
+const MAX_WIDTH = 800;
 const WIDTH_STEP = 10;
 
 /**
- * 窗口宽度：拖动时实时预览（不保存），松手后保存。
- * 键盘调节同样先预览，按键松开时 Radix 触发 `onValueCommit` 保存。
+ * 窗口宽度：拖动时只更新显示的数字，松手后保存并调整窗口（键盘调节时 Radix 在按键松开时触发 `onValueCommit`）。
+ * 点击数字可直接输入宽度，回车或失焦确认，Esc 取消，↑ / ↓ 每次调 1。
  */
 function WidthSetting({
   value,
@@ -302,29 +366,96 @@ function WidthSetting({
 }) {
   const [draft, setDraft] = useState(value);
   useEffect(() => setDraft(value), [value]);
+  const commit = (width: number) => {
+    setDraft(width);
+    if (width !== value) onCommit(width);
+  };
 
   return (
     <SettingRow
-      title="窗口宽度"
+      icon={MoveHorizontal}
+      title={t.settings.windowWidth}
       isDefault={defaultValue === undefined || draft === defaultValue}
       onReset={() => defaultValue !== undefined && onCommit(defaultValue)}
       below={
         <Slider
-          label="窗口宽度"
+          label={t.settings.windowWidth}
           value={draft}
           min={MIN_WIDTH}
           max={MAX_WIDTH}
           step={WIDTH_STEP}
-          onChange={(width) => {
-            setDraft(width);
-            void commands.previewWindowWidth(width);
-          }}
-          onCommit={onCommit}
+          onChange={setDraft}
+          onCommit={commit}
         />
       }
     >
-      <span className="text-xs tabular-nums text-muted-foreground">{draft} px</span>
+      <WidthValue value={draft} onCommit={commit} />
     </SettingRow>
+  );
+}
+
+/** 宽度数字，点击后变为输入框（做法同主界面的音量数字）。 */
+function WidthValue({ value, onCommit }: { value: number; onCommit: (width: number) => void }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  // Esc 后让输入框失焦，由失焦统一结束；此标记让失焦时按“取消”处理。
+  const cancelled = useRef(false);
+  const clamp = (width: number) => Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, width));
+
+  const finish = () => {
+    const width = Number.parseInt(draft ?? "", 10);
+    setDraft(null);
+    if (cancelled.current || Number.isNaN(width)) return;
+    onCommit(clamp(width));
+  };
+
+  if (draft !== null) {
+    return (
+      <span className="flex items-center gap-1 text-xs text-muted-foreground">
+        <input
+          autoFocus
+          aria-label={fmt(t.settings.windowWidthInput, { min: MIN_WIDTH, max: MAX_WIDTH })}
+          inputMode="numeric"
+          maxLength={3}
+          value={draft}
+          onChange={(e) => setDraft(e.target.value.replace(/\D/g, ""))}
+          onFocus={(e) => e.currentTarget.select()}
+          onBlur={finish}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") e.currentTarget.blur();
+            if (e.key === "Escape") {
+              cancelled.current = true;
+              e.currentTarget.blur();
+            }
+            if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+              e.preventDefault();
+              const current = Number.parseInt(draft, 10) || value;
+              setDraft(String(clamp(current + (e.key === "ArrowUp" ? 1 : -1))));
+            }
+          }}
+          className={cn(
+            "h-5 w-10 rounded border border-primary/60 bg-background px-1 text-right tabular-nums",
+            "text-foreground outline-none select-text focus-visible:ring-2 focus-visible:ring-ring",
+          )}
+        />
+        px
+      </span>
+    );
+  }
+  return (
+    <button
+      type="button"
+      aria-label={fmt(t.settings.windowWidthValue, { width: value })}
+      onClick={() => {
+        cancelled.current = false;
+        setDraft(String(value));
+      }}
+      className={cn(
+        "rounded px-1 text-xs whitespace-nowrap tabular-nums text-muted-foreground",
+        "hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+      )}
+    >
+      {value} px
+    </button>
   );
 }
 
@@ -352,11 +483,11 @@ function AutostartSetting() {
   if (enabled === null) return null;
   return (
     <SettingRow
-      title="开机自启"
-      help="登录 Windows 后自动启动到托盘，不弹出窗口"
+      icon={Power}
+      title={t.settings.autostart}
       below={error && <p className="text-xs text-destructive">{error}</p>}
     >
-      <Switch label="开机自启" checked={enabled} onChange={(next) => void change(next)} />
+      <Switch label={t.settings.autostart} checked={enabled} onChange={(next) => void change(next)} />
     </SettingRow>
   );
 }
@@ -381,8 +512,9 @@ function SavedAppList({
           <button
             type="button"
             onClick={() => onAction(app.appId)}
-            className="shrink-0 rounded-md px-2 py-0.5 text-xs text-primary hover:bg-accent"
+            className="relative isolate shrink-0 rounded-md px-2 py-0.5 text-xs text-primary hover:bg-accent"
           >
+            <Ripple />
             {actionLabel}
           </button>
         </li>
@@ -391,98 +523,52 @@ function SavedAppList({
   );
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section>
-      <h2 className="px-4 pt-3 pb-1 text-xs font-medium text-muted-foreground">{title}</h2>
-      <div className="mr-1 ml-3 flex flex-col gap-2 rounded-xl border border-border bg-card p-3">
-        {children}
-      </div>
-    </section>
-  );
-}
-
-/**
- * 可折叠的一组设置（默认折叠），样式与“关于”一致：卡片中一整行可点击，右侧显示摘要。
- */
-function CollapsibleSection({
-  title,
-  label,
-  summary,
-  children,
-}: {
-  title: string;
-  /** 卡片中标题行的文字。 */
-  label: string;
-  /** 标题行右侧的摘要，如“置顶 1 · 隐藏 5”。 */
-  summary: string;
-  children: ReactNode;
-}) {
-  const [open, setOpen] = useState(false);
-  return (
-    <section>
-      <h2 className="px-4 pt-3 pb-1 text-xs font-medium text-muted-foreground">{title}</h2>
-      <div className="mr-1 ml-3 rounded-xl border border-border bg-card">
-        <button
-          type="button"
-          aria-expanded={open}
-          onClick={() => setOpen(!open)}
-          className={cn(
-            "flex min-h-14 w-full items-center justify-between gap-3 rounded-xl p-3 text-left",
-            "transition-colors hover:bg-accent/40",
-            "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-          )}
-        >
-          <span className="shrink-0 font-medium">{label}</span>
-          <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
-            <span className="truncate">{summary}</span>
-            <ChevronDown
-              size={16}
-              className={cn("shrink-0 transition-transform duration-200", open && "rotate-180")}
-            />
-          </span>
-        </button>
-        <Expand open={open}>
-          <div className="flex flex-col gap-2 border-t border-border p-3">{children}</div>
-        </Expand>
-      </div>
-    </section>
-  );
-}
-
 /** 标题栏按钮：点亮的显示在主界面标题栏中。 */
+type TitleBarPatch = Partial<
+  Pick<Settings, "showPinButton" | "showGroupButton" | "showSceneButton" | "showSettingsButton">
+>;
+
 function TitleBarButtons({
   pin,
   group,
   scene,
+  settings,
   onChange,
 }: {
   pin: boolean;
   group: boolean;
   scene: boolean;
-  onChange: (patch: { showPinButton?: boolean; showGroupButton?: boolean; showSceneButton?: boolean }) => void;
+  settings: boolean;
+  onChange: (patch: TitleBarPatch) => void;
 }) {
   const buttons = [
     {
-      label: "保存场景",
-      hint: "把当前各应用音量保存为场景。隐藏后不能新建场景，已有的场景照常使用",
+      label: t.common.saveScene,
+      hint: t.settings.saveSceneHint,
       icon: <BookmarkPlus size={16} />,
       on: scene,
       toggle: () => onChange({ showSceneButton: !scene }),
     },
     {
-      label: "新建分组",
-      hint: "隐藏后仍可在应用的右键菜单中选择“添加到分组 → 新建分组”",
+      label: t.common.newGroup,
+      hint: t.settings.newGroupHint,
       icon: <FolderPlus size={16} />,
       on: group,
       toggle: () => onChange({ showGroupButton: !group }),
     },
     {
-      label: "定住窗口",
-      hint: "定住后点击外面不会自动隐藏。隐藏此按钮时窗口恢复为自动隐藏",
+      label: t.common.pinWindow,
+      hint: t.settings.pinWindowHint,
       icon: <Pin size={16} />,
       on: pin,
       toggle: () => onChange({ showPinButton: !pin }),
+    },
+    {
+      label: t.common.settings,
+      hint: t.settings.settingsButtonHint,
+      icon: <SettingsIcon size={16} />,
+      on: settings,
+      toggle: () => onChange({ showSettingsButton: !settings }),
     },
   ];
   return (
@@ -490,21 +576,22 @@ function TitleBarButtons({
       {buttons.map((b) => (
         <Tooltip
           key={b.label}
-          content={`${b.on ? "隐藏" : "显示"}“${b.label}”按钮\n${b.hint}`}
+          content={`${fmt(b.on ? t.settings.titleButtonHide : t.settings.titleButtonShow, { label: b.label })}\n${b.hint}`}
         >
           <button
             type="button"
             aria-pressed={b.on}
-            aria-label={`显示“${b.label}”按钮`}
+            aria-label={fmt(t.settings.titleButtonShow, { label: b.label })}
             onClick={b.toggle}
             className={cn(
-              "inline-flex size-8 items-center justify-center rounded-md border transition-colors",
+              "relative isolate inline-flex size-8 items-center justify-center rounded-md border transition-colors",
               "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
               b.on
                 ? "border-primary/50 bg-primary/12 text-primary hover:bg-primary/18"
                 : "border-border text-muted-foreground/60 hover:bg-accent hover:text-muted-foreground",
             )}
           >
+            <Ripple />
             {b.icon}
           </button>
         </Tooltip>
@@ -513,75 +600,167 @@ function TitleBarButtons({
   );
 }
 
-/**
- * 输出设备管理：当前可用的设备，加上已隐藏但没有连接的设备。隐藏的设备不出现在主界面的
- * 输出设备列表中（当前设备除外）。
- */
-function OutputList({
-  outputs,
-  hidden,
-  aliases,
-  onChange,
-}: {
-  outputs: OutputDevice[];
-  hidden: SavedOutput[];
-  aliases: OutputAlias[];
-  onChange: (output: SavedOutput, hidden: boolean) => void;
-}) {
-  const hiddenIds = new Set(hidden.map((o) => o.id));
-  const rows = [
-    ...outputs.map((o) => ({ id: o.id, name: o.name, kind: o.kind, connected: true })),
-    ...hidden
-      .filter((h) => !outputs.some((o) => o.id === h.id))
-      .map((h) => ({ id: h.id, name: h.name, kind: null, connected: false })),
-  ];
-  const displayName = (id: string, name: string) =>
-    aliases.find((a) => a.id === id)?.alias ?? name;
+const SYSTEM_PAGES: { page: SystemSettingsPage; label: string }[] = [
+  { page: "volumeMixer", label: t.common.volumeMixer },
+  { page: "sound", label: t.common.soundSettings },
+  { page: "soundControlPanel", label: t.common.moreSoundSettings },
+];
+
+/** “输出设备”页标题右侧：打开 Windows 设置中的音量合成器和声音设置（同任务栏音量图标的右键菜单）。 */
+function SystemSoundLinks() {
+  const [error, setError] = useState<string | null>(null);
+  const open = async (page: SystemSettingsPage) => {
+    const result = await commands.openSystemSettings(page);
+    setError(result.status === "error" ? result.error.message : null);
+  };
   return (
-    <ul className="flex flex-col">
-      {rows.map((row) => {
-        const isHidden = hiddenIds.has(row.id);
-        return (
-          <li key={row.id} className="flex items-center justify-between gap-2 py-0.5">
-            <span
-              className={cn(
-                "flex min-w-0 items-center gap-2",
-                isHidden && "text-muted-foreground",
-              )}
-            >
-              {row.kind && <OutputIcon kind={row.kind} />}
-              <Tooltip content={displayName(row.id, row.name)} onlyWhenTruncated>
-                <span className="truncate">{displayName(row.id, row.name)}</span>
-              </Tooltip>
-              {!row.connected && <span className="shrink-0 text-xs">（未连接）</span>}
-            </span>
-            <button
-              type="button"
-              onClick={() => onChange({ id: row.id, name: row.name }, !isHidden)}
-              className="shrink-0 rounded-md px-2 py-0.5 text-xs text-primary hover:bg-accent"
-            >
-              {isHidden ? "显示" : "隐藏"}
-            </button>
-          </li>
-        );
-      })}
-    </ul>
+    <nav aria-label={t.settings.systemLinks} className="flex shrink-0 flex-col items-end">
+      <span className="flex items-center gap-1">
+        {SYSTEM_PAGES.map(({ page, label }) => (
+          <button
+            key={page}
+            type="button"
+            onClick={() => void open(page)}
+            className={cn(
+              // 内边距较小：三个链接和“恢复默认”要和页面标题放在同一行。
+              "relative isolate inline-flex items-center gap-1 rounded-md px-1 py-0.5 text-xs text-primary",
+              "hover:bg-accent",
+              "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+            )}
+          >
+            <Ripple />
+            {label}
+            <ExternalLink size={11} aria-hidden className="shrink-0" />
+          </button>
+        ))}
+      </span>
+      {error && <span className="text-[11px] text-destructive">{error}</span>}
+    </nav>
   );
 }
 
-export function SettingsPage({ onBack }: { onBack: () => void }) {
+/**
+ * 各页“恢复默认”恢复的设置项。只含偏好，不含置顶、隐藏、分组、场景、重命名、常用设备，以及应用和
+ * 设备记录这些用户数据；开机自启以系统中的注册为准，也不在其中。“应用”“关于”页没有可以恢复的设置。
+ */
+const PAGE_DEFAULTS: Partial<Record<PageKey, { keys: (keyof Settings)[]; note?: string }>> = {
+  general: { keys: ["theme", "accent"], note: t.settings.resetPageNotes.general },
+  main: {
+    keys: [
+      "windowWidth",
+      "masterAtBottom",
+      "appsReversed",
+      "showTitle",
+      "showSceneButton",
+      "showGroupButton",
+      "showPinButton",
+      "showSettingsButton",
+      "popupDirection",
+      "popupStyle",
+      "popupSpeed",
+      "volumeFeedback",
+    ],
+  },
+  outputs: {
+    keys: [
+      "outputQuickSwitch",
+      "outputButtonStyle",
+      "outputButtonName",
+      "outputButtonIcon",
+      "outputMoreButton",
+    ],
+    note: t.settings.resetPageNotes.outputs,
+  },
+  tray: {
+    keys: [
+      "trayStyle",
+      "trayColor",
+      "taskbarWheel",
+      "wheelStep",
+      "wheelOsd",
+      "wheelFeedback",
+      "wheelFeedbackQuietWhenPlaying",
+    ],
+  },
+  shortcuts: {
+    keys: [
+      "shortcutToggleWindow",
+      "shortcutOpenSettings",
+      "shortcutNextOutput",
+      "shortcutVolumeUp",
+      "shortcutVolumeDown",
+      "shortcutToggleMute",
+    ],
+    note: t.settings.resetPageNotes.shortcuts,
+  },
+  advanced: {
+    keys: [
+      "windowPolicy",
+      "smartReleaseSeconds",
+      "prewarmOnHover",
+      "animationFps",
+      "hardwareAcceleration",
+    ],
+  },
+};
+
+/** 页面标题右侧的“恢复默认”。本页已是默认设置时置灰（不隐藏，免得找不到）。 */
+function ResetPageButton({
+  page,
+  changed,
+  onClick,
+}: {
+  page: string;
+  changed: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <Tooltip content={changed ? fmt(t.settings.resetPageLabel, { page }) : t.settings.resetPageNone}>
+      <button
+        type="button"
+        // 用 aria-disabled 而不是 disabled：禁用的按钮收不到悬停，看不到原因。
+        aria-disabled={!changed}
+        onClick={() => changed && onClick()}
+        className={cn(
+          "relative isolate inline-flex shrink-0 items-center gap-1 rounded-md px-1 py-0.5 text-xs",
+          "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+          changed ? "text-primary hover:bg-accent" : "cursor-default text-muted-foreground/60",
+        )}
+      >
+        <Ripple disabled={!changed} />
+        <RotateCcw size={12} aria-hidden className="shrink-0" />
+        {t.settings.resetPage}
+      </button>
+    </Tooltip>
+  );
+}
+
+type PageKey = "general" | "main" | "outputs" | "apps" | "tray" | "shortcuts" | "advanced" | "about";
+
+/** 左侧目录，顺序即显示顺序。按设置的对象分组：想改什么就去哪一页。 */
+const PAGES: { key: PageKey; label: string; icon: LucideIcon }[] = [
+  { key: "general", label: t.settings.pages.general, icon: SlidersHorizontal },
+  { key: "main", label: t.settings.pages.main, icon: AppWindow },
+  { key: "outputs", label: t.common.outputDevices, icon: Speaker },
+  { key: "apps", label: t.settings.pages.apps, icon: LayoutGrid },
+  { key: "tray", label: t.settings.pages.tray, icon: PanelBottom },
+  { key: "shortcuts", label: t.settings.pages.shortcuts, icon: Keyboard },
+  { key: "advanced", label: t.settings.pages.advanced, icon: Wrench },
+  { key: "about", label: t.settings.pages.about, icon: Info },
+];
+
+/**
+ * 设置页，在单独的设置窗口中显示（见 src-tauri/src/settings_window.rs）：左侧目录，
+ * 右侧为当前一页，内容超出时滚动。每页分成几张卡片，依赖上一项的设置缩进挂在它下面。
+ */
+export function SettingsPage({ onClose }: { onClose: () => void }) {
   const settings = useSettingsStore((s) => s.settings);
   const defaults = useSettingsStore((s) => s.defaults);
   const error = useSettingsStore((s) => s.error);
   const save = useSettingsStore((s) => s.save);
   const preview = useSettingsStore((s) => s.preview);
-  const unpinApp = useSettingsStore((s) => s.unpinApp);
-  const unhideApp = useSettingsStore((s) => s.unhideApp);
-  const renameApp = useSettingsStore((s) => s.renameApp);
   const deleteScene = useSettingsStore((s) => s.deleteScene);
-  const setOutputHidden = useSettingsStore((s) => s.setOutputHidden);
-  const renameOutput = useSettingsStore((s) => s.renameOutput);
-  const outputs = useAudioStore((s) => s.snapshot?.outputs);
+  const [page, setPage] = useState<PageKey>("general");
   const [refreshRate, setRefreshRate] = useState<number | null>(null);
   /** 本次在设置页改过“硬件加速”，提示需要重启。 */
   const [restartNeeded, setRestartNeeded] = useState(false);
@@ -589,522 +768,575 @@ export function SettingsPage({ onBack }: { onBack: () => void }) {
     commands.getRefreshRate().then(setRefreshRate);
   }, []);
 
-  const rootRef = useRef<HTMLDivElement>(null);
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const contentRef = useRef<HTMLDivElement>(null);
-  useFitWindowHeight(rootRef, scrollRef, contentRef);
-
   /** 某项是否为默认值；默认值尚未读取时视为默认，不显示“恢复默认”。 */
   const isDefault = <K extends keyof NonNullable<typeof settings>>(key: K) =>
     !settings || !defaults || settings[key] === defaults[key];
   const reset = <K extends keyof NonNullable<typeof settings>>(key: K) =>
     defaults && save({ [key]: defaults[key] });
-  /** 置顶 / 隐藏列表中，重命名过的应用显示新名称。 */
-  const withAliases = (apps: SavedApp[]) =>
-    apps.map((app) => ({
-      ...app,
-      name: settings?.appAliases.find((a) => a.appId === app.appId)?.alias ?? app.name,
-    }));
+  const current = PAGES.find((p) => p.key === page) ?? PAGES[0];
+  const pageDefaults = PAGE_DEFAULTS[page];
+  const pageChanged =
+    !!settings && !!defaults && !!pageDefaults?.keys.some((key) => settings[key] !== defaults[key]);
+  const [confirmingReset, setConfirmingReset] = useState(false);
+  /** 把本页的设置恢复为默认值，一次保存。 */
+  const resetPage = () => {
+    setConfirmingReset(false);
+    if (!settings || !defaults || !pageDefaults) return;
+    // 硬件加速重启后才生效，与单独修改这一项时一样提示。
+    const hardware = pageDefaults.keys.includes("hardwareAcceleration");
+    if (hardware && settings.hardwareAcceleration !== defaults.hardwareAcceleration) {
+      setRestartNeeded(true);
+    }
+    void save(Object.fromEntries(pageDefaults.keys.map((key) => [key, defaults[key]])));
+  };
 
-  return (
-    <div ref={rootRef} className="flex h-full flex-col">
-      <header className="flex items-center gap-1 px-2 pt-3 pb-1">
-        <IconButton label="返回" onClick={onBack}>
-          <ArrowLeft size={16} />
-        </IconButton>
-        <h1 className="text-sm font-semibold">设置</h1>
-      </header>
-
-      <div ref={scrollRef} className="scroll-area min-h-0 flex-1 overflow-y-auto">
-        <div ref={contentRef} className="pb-3">
-          {settings && (
-            <>
-              <Section title="运行">
-                <AutostartSetting />
-                <SettingRow
-                  title="运行模式"
-                  help={MODES_HELP}
-                  isDefault={isDefault("windowPolicy")}
-                  onReset={() => reset("windowPolicy")}
-                >
-                  <Select
-                    label="运行模式"
-                    value={settings.windowPolicy}
-                    options={MODES}
-                    onChange={(windowPolicy) => save({ windowPolicy })}
-                  />
-                </SettingRow>
-                {settings.windowPolicy === "smart" && (
-                  <SettingRow
-                    title="多久后关闭界面"
-                    help={`窗口收起多久后关闭界面以节省内存，${MIN_SECONDS}–${MAX_SECONDS} 秒`}
-                    isDefault={isDefault("smartReleaseSeconds")}
-                    onReset={() => reset("smartReleaseSeconds")}
-                  >
-                    <span className="flex items-center gap-1.5">
-                      <NumberInput
-                        label="多久后关闭界面（秒）"
-                        value={settings.smartReleaseSeconds}
-                        min={MIN_SECONDS}
-                        max={MAX_SECONDS}
-                        step={10}
-                        onCommit={(seconds) =>
-                          seconds !== null && save({ smartReleaseSeconds: seconds })
-                        }
-                      />
-                      秒
-                    </span>
-                  </SettingRow>
-                )}
-                {settings.windowPolicy !== "resident" && (
-                  <SettingRow
-                    title="悬停任务栏时预加载"
-                    help="鼠标移到任务栏时提前准备窗口，点托盘图标立即打开（准备期间多占约 180 MB 内存）"
-                    isDefault={isDefault("prewarmOnHover")}
-                    onReset={() => reset("prewarmOnHover")}
-                  >
-                    <Switch
-                      label="悬停任务栏时预加载"
-                      checked={settings.prewarmOnHover}
-                      onChange={(prewarmOnHover) => save({ prewarmOnHover })}
-                    />
-                  </SettingRow>
-                )}
-              </Section>
-
-              <Section title="外观">
-                <SettingRow
-                  title="主题"
-                  help="界面的深浅色。跟随系统时与 Windows 的“应用模式”一致"
-                  isDefault={isDefault("theme")}
-                  onReset={() => reset("theme")}
-                >
-                  <Select
-                    label="主题"
-                    value={settings.theme}
-                    options={THEMES}
-                    onChange={(theme) => save({ theme })}
-                  />
-                </SettingRow>
-                <SettingRow
-                  title="强调色"
-                  help="滑块、开关等的颜色。A 跟随 Windows 强调色，彩色圆环可自定义"
-                  isDefault={isDefault("accent")}
-                  onReset={() => reset("accent")}
-                  below={
-                    <AccentPicker
-                      value={settings.accent}
-                      onChange={(accent) => save({ accent })}
-                      onPreview={(accent) => preview({ accent })}
-                    />
-                  }
+  const content = (s: NonNullable<typeof settings>) => {
+    switch (page) {
+      case "general":
+        return (
+          <SettingsGroup>
+            <AutostartSetting />
+            <SettingRow
+              icon={SunMoon}
+              title={t.settings.theme}
+              isDefault={isDefault("theme")}
+              onReset={() => reset("theme")}
+            >
+              <Select
+                label={t.settings.theme}
+                value={s.theme}
+                options={THEMES}
+                onChange={(theme) => save({ theme })}
+              />
+            </SettingRow>
+            <SettingRow
+              icon={Palette}
+              title={t.settings.accent}
+              isDefault={isDefault("accent")}
+              onReset={() => reset("accent")}
+              below={
+                <AccentPicker
+                  value={s.accent}
+                  onChange={(accent) => save({ accent })}
+                  onPreview={(accent) => preview({ accent })}
                 />
-                <WidthSetting
-                  value={settings.windowWidth}
-                  defaultValue={defaults?.windowWidth}
-                  onCommit={(windowWidth) => save({ windowWidth })}
+              }
+            />
+          </SettingsGroup>
+        );
+      case "main":
+        return (
+          <>
+            <SettingsGroup label={t.settings.groups.layout}>
+              <WidthSetting
+                value={s.windowWidth}
+                defaultValue={defaults?.windowWidth}
+                onCommit={(windowWidth) => save({ windowWidth })}
+              />
+              <SettingRow
+                icon={ArrowDownToLine}
+                title={t.settings.masterAtBottom}
+                isDefault={isDefault("masterAtBottom")}
+                onReset={() => reset("masterAtBottom")}
+              >
+                <Switch
+                  label={t.settings.masterAtBottom}
+                  checked={s.masterAtBottom}
+                  onChange={(masterAtBottom) => save({ masterAtBottom })}
                 />
-              </Section>
-
-              <Section title="主界面">
-                <SettingRow
-                  title="总音量置底"
-                  help="总音量放在应用列表下方，更靠近任务栏"
-                  isDefault={isDefault("masterAtBottom")}
-                  onReset={() => reset("masterAtBottom")}
-                >
-                  <Switch
-                    label="总音量置底"
-                    checked={settings.masterAtBottom}
-                    onChange={(masterAtBottom) => save({ masterAtBottom })}
-                  />
-                </SettingRow>
-                <SettingRow
-                  title="应用倒序排列"
-                  help="正在播放的应用排在列表底部，更靠近任务栏"
-                  isDefault={isDefault("appsReversed")}
-                  onReset={() => reset("appsReversed")}
-                >
-                  <Switch
-                    label="应用倒序排列"
-                    checked={settings.appsReversed}
-                    onChange={(appsReversed) => save({ appsReversed })}
-                  />
-                </SettingRow>
-                <SettingRow
-                  title="标题栏按钮"
-                  help="点亮的按钮显示在主界面标题栏中，悬停查看说明"
-                  isDefault={
-                    isDefault("showSceneButton") &&
-                    isDefault("showGroupButton") &&
-                    isDefault("showPinButton")
-                  }
-                  onReset={() =>
-                    defaults &&
-                    save({
-                      showSceneButton: defaults.showSceneButton,
-                      showGroupButton: defaults.showGroupButton,
-                      showPinButton: defaults.showPinButton,
-                    })
-                  }
-                >
-                  <TitleBarButtons
-                    scene={settings.showSceneButton}
-                    group={settings.showGroupButton}
-                    pin={settings.showPinButton}
-                    onChange={(patch) => {
-                      // 隐藏后无法再取消定住，先恢复为自动隐藏。
-                      if (patch.showPinButton === false) void commands.setPinMode("normal");
-                      void save(patch);
-                    }}
-                  />
-                </SettingRow>
-              </Section>
-
-              <Section title="托盘图标">
-                <SettingRow
-                  title="样式"
-                  isDefault={isDefault("trayStyle")}
-                  onReset={() => reset("trayStyle")}
-                >
-                  <Select
-                    label="托盘图标样式"
-                    value={settings.trayStyle}
-                    options={TRAY_STYLES}
-                    onChange={(trayStyle) => save({ trayStyle })}
-                  />
-                </SettingRow>
-                <SettingRow
-                  title="颜色"
-                  help="半黑半白的一项跟随任务栏：深色任务栏为白色，浅色为黑色"
-                  isDefault={isDefault("trayColor")}
-                  onReset={() => reset("trayColor")}
-                  below={
-                    <>
-                      <TrayColorPicker
-                        value={settings.trayColor}
-                        onChange={(trayColor) => save({ trayColor })}
-                        onPreview={(trayColor) => preview({ trayColor })}
-                      />
-                      <div className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
-                        <TrayPreview style={settings.trayStyle} color={settings.trayColor} />
-                        预览：深色 / 浅色任务栏
-                      </div>
-                    </>
-                  }
+              </SettingRow>
+              <SettingRow
+                icon={ArrowUpDown}
+                title={t.settings.appsReversed}
+                help={t.settings.appsReversedHelp}
+                isDefault={isDefault("appsReversed")}
+                onReset={() => reset("appsReversed")}
+              >
+                <Switch
+                  label={t.settings.appsReversed}
+                  checked={s.appsReversed}
+                  onChange={(appsReversed) => save({ appsReversed })}
                 />
-              </Section>
-
-              <CollapsibleSection
-                title="应用管理"
-                label="置顶、隐藏与重命名"
-                summary={
-                  [
-                    settings.pinnedApps.length > 0 && `置顶 ${settings.pinnedApps.length}`,
-                    settings.hiddenApps.length > 0 && `隐藏 ${settings.hiddenApps.length}`,
-                    settings.appAliases.length > 0 && `重命名 ${settings.appAliases.length}`,
-                    settings.scenes.length > 0 && `场景 ${settings.scenes.length}`,
-                  ]
-                    .filter(Boolean)
-                    .join(" · ") || "暂无"
+              </SettingRow>
+              <SettingRow
+                icon={Heading}
+                title={t.settings.showTitle}
+                isDefault={isDefault("showTitle")}
+                onReset={() => reset("showTitle")}
+              >
+                <Switch
+                  label={t.settings.showTitle}
+                  checked={s.showTitle}
+                  onChange={(showTitle) => save({ showTitle })}
+                />
+              </SettingRow>
+              <SettingRow
+                icon={PanelTop}
+                title={t.settings.titleButtons}
+                isDefault={
+                  isDefault("showSceneButton") &&
+                  isDefault("showGroupButton") &&
+                  isDefault("showPinButton") &&
+                  isDefault("showSettingsButton")
+                }
+                onReset={() =>
+                  defaults &&
+                  save({
+                    showSceneButton: defaults.showSceneButton,
+                    showGroupButton: defaults.showGroupButton,
+                    showPinButton: defaults.showPinButton,
+                    showSettingsButton: defaults.showSettingsButton,
+                  })
                 }
               >
-                {settings.pinnedApps.length +
-                  settings.hiddenApps.length +
-                  settings.appAliases.length +
-                  settings.scenes.length ===
-                  0 && (
-                  <p className="text-xs text-muted-foreground">
-                    在主界面右键应用可以置顶、隐藏、重命名；点击标题栏的书签按钮可保存音量场景。
-                  </p>
-                )}
-                {settings.pinnedApps.length > 0 && (
-                  <SettingRow
-                    title="置顶的应用"
-                    help="在主界面右键应用选择“置顶”。置顶的应用排在最前，可拖动左侧手柄调整顺序"
-                    below={
-                      <SavedAppList
-                        apps={withAliases(settings.pinnedApps)}
-                        actionLabel="取消置顶"
-                        onAction={(appId) => void unpinApp(appId)}
-                      />
-                    }
-                  />
-                )}
-                {settings.hiddenApps.length > 0 && (
-                  <SettingRow
-                    title="隐藏的应用"
-                    help="在主界面右键应用选择“隐藏”。隐藏的应用不在列表中显示，音量不受影响"
-                    below={
-                      <SavedAppList
-                        apps={withAliases(settings.hiddenApps)}
-                        actionLabel="取消隐藏"
-                        onAction={(appId) => void unhideApp(appId)}
-                      />
-                    }
-                  />
-                )}
-                {settings.appAliases.length > 0 && (
-                  <SettingRow
-                    title="重命名的应用"
-                    help="在主界面右键应用选择“重命名”。只改变本程序中显示的名称"
-                    below={
-                      <SavedAppList
-                        apps={settings.appAliases.map((a) => ({
-                          appId: a.appId,
-                          name: `${a.alias}（${a.name}）`,
-                        }))}
-                        actionLabel="恢复原名"
-                        onAction={(appId) => {
-                          const app = settings.appAliases.find((a) => a.appId === appId);
-                          if (app) void renameApp(app, null);
-                        }}
-                      />
-                    }
-                  />
-                )}
-                {settings.scenes.length > 0 && (
-                  <SettingRow
-                    title="音量场景"
-                    help="点击主界面标题栏的书签按钮，把当前各应用的音量保存为场景，点击场景即可切换。右键场景可覆盖、重命名"
-                    below={
-                      <SavedAppList
-                        apps={settings.scenes.map((scene) => ({
-                          appId: scene.id,
-                          name: `${scene.name}（${scene.apps.length} 个应用）`,
-                        }))}
-                        actionLabel="删除"
-                        onAction={(sceneId) => void deleteScene(sceneId)}
-                      />
-                    }
-                  />
-                )}
-              </CollapsibleSection>
-
-              <CollapsibleSection
-                title="输出设备"
-                label="隐藏与重命名"
-                summary={[
-                  `${outputs?.length ?? 0} 个设备`,
-                  settings.hiddenOutputs.length > 0 && `隐藏 ${settings.hiddenOutputs.length}`,
-                  settings.outputAliases.length > 0 && `重命名 ${settings.outputAliases.length}`,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-              >
-                <SettingRow
-                  title="切换列表中显示的设备"
-                  help="点击主界面的总音量可切换输出设备。隐藏的设备不在切换列表和托盘菜单中显示，不影响系统设置"
-                  below={
-                    <OutputList
-                      outputs={outputs ?? []}
-                      hidden={settings.hiddenOutputs}
-                      aliases={settings.outputAliases}
-                      onChange={(output, hidden) => void setOutputHidden(output, hidden)}
-                    />
-                  }
-                />
-                {settings.outputAliases.length > 0 && (
-                  <SettingRow
-                    title="重命名的设备"
-                    help="在主界面右键总音量或切换列表中的设备，选择“重命名”。只改变本程序中显示的名称"
-                    below={
-                      <SavedAppList
-                        apps={settings.outputAliases.map((a) => ({
-                          appId: a.id,
-                          name: `${a.alias}（${a.name}）`,
-                        }))}
-                        actionLabel="恢复原名"
-                        onAction={(id) => {
-                          const output = settings.outputAliases.find((a) => a.id === id);
-                          if (output) void renameOutput(output, null);
-                        }}
-                      />
-                    }
-                  />
-                )}
-              </CollapsibleSection>
-
-              <Section title="滚轮">
-                <SettingRow
-                  title="任务栏滚轮"
-                  help="在任务栏任意位置滚动滚轮调节总音量。关闭时只在托盘图标上响应"
-                  isDefault={isDefault("taskbarWheel")}
-                  onReset={() => reset("taskbarWheel")}
-                >
-                  <Switch
-                    label="任务栏滚轮"
-                    checked={settings.taskbarWheel}
-                    onChange={(taskbarWheel) => save({ taskbarWheel })}
-                  />
-                </SettingRow>
-                <SettingRow
-                  title="每格音量"
-                  help="在托盘图标或任务栏上滚动一格调节的音量"
-                  isDefault={isDefault("wheelStep")}
-                  onReset={() => reset("wheelStep")}
-                >
-                  <Select
-                    label="每格音量"
-                    value={String(settings.wheelStep) as WheelStep}
-                    options={WHEEL_STEPS}
-                    onChange={(step) => save({ wheelStep: Number(step) })}
-                  />
-                </SettingRow>
-                <SettingRow
-                  title="显示 Windows 音量浮层"
-                  help="滚动时显示与按键盘音量键相同的浮层。与音量键一样，向上滚动会取消静音"
-                  isDefault={isDefault("wheelOsd")}
-                  onReset={() => reset("wheelOsd")}
-                >
-                  <Switch
-                    label="显示 Windows 音量浮层"
-                    checked={settings.wheelOsd}
-                    onChange={(wheelOsd) => save({ wheelOsd })}
-                  />
-                </SettingRow>
-              </Section>
-
-              <Section title="提示音">
-                <SettingRow
-                  title="拖动音量后"
-                  help="在窗口中调节总音量后播放提示音，响度即当前音量"
-                  isDefault={isDefault("volumeFeedback")}
-                  onReset={() => reset("volumeFeedback")}
-                >
-                  <Switch
-                    label="拖动音量后播放提示音"
-                    checked={settings.volumeFeedback}
-                    onChange={(volumeFeedback) => save({ volumeFeedback })}
-                  />
-                </SettingRow>
-                <SettingRow
-                  title="滚轮调节后"
-                  help="在托盘图标或任务栏上滚动停止后播放提示音，响度即当前音量"
-                  isDefault={isDefault("wheelFeedback")}
-                  onReset={() => reset("wheelFeedback")}
-                >
-                  <Switch
-                    label="滚轮调节后播放提示音"
-                    checked={settings.wheelFeedback}
-                    onChange={(wheelFeedback) => save({ wheelFeedback })}
-                  />
-                </SettingRow>
-                {settings.wheelFeedback && (
-                  <SettingRow
-                    title="有应用发声时不播放"
-                    help="有应用正在播放声音（如音乐、视频）时，滚轮调节后不播放提示音，听正在播放的声音就能感知音量"
-                    isDefault={isDefault("wheelFeedbackQuietWhenPlaying")}
-                    onReset={() => reset("wheelFeedbackQuietWhenPlaying")}
-                  >
-                    <Switch
-                      label="有应用发声时滚轮不播放提示音"
-                      checked={settings.wheelFeedbackQuietWhenPlaying}
-                      onChange={(wheelFeedbackQuietWhenPlaying) =>
-                        save({ wheelFeedbackQuietWhenPlaying })
-                      }
-                    />
-                  </SettingRow>
-                )}
-              </Section>
-
-              <Section title="动画">
-                <SettingRow
-                  title="弹出方向"
-                  help="窗口从哪一侧滑入，收起时向同一侧滑出。自动：跟随任务栏位置"
-                  isDefault={isDefault("popupDirection")}
-                  onReset={() => reset("popupDirection")}
-                >
-                  <Select
-                    label="弹出方向"
-                    value={settings.popupDirection}
-                    options={POPUP_DIRECTIONS}
-                    onChange={(popupDirection) => save({ popupDirection })}
-                  />
-                </SettingRow>
-                <SettingRow
-                  title="弹出样式"
-                  help="轻微滑入：从附近一小段距离滑入，干脆利落；从屏幕边缘滑入：整段滑入，动作更明显；无动画：直接显示和隐藏"
-                  isDefault={isDefault("popupStyle")}
-                  onReset={() => reset("popupStyle")}
-                >
-                  <Select
-                    label="弹出样式"
-                    value={settings.popupStyle}
-                    options={POPUP_STYLES}
-                    onChange={(popupStyle) => save({ popupStyle })}
-                  />
-                </SettingRow>
-                {settings.popupStyle !== "none" && (
-                  <SettingRow
-                    title="动画速度"
-                    help="窗口滑入、滑出的快慢。快为标准时长的一半，慢为两倍"
-                    isDefault={isDefault("popupSpeed")}
-                    onReset={() => reset("popupSpeed")}
-                  >
-                    <Select
-                      label="动画速度"
-                      value={settings.popupSpeed}
-                      options={POPUP_SPEEDS}
-                      onChange={(popupSpeed) => save({ popupSpeed })}
-                    />
-                  </SettingRow>
-                )}
-                <SettingRow
-                  title="动画帧率"
-                  help={`${MIN_FPS}–${MAX_FPS} 帧。清空则跟随屏幕刷新率${refreshRate ? `（当前 ${refreshRate} Hz）` : ""}`}
-                  isDefault={isDefault("animationFps")}
-                  onReset={() => reset("animationFps")}
-                >
-                  <span className="flex items-center gap-1.5">
-                    {settings.animationFps === null && (
-                      <span className="text-xs text-muted-foreground">跟随屏幕</span>
-                    )}
-                    <NumberInput
-                      label="动画帧率（帧 / 秒）"
-                      value={settings.animationFps}
-                      min={MIN_FPS}
-                      max={MAX_FPS}
-                      step={1}
-                      optional
-                      placeholder={refreshRate ? String(refreshRate) : "自动"}
-                      onCommit={(animationFps) => save({ animationFps })}
-                    />
-                    帧
-                  </span>
-                </SettingRow>
-              </Section>
-
-              <Section title="高级">
-                <SettingRow
-                  title="硬件加速"
-                  help="使用 GPU 渲染界面。关闭后窗口打开时少占约 70 MB 内存，界面效果不变。重启程序后生效"
-                  isDefault={isDefault("hardwareAcceleration")}
-                  onReset={() => {
-                    setRestartNeeded(true);
-                    reset("hardwareAcceleration");
+                <TitleBarButtons
+                  scene={s.showSceneButton}
+                  group={s.showGroupButton}
+                  pin={s.showPinButton}
+                  settings={s.showSettingsButton}
+                  onChange={(patch) => {
+                    // 隐藏后无法再取消定住，先恢复为自动隐藏。
+                    if (patch.showPinButton === false) void commands.setPinMode("normal");
+                    void save(patch);
                   }}
-                >
-                  {restartNeeded && (
-                    <span className="text-xs text-muted-foreground">重启后生效</span>
-                  )}
-                  <Switch
-                    label="硬件加速"
-                    checked={settings.hardwareAcceleration}
-                    onChange={(hardwareAcceleration) => {
-                      setRestartNeeded(true);
-                      save({ hardwareAcceleration });
-                    }}
+                />
+              </SettingRow>
+            </SettingsGroup>
+            <SettingsGroup label={t.settings.groups.popup}>
+              <SettingRow
+                icon={Move}
+                title={t.settings.popupDirection}
+                isDefault={isDefault("popupDirection")}
+                onReset={() => reset("popupDirection")}
+              >
+                <Select
+                  label={t.settings.popupDirection}
+                  value={s.popupDirection}
+                  options={POPUP_DIRECTIONS}
+                  onChange={(popupDirection) => save({ popupDirection })}
+                />
+              </SettingRow>
+              <SettingRow
+                icon={Sparkles}
+                title={t.settings.popupStyle}
+                help={t.settings.popupStyleHelp}
+                isDefault={isDefault("popupStyle")}
+                onReset={() => reset("popupStyle")}
+                sub={
+                  s.popupStyle !== "none" && (
+                    <SubSettings>
+                      <SettingRow
+                        title={t.settings.popupSpeed}
+                        isDefault={isDefault("popupSpeed")}
+                        onReset={() => reset("popupSpeed")}
+                      >
+                        <Select
+                          label={t.settings.popupSpeed}
+                          value={s.popupSpeed}
+                          options={POPUP_SPEEDS}
+                          onChange={(popupSpeed) => save({ popupSpeed })}
+                        />
+                      </SettingRow>
+                    </SubSettings>
+                  )
+                }
+              >
+                <Select
+                  label={t.settings.popupStyle}
+                  value={s.popupStyle}
+                  options={POPUP_STYLES}
+                  onChange={(popupStyle) => save({ popupStyle })}
+                />
+              </SettingRow>
+            </SettingsGroup>
+            <SettingsGroup label={t.settings.groups.sound}>
+              <SettingRow
+                icon={Bell}
+                title={t.settings.volumeFeedback}
+                isDefault={isDefault("volumeFeedback")}
+                onReset={() => reset("volumeFeedback")}
+              >
+                <Switch
+                  label={t.settings.volumeFeedback}
+                  checked={s.volumeFeedback}
+                  onChange={(volumeFeedback) => save({ volumeFeedback })}
+                />
+              </SettingRow>
+            </SettingsGroup>
+          </>
+        );
+      case "outputs":
+        return <OutputSettings />;
+      case "apps": {
+        return (
+          <>
+            <AppsSettings />
+            <SettingsGroup>
+              <SettingRow
+                icon={History}
+                title={t.settings.recordAppHistory}
+                description={t.settings.recordAppHistoryDescription}
+                isDefault={isDefault("recordAppHistory")}
+                onReset={() => reset("recordAppHistory")}
+              >
+                <Switch
+                  label={t.settings.recordAppHistory}
+                  checked={s.recordAppHistory}
+                  onChange={(recordAppHistory) => save({ recordAppHistory })}
+                />
+              </SettingRow>
+            </SettingsGroup>
+            <SettingsGroup label={t.main.scenes}>
+              <SettingsCard>
+                {s.scenes.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">{t.settings.scenesEmpty}</p>
+                ) : (
+                  <SavedAppList
+                    apps={s.scenes.map((scene) => ({
+                      appId: scene.id,
+                      name: fmt(t.settings.sceneSummary, { name: scene.name, count: scene.apps.length }),
+                    }))}
+                    actionLabel={t.common.delete}
+                    onAction={(sceneId) => void deleteScene(sceneId)}
                   />
-                </SettingRow>
-              </Section>
+                )}
+              </SettingsCard>
+            </SettingsGroup>
+          </>
+        );
+      }
+      case "tray":
+        return (
+          <>
+            <SettingsGroup label={t.settings.groups.trayIcon}>
+              <SettingRow
+                icon={Shapes}
+                title={t.settings.trayStyle}
+                isDefault={isDefault("trayStyle")}
+                onReset={() => reset("trayStyle")}
+              >
+                <Select
+                  label={t.settings.trayStyleLabel}
+                  value={s.trayStyle}
+                  options={TRAY_STYLES}
+                  onChange={(trayStyle) => save({ trayStyle })}
+                />
+              </SettingRow>
+              <SettingRow
+                icon={Paintbrush}
+                title={t.settings.trayColor}
+                isDefault={isDefault("trayColor")}
+                onReset={() => reset("trayColor")}
+                below={
+                  <>
+                    <TrayColorPicker
+                      value={s.trayColor}
+                      onChange={(trayColor) => save({ trayColor })}
+                      onPreview={(trayColor) => preview({ trayColor })}
+                    />
+                    <div className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
+                      <TrayPreview style={s.trayStyle} color={s.trayColor} />
+                      {t.settings.trayPreview}
+                    </div>
+                  </>
+                }
+              />
+            </SettingsGroup>
+            <SettingsGroup label={t.settings.groups.wheel}>
+              <SettingRow
+                icon={Mouse}
+                title={t.settings.taskbarWheel}
+                help={t.settings.taskbarWheelHelp}
+                isDefault={isDefault("taskbarWheel")}
+                onReset={() => reset("taskbarWheel")}
+              >
+                <Switch
+                  label={t.settings.taskbarWheel}
+                  checked={s.taskbarWheel}
+                  onChange={(taskbarWheel) => save({ taskbarWheel })}
+                />
+              </SettingRow>
+              <SettingRow
+                icon={SlidersVertical}
+                title={t.settings.wheelStep}
+                help={fmt(t.settings.wheelStepHelp, { min: MIN_WHEEL_STEP, max: MAX_WHEEL_STEP })}
+                isDefault={isDefault("wheelStep")}
+                onReset={() => reset("wheelStep")}
+              >
+                <span className="flex items-center gap-1.5">
+                  <NumberInput
+                    label={t.settings.wheelStepLabel}
+                    value={s.wheelStep}
+                    min={MIN_WHEEL_STEP}
+                    max={MAX_WHEEL_STEP}
+                    step={1}
+                    onCommit={(wheelStep) => wheelStep !== null && save({ wheelStep })}
+                  />
+                  %
+                </span>
+              </SettingRow>
+              <SettingRow
+                icon={Monitor}
+                title={t.settings.wheelOsd}
+                help={t.settings.wheelOsdHelp}
+                isDefault={isDefault("wheelOsd")}
+                onReset={() => reset("wheelOsd")}
+              >
+                <Switch
+                  label={t.settings.wheelOsd}
+                  checked={s.wheelOsd}
+                  onChange={(wheelOsd) => save({ wheelOsd })}
+                />
+              </SettingRow>
+              <SettingRow
+                icon={Bell}
+                title={t.settings.wheelFeedback}
+                isDefault={isDefault("wheelFeedback")}
+                onReset={() => reset("wheelFeedback")}
+                sub={
+                  s.wheelFeedback && (
+                    <SubSettings>
+                      <SettingRow
+                        title={t.settings.quietWhenPlaying}
+                        help={t.settings.quietWhenPlayingHelp}
+                        isDefault={isDefault("wheelFeedbackQuietWhenPlaying")}
+                        onReset={() => reset("wheelFeedbackQuietWhenPlaying")}
+                      >
+                        <Switch
+                          label={t.settings.quietWhenPlayingLabel}
+                          checked={s.wheelFeedbackQuietWhenPlaying}
+                          onChange={(wheelFeedbackQuietWhenPlaying) =>
+                            save({ wheelFeedbackQuietWhenPlaying })
+                          }
+                        />
+                      </SettingRow>
+                    </SubSettings>
+                  )
+                }
+              >
+                <Switch
+                  label={t.settings.wheelFeedback}
+                  checked={s.wheelFeedback}
+                  onChange={(wheelFeedback) => save({ wheelFeedback })}
+                />
+              </SettingRow>
+            </SettingsGroup>
+          </>
+        );
+      case "shortcuts":
+        return (
+          <SettingsGroup>
+            <ShortcutSettings />
+          </SettingsGroup>
+        );
+      case "advanced":
+        return (
+          <>
+            <SettingsGroup label={t.settings.groups.performance}>
+              <SettingRow
+                icon={MemoryStick}
+                title={t.settings.windowPolicy}
+                description={<ModesDescription current={s.windowPolicy} />}
+                isDefault={isDefault("windowPolicy")}
+                onReset={() => reset("windowPolicy")}
+                sub={
+                  s.windowPolicy !== "resident" && (
+                    <SubSettings>
+                      {s.windowPolicy === "smart" && (
+                        <SettingRow
+                          title={t.settings.releaseSeconds}
+                          help={fmt(t.settings.releaseSecondsHelp, { min: MIN_SECONDS, max: MAX_SECONDS })}
+                          isDefault={isDefault("smartReleaseSeconds")}
+                          onReset={() => reset("smartReleaseSeconds")}
+                        >
+                          <span className="flex items-center gap-1.5">
+                            <NumberInput
+                              label={t.settings.releaseSecondsLabel}
+                              value={s.smartReleaseSeconds}
+                              min={MIN_SECONDS}
+                              max={MAX_SECONDS}
+                              step={10}
+                              onCommit={(seconds) =>
+                                seconds !== null && save({ smartReleaseSeconds: seconds })
+                              }
+                            />
+                            {t.common.seconds}
+                          </span>
+                        </SettingRow>
+                      )}
+                      <SettingRow
+                        title={t.settings.prewarm}
+                        help={t.settings.prewarmHelp}
+                        isDefault={isDefault("prewarmOnHover")}
+                        onReset={() => reset("prewarmOnHover")}
+                      >
+                        <Switch
+                          label={t.settings.prewarm}
+                          checked={s.prewarmOnHover}
+                          onChange={(prewarmOnHover) => save({ prewarmOnHover })}
+                        />
+                      </SettingRow>
+                    </SubSettings>
+                  )
+                }
+              >
+                <Select
+                  label={t.settings.windowPolicy}
+                  value={s.windowPolicy}
+                  options={MODES}
+                  onChange={(windowPolicy) => save({ windowPolicy })}
+                />
+              </SettingRow>
+            </SettingsGroup>
+            <SettingsGroup label={t.settings.groups.rendering}>
+              <SettingRow
+                icon={Activity}
+                title={t.settings.animationFps}
+                help={
+                  fmt(t.settings.animationFpsHelp, { min: MIN_FPS, max: MAX_FPS }) +
+                  (refreshRate ? fmt(t.settings.animationFpsCurrent, { rate: refreshRate }) : "")
+                }
+                isDefault={isDefault("animationFps")}
+                onReset={() => reset("animationFps")}
+              >
+                <span className="flex items-center gap-1.5">
+                  {s.animationFps === null && (
+                    <span className="text-xs text-muted-foreground">{t.settings.followScreen}</span>
+                  )}
+                  <NumberInput
+                    label={t.settings.animationFpsLabel}
+                    value={s.animationFps}
+                    min={MIN_FPS}
+                    max={MAX_FPS}
+                    step={1}
+                    optional
+                    placeholder={refreshRate ? String(refreshRate) : t.settings.auto}
+                    onCommit={(animationFps) => save({ animationFps })}
+                  />
+                  {t.common.frames}
+                </span>
+              </SettingRow>
+              <SettingRow
+                icon={Cpu}
+                title={t.settings.hardwareAcceleration}
+                help={t.settings.hardwareAccelerationHelp}
+                isDefault={isDefault("hardwareAcceleration")}
+                onReset={() => {
+                  setRestartNeeded(true);
+                  reset("hardwareAcceleration");
+                }}
+              >
+                {restartNeeded && <span className="text-xs text-muted-foreground">{t.settings.restartNeeded}</span>}
+                <Switch
+                  label={t.settings.hardwareAcceleration}
+                  checked={s.hardwareAcceleration}
+                  onChange={(hardwareAcceleration) => {
+                    setRestartNeeded(true);
+                    save({ hardwareAcceleration });
+                  }}
+                />
+              </SettingRow>
+            </SettingsGroup>
+          </>
+        );
+      case "about":
+        return <AboutPage />;
+    }
+  };
 
-              <AboutSection />
-            </>
-          )}
-          {error && <p className="mt-2 px-4 text-xs text-destructive">{error}</p>}
+  return (
+    <div className="flex h-full flex-col">
+      <header className="flex shrink-0 items-center justify-between gap-1 pt-3 pr-2 pb-1 pl-4">
+        <h1 className="text-sm font-semibold">{t.common.settings}</h1>
+        <IconButton label={t.common.closeSettings} onClick={onClose}>
+          <X size={16} />
+        </IconButton>
+      </header>
+      {/* minmax(0, 1fr)：右侧内容不会被过长的文字（如设备名）撑宽，超出时在行内截断。 */}
+      <div className="grid min-h-0 flex-1 grid-cols-[9.25rem_minmax(0,1fr)]">
+        <nav
+          role="tablist"
+          aria-label={t.settings.nav}
+          aria-orientation="vertical"
+          className="flex flex-col gap-0.5 px-2 pt-1 pb-3"
+        >
+          {PAGES.map((item) => {
+            const selected = item.key === page;
+            const Icon = item.icon;
+            return (
+              <button
+                key={item.key}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                aria-controls="settings-panel"
+                onClick={() => setPage(item.key)}
+                className={cn(
+                  "relative isolate flex h-8.5 items-center gap-2.5 rounded-md px-2.5 text-left transition-colors",
+                  "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+                  selected ? "bg-accent font-semibold" : "hover:bg-accent/60",
+                )}
+              >
+                <Ripple />
+                {/* 选中项左侧的强调色竖条，与 Win11 设置一致。 */}
+                {selected && (
+                  <span
+                    aria-hidden
+                    className="absolute top-2.5 bottom-2.5 left-0 w-0.75 rounded-full bg-primary"
+                  />
+                )}
+                <Icon
+                  size={16}
+                  aria-hidden
+                  className={cn("shrink-0", selected ? "text-primary" : "text-muted-foreground")}
+                />
+                <span className="truncate">{item.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+        <div className="flex min-h-0 min-w-0 flex-col border-l border-border">
+          {/* 放不下时右侧的按钮整体换到下一行，标题不被截断。 */}
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-2 gap-y-0.5 pt-1 pr-3 pb-1 pl-4">
+            <h2 className="shrink-0 text-lg font-semibold">{current.label}</h2>
+            <span className="ml-auto flex shrink-0 items-center gap-1">
+              {page === "outputs" && <SystemSoundLinks />}
+              {pageDefaults && (
+                <ResetPageButton
+                  page={current.label}
+                  changed={pageChanged}
+                  onClick={() => setConfirmingReset(true)}
+                />
+              )}
+            </span>
+          </div>
+          {/* 以页面为 key：切换时滚动位置回到顶部，并播放淡入动画。 */}
+          <div
+            key={page}
+            id="settings-panel"
+            role="tabpanel"
+            aria-label={current.label}
+            className="scroll-area min-h-0 flex-1 overflow-y-auto motion-safe:animate-page-in"
+          >
+            <div className="flex min-w-0 flex-col pr-2 pb-4 pl-3">
+              {settings && content(settings)}
+              {error && <p className="mt-2 px-1 text-xs text-destructive">{error}</p>}
+            </div>
+          </div>
         </div>
       </div>
+      {confirmingReset && pageDefaults && (
+        <ConfirmDialog
+          title={fmt(t.settings.resetPageTitle, { page: current.label })}
+          confirmLabel={t.settings.resetPage}
+          cancelLabel={t.common.cancel}
+          onConfirm={resetPage}
+          onCancel={() => setConfirmingReset(false)}
+        >
+          <p>{t.settings.resetPageBody}</p>
+          {pageDefaults.note && <p>{pageDefaults.note}</p>}
+        </ConfirmDialog>
+      )}
     </div>
   );
 }

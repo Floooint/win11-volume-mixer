@@ -38,7 +38,7 @@ pub fn resolve(control: &IAudioSessionControl2) -> AppInfo {
     if unsafe { control.IsSystemSoundsSession() } == S_OK {
         return AppInfo {
             app_id: SYSTEM_APP_ID.into(),
-            name: "系统声音".into(),
+            name: crate::strings::t().names.system_sounds.clone(),
             icon: system_sounds_icon(),
             process_name: None,
             exe_path: None,
@@ -65,7 +65,9 @@ fn from_process(pid: u32, display_name: Option<String>) -> AppInfo {
             name: display_name
                 .clone()
                 .or_else(|| exe.as_deref().map(file_stem))
-                .unwrap_or_else(|| format!("未知应用（PID {pid}）")),
+                .unwrap_or_else(|| {
+                    crate::strings::fmt(&crate::strings::t().names.unknown_app, &[("pid", &pid)])
+                }),
             icon: None,
             process_name: exe,
             exe_path: None,

@@ -25,11 +25,11 @@ pub const SMART_SECONDS_RANGE: std::ops::RangeInclusive<u32> = 10..=600;
 const DEFAULT_SMART_SECONDS: u32 = 300;
 
 /// 托盘 / 任务栏滚轮每格调节的百分点。
-pub const WHEEL_STEP_RANGE: std::ops::RangeInclusive<u32> = 1..=10;
+pub const WHEEL_STEP_RANGE: std::ops::RangeInclusive<u32> = 1..=100;
 const DEFAULT_WHEEL_STEP: u32 = 2;
 
 /// 窗口宽度范围（逻辑像素），须与 `tauri.conf.json` 的 `minWidth` / `maxWidth` 一致。
-pub const WIDTH_RANGE: std::ops::RangeInclusive<u32> = 280..=500;
+pub const WIDTH_RANGE: std::ops::RangeInclusive<u32> = 200..=800;
 const DEFAULT_WIDTH: u32 = 340;
 
 /// 窗口隐藏后的运行模式。实测数据见 docs/architecture.md“决策记录”。
@@ -170,6 +170,45 @@ pub struct OutputAlias {
     pub alias: String,
 }
 
+/// 常用输出设备按钮上的图标。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum DeviceIcon {
+    Speaker,
+    Headphones,
+    Headset,
+    Monitor,
+    Tv,
+    Laptop,
+}
+
+/// 常用输出设备，主界面上显示为一个切换按钮。记下名称，设备断开时也能显示。
+/// 按钮上的名称用设备的重命名（`output_aliases`），不另存。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct FavoriteOutput {
+    pub id: String,
+    pub name: String,
+    /// `None` 表示按设备类型显示图标。
+    pub icon: Option<DeviceIcon>,
+}
+
+/// 主界面常用设备按钮的样式。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum OutputButtonStyle {
+    /// 分段控件：按钮合在一条底色里，选中的一段为卡片色。
+    #[default]
+    Segmented,
+    /// 浅色按钮：选中的为浅色强调底，其余没有边框和底色。
+    Light,
+    /// 紧凑图标：只有图标，放在“总音量”标题行右侧。
+    Compact,
+}
+
+/// 常用输出设备的最大数量：340 px 宽的窗口中，再加一个“其他”按钮刚好放下。
+pub const MAX_FAVORITE_OUTPUTS: usize = 4;
+
 /// 重命名的应用。`name` 为原来的应用名，应用没在运行时设置页也能显示。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -182,6 +221,39 @@ pub struct AppAlias {
 
 /// 重命名的最大长度（字符）。
 pub const MAX_ALIAS_CHARS: usize = 40;
+
+/// 用过声音的应用，设置页“应用”列表据此显示没在运行的应用。由后端在应用出现和退出时记录
+/// （见 `app_history.rs`），按最近一次出现或退出的时间排列，新的在前。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SeenApp {
+    pub app_id: String,
+    pub name: String,
+    /// 图标来源，与 `AppAudio::icon` 相同。
+    pub icon: Option<String>,
+    pub process_name: Option<String>,
+    pub exe_path: Option<String>,
+    /// 最近一次出现或退出的时间，自 1970 年起的毫秒数。
+    pub last_seen: f64,
+}
+
+/// 最多记录的应用数，超出时去掉最久没出现的。
+pub const MAX_SEEN_APPS: usize = 50;
+
+/// 连接过的输出设备，设置页“设备列表”据此显示已断开的设备。由后端在设备连接和断开时记录
+/// （见 `app_history.rs`），按最近一次连接或断开的时间排列，新的在前。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SeenOutput {
+    pub id: String,
+    pub name: String,
+    pub kind: crate::audio::OutputKind,
+    /// 最近一次连接或断开的时间，自 1970 年起的毫秒数。
+    pub last_seen: f64,
+}
+
+/// 最多记录的输出设备数，超出时去掉最久没连接的。
+pub const MAX_SEEN_OUTPUTS: usize = 30;
 
 /// 分组中的一个应用。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
@@ -232,11 +304,15 @@ pub struct Settings {
     /// 应用列表倒序：活跃应用排在底部，更靠近任务栏。默认开启。
     pub apps_reversed: bool,
     /// 标题栏显示“固定窗口”按钮。
+    /// 标题栏左侧显示程序名称。
+    pub show_title: bool,
     pub show_pin_button: bool,
     /// 标题栏显示“新建分组”按钮。
     pub show_group_button: bool,
     /// 标题栏显示“保存为场景”按钮。
     pub show_scene_button: bool,
+    /// 标题栏显示“设置”按钮。隐藏后从托盘右键菜单打开设置。
+    pub show_settings_button: bool,
     /// 界面使用 GPU 渲染，默认开启。关闭时窗口显示期间少占约 70 MB 内存（实测见
     /// docs/architecture.md），界面简单，软件渲染也足够流畅。重启程序后生效。
     pub hardware_acceleration: bool,
@@ -260,7 +336,7 @@ pub struct Settings {
     pub tray_style: TrayStyle,
     /// 在任务栏任意位置滚动滚轮调节系统音量（默认只在托盘图标上）。
     pub taskbar_wheel: bool,
-    /// 托盘 / 任务栏滚轮每格调节的百分点（1–10）。
+    /// 托盘 / 任务栏滚轮每格、音量快捷键每次调节的百分点（1–100）。
     pub wheel_step: u32,
     /// 托盘 / 任务栏滚轮停止后播放提示音。
     pub wheel_feedback: bool,
@@ -270,8 +346,39 @@ pub struct Settings {
     pub wheel_osd: bool,
     /// 托盘图标颜色 `#RRGGBB`；`None` 表示跟随任务栏深浅色（深色任务栏为白色，浅色为黑色）。
     pub tray_color: Option<String>,
-    /// 还没询问过是否开机自启：首次运行时为 `true`，主界面据此弹出询问，回答后清除。
+    /// 还没询问过是否开机自启：首次运行或旧版本升级上来（见 `autostart::repair`）时为 `true`，
+    /// 启动时据此打开窗口、主界面弹出询问，回答后清除。
     pub autostart_prompt: bool,
+    /// 用户在本程序中选择的开机自启，启动时据此修复被安装包删掉或路径过时的注册（见 `autostart.rs`）。
+    /// `None` 表示还没记录过（0.3.0 及以前的设置文件）。只由后端修改，`set_settings` 不覆盖。
+    pub autostart: Option<bool>,
+    /// 主界面用常用设备按钮代替设备名，点击即切换。
+    pub output_quick_switch: bool,
+    /// 常用输出设备，按按钮顺序排列，最多 `MAX_FAVORITE_OUTPUTS` 个。
+    pub favorite_outputs: Vec<FavoriteOutput>,
+    pub output_button_style: OutputButtonStyle,
+    /// 常用设备按钮上显示设备名，默认开启。与 `output_button_icon` 至少开启一项（由设置页保证）。
+    /// 紧凑图标样式只显示图标，不看这两项。
+    pub output_button_name: bool,
+    /// 常用设备按钮上显示图标，默认开启。
+    pub output_button_icon: bool,
+    /// 常用设备按钮最后显示“⋯”（打开全部设备），默认开启。
+    pub output_more_button: bool,
+    /// 全局快捷键，格式如 `Ctrl+Alt+V`；`None` 表示未设置。
+    pub shortcut_toggle_window: Option<String>,
+    pub shortcut_open_settings: Option<String>,
+    /// 切换到下一个常用输出设备，只在开启快捷切换时注册。
+    pub shortcut_next_output: Option<String>,
+    /// 增减系统音量（每次为 `wheel_step`，按住连续调节）和切换静音。
+    pub shortcut_volume_up: Option<String>,
+    pub shortcut_volume_down: Option<String>,
+    pub shortcut_toggle_mute: Option<String>,
+    /// 记录用过声音的应用（`seen_apps`），默认开启。关闭后不再记录，已有的记录保留。
+    pub record_app_history: bool,
+    /// 用过声音的应用，新的在前，最多 `MAX_SEEN_APPS` 个。只由后端修改，`set_settings` 不覆盖。
+    pub seen_apps: Vec<SeenApp>,
+    /// 连接过的输出设备，新的在前，最多 `MAX_SEEN_OUTPUTS` 个。只由后端修改，`set_settings` 不覆盖。
+    pub seen_outputs: Vec<SeenOutput>,
 }
 
 impl Default for Settings {
@@ -288,9 +395,13 @@ impl Default for Settings {
             window_width: DEFAULT_WIDTH,
             master_at_bottom: true,
             apps_reversed: true,
+            show_title: true,
+            // 标题栏默认只显示固定窗口和设置：新建分组可在应用的右键菜单中完成，
+            // 保存场景按需在设置中打开。
             show_pin_button: true,
-            show_group_button: true,
-            show_scene_button: true,
+            show_group_button: false,
+            show_scene_button: false,
+            show_settings_button: true,
             hardware_acceleration: true,
             theme: ThemeMode::System,
             accent: None,
@@ -309,6 +420,22 @@ impl Default for Settings {
             wheel_osd: true,
             tray_color: None,
             autostart_prompt: false,
+            autostart: None,
+            output_quick_switch: false,
+            favorite_outputs: Vec::new(),
+            output_button_style: OutputButtonStyle::default(),
+            output_button_name: true,
+            output_button_icon: true,
+            output_more_button: true,
+            shortcut_toggle_window: None,
+            shortcut_open_settings: None,
+            shortcut_next_output: None,
+            shortcut_volume_up: None,
+            shortcut_volume_down: None,
+            shortcut_toggle_mute: None,
+            record_app_history: true,
+            seen_apps: Vec::new(),
+            seen_outputs: Vec::new(),
         }
     }
 }
@@ -337,12 +464,37 @@ impl Settings {
             a.alias = a.alias.trim().chars().take(MAX_ALIAS_CHARS).collect();
             !a.alias.is_empty() && seen.insert(a.id.clone())
         });
+        let mut seen = std::collections::HashSet::new();
+        self.favorite_outputs
+            .retain(|output| seen.insert(output.id.clone()));
+        self.favorite_outputs.truncate(MAX_FAVORITE_OUTPUTS);
+        for shortcut in [
+            &mut self.shortcut_toggle_window,
+            &mut self.shortcut_open_settings,
+            &mut self.shortcut_next_output,
+            &mut self.shortcut_volume_up,
+            &mut self.shortcut_volume_down,
+            &mut self.shortcut_toggle_mute,
+        ] {
+            *shortcut = shortcut
+                .take()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty());
+        }
         self.window_width = self
             .window_width
             .clamp(*WIDTH_RANGE.start(), *WIDTH_RANGE.end());
         self.wheel_step = self
             .wheel_step
             .clamp(*WHEEL_STEP_RANGE.start(), *WHEEL_STEP_RANGE.end());
+        let mut seen = std::collections::HashSet::new();
+        self.seen_apps
+            .retain(|app| !app.app_id.starts_with("pid:") && seen.insert(app.app_id.clone()));
+        self.seen_apps.truncate(MAX_SEEN_APPS);
+        let mut seen = std::collections::HashSet::new();
+        self.seen_outputs
+            .retain(|output| seen.insert(output.id.clone()));
+        self.seen_outputs.truncate(MAX_SEEN_OUTPUTS);
         self
     }
 }
@@ -430,6 +582,9 @@ fn is_hex_color(color: &str) -> bool {
 pub struct Config {
     path: Option<PathBuf>,
     settings: Mutex<Settings>,
+    /// 保存设置时持有（见 `update`）。音频线程记录应用和设备、主线程保存界面上的修改，
+    /// 不加锁时一方的改动会被另一方盖回旧值，两边同时写临时文件还会把设置文件写坏。
+    write: Mutex<()>,
     /// 启动时设置文件还不存在，即首次运行。
     first_run: bool,
 }
@@ -493,6 +648,7 @@ impl Config {
         Self {
             path,
             settings: Mutex::new(settings),
+            write: Mutex::new(()),
             first_run,
         }
     }
@@ -518,8 +674,12 @@ impl Config {
         }
     }
 
-    /// 保存设置，返回修改前的值。
-    pub fn set(&self, settings: Settings) -> AppResult<Settings> {
+    /// 在当前设置上修改并保存。读取、修改、写入文件、替换内存副本在 `write` 锁内一次完成，
+    /// 多个线程同时保存时改动不会互相覆盖。写入失败时内存中的设置保持不变。
+    pub fn update(&self, f: impl FnOnce(&mut Settings)) -> AppResult<()> {
+        let _write = self.write.lock().map_err(|_| save_failed())?;
+        let mut settings = self.get();
+        f(&mut settings);
         let settings = settings.normalized();
         let path = self.path.as_ref().ok_or_else(save_failed)?;
         let text = serde_json::to_string_pretty(&settings).map_err(|_| save_failed())?;
@@ -527,9 +687,8 @@ impl Config {
             fs::create_dir_all(dir).map_err(|e| log_io(&e))?;
         }
         write_atomic(path, text.as_bytes()).map_err(|e| log_io(&e))?;
-
-        let mut current = self.settings.lock().map_err(|_| save_failed())?;
-        Ok(std::mem::replace(&mut *current, settings))
+        *self.settings.lock().map_err(|_| save_failed())? = settings;
+        Ok(())
     }
 }
 
@@ -612,7 +771,10 @@ fn parse_lenient(text: &str) -> Option<Settings> {
 }
 
 fn save_failed() -> AppError {
-    AppError::new(ErrorCode::ConfigFailure, "设置保存失败")
+    AppError::new(
+        ErrorCode::ConfigFailure,
+        &crate::strings::t().errors.save_settings,
+    )
 }
 
 fn log_io(e: &std::io::Error) -> AppError {
@@ -623,6 +785,58 @@ fn log_io(e: &std::io::Error) -> AppError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn 读取带有音量的旧应用记录() {
+        // 早期测试版的应用记录带有音量，已不再使用，读取时忽略，其余照常保留。
+        let old = r#"{"seenApps":[{"appId":"a.exe","name":"A","icon":null,"processName":"a.exe","exePath":null,"volume":0.5,"muted":true,"lastSeen":1}]}"#;
+        let settings: Settings = serde_json::from_str(old).unwrap();
+        assert_eq!(settings.seen_apps.len(), 1);
+        assert_eq!(settings.seen_apps[0].app_id, "a.exe");
+    }
+
+    #[test]
+    fn 多个线程同时保存时改动都不丢() {
+        // 音频线程记录应用和设备、主线程保存界面上的修改，两边同时保存。设置文件写在临时目录。
+        let dir = std::env::temp_dir().join(format!("volume-mixer-config-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(FILE_NAME);
+        let config = Config {
+            path: Some(path.clone()),
+            settings: Mutex::new(Settings::default()),
+            write: Mutex::new(()),
+            first_run: false,
+        };
+        const N: usize = 40;
+        std::thread::scope(|scope| {
+            for thread in 0..2 {
+                let config = &config;
+                scope.spawn(move || {
+                    for i in 0..N {
+                        let app = SavedApp {
+                            app_id: format!("{thread}-{i}"),
+                            name: "x".into(),
+                        };
+                        config
+                            .update(|s| match thread {
+                                0 => s.pinned_apps.push(app),
+                                _ => s.hidden_apps.push(app),
+                            })
+                            .unwrap();
+                    }
+                });
+            }
+        });
+        let check = |s: &Settings, place: &str| {
+            assert_eq!(s.pinned_apps.len(), N, "{place}中置顶的应用有丢失");
+            assert_eq!(s.hidden_apps.len(), N, "{place}中隐藏的应用有丢失");
+        };
+        check(&config.get(), "内存");
+        let text = fs::read_to_string(&path).unwrap();
+        let _ = fs::remove_dir_all(&dir);
+        let saved: Settings = serde_json::from_str(&text).expect("设置文件被写坏");
+        check(&saved, "设置文件");
+    }
 
     #[test]
     fn 某一项无法解析时只让该项使用默认值() {
@@ -676,6 +890,14 @@ mod tests {
         assert!(settings.taskbar_wheel, "默认在整个任务栏上响应滚轮");
         assert_eq!(settings.wheel_step, 2);
         assert!(settings.wheel_feedback && settings.wheel_osd);
+        assert!(
+            settings.show_pin_button && settings.show_settings_button,
+            "标题栏默认显示固定窗口和设置"
+        );
+        assert!(
+            !settings.show_group_button && !settings.show_scene_button,
+            "标题栏默认不显示新建分组和保存场景"
+        );
     }
 
     #[test]
@@ -698,9 +920,11 @@ mod tests {
             window_width: 400,
             master_at_bottom: true,
             apps_reversed: true,
+            show_title: true,
             show_pin_button: true,
             show_group_button: false,
             show_scene_button: true,
+            show_settings_button: false,
             hardware_acceleration: true,
             theme: ThemeMode::Dark,
             accent: Some("#744DA9".into()),
@@ -719,11 +943,81 @@ mod tests {
             wheel_osd: true,
             tray_color: Some("#FFFFFF".into()),
             autostart_prompt: false,
+            autostart: Some(true),
+            output_quick_switch: true,
+            favorite_outputs: vec![FavoriteOutput {
+                id: "dev".into(),
+                name: "耳机".into(),
+                icon: Some(DeviceIcon::Headset),
+            }],
+            output_button_style: OutputButtonStyle::Compact,
+            output_button_name: true,
+            output_button_icon: false,
+            output_more_button: true,
+            shortcut_toggle_window: Some("Ctrl+Alt+V".into()),
+            shortcut_open_settings: None,
+            shortcut_next_output: None,
+            shortcut_volume_up: None,
+            shortcut_volume_down: None,
+            shortcut_toggle_mute: Some("Ctrl+Alt+M".into()),
+            record_app_history: false,
+            seen_apps: Vec::new(),
+            seen_outputs: Vec::new(),
         };
         assert_eq!(
             serde_json::to_string(&settings).unwrap(),
-            r##"{"windowPolicy":"smart","smartReleaseSeconds":60,"prewarmOnHover":false,"volumeFeedback":false,"animationFps":120,"popupDirection":"fromTop","popupStyle":"slideFromEdge","popupSpeed":"slow","windowWidth":400,"masterAtBottom":true,"appsReversed":true,"showPinButton":true,"showGroupButton":false,"showSceneButton":true,"hardwareAcceleration":true,"theme":"dark","accent":"#744DA9","pinnedApps":[],"hiddenApps":[],"groups":[],"appAliases":[],"scenes":[],"hiddenOutputs":[],"outputAliases":[],"trayStyle":"number","taskbarWheel":true,"wheelStep":4,"wheelFeedback":false,"wheelFeedbackQuietWhenPlaying":true,"wheelOsd":true,"trayColor":"#FFFFFF","autostartPrompt":false}"##
+            r##"{"windowPolicy":"smart","smartReleaseSeconds":60,"prewarmOnHover":false,"volumeFeedback":false,"animationFps":120,"popupDirection":"fromTop","popupStyle":"slideFromEdge","popupSpeed":"slow","windowWidth":400,"masterAtBottom":true,"appsReversed":true,"showTitle":true,"showPinButton":true,"showGroupButton":false,"showSceneButton":true,"showSettingsButton":false,"hardwareAcceleration":true,"theme":"dark","accent":"#744DA9","pinnedApps":[],"hiddenApps":[],"groups":[],"appAliases":[],"scenes":[],"hiddenOutputs":[],"outputAliases":[],"trayStyle":"number","taskbarWheel":true,"wheelStep":4,"wheelFeedback":false,"wheelFeedbackQuietWhenPlaying":true,"wheelOsd":true,"trayColor":"#FFFFFF","autostartPrompt":false,"autostart":true,"outputQuickSwitch":true,"favoriteOutputs":[{"id":"dev","name":"耳机","icon":"headset"}],"outputButtonStyle":"compact","outputButtonName":true,"outputButtonIcon":false,"outputMoreButton":true,"shortcutToggleWindow":"Ctrl+Alt+V","shortcutOpenSettings":null,"shortcutNextOutput":null,"shortcutVolumeUp":null,"shortcutVolumeDown":null,"shortcutToggleMute":"Ctrl+Alt+M","recordAppHistory":false,"seenApps":[],"seenOutputs":[]}"##
         );
+    }
+
+    #[test]
+    fn 读取_0_3_0_的设置文件时新增项使用默认值() {
+        let old = r##"{"windowPolicy":"resident","windowWidth":400,"hiddenOutputs":[{"id":"a","name":"音箱"}],"outputAliases":[{"id":"a","name":"音箱","alias":"客厅"}],"trayColor":"#FFFFFF","autostartPrompt":false}"##;
+        let settings: Settings = serde_json::from_str(old).unwrap();
+        assert_eq!(settings.window_policy, WindowPolicy::Resident);
+        assert_eq!(settings.window_width, 400);
+        assert_eq!(settings.output_aliases[0].alias, "客厅");
+        assert_eq!(settings.autostart, None, "旧版没有记录开机自启");
+        assert!(!settings.output_quick_switch);
+        assert!(settings.favorite_outputs.is_empty());
+        assert!(settings.output_button_name && settings.output_button_icon);
+        assert_eq!(settings.output_button_style, OutputButtonStyle::Segmented);
+        assert_eq!(settings.shortcut_toggle_window, None);
+    }
+
+    #[test]
+    fn 常用设备去重且最多四个() {
+        let favorite = |id: &str| FavoriteOutput {
+            id: id.into(),
+            name: id.into(),
+            icon: None,
+        };
+        let settings = Settings {
+            favorite_outputs: ["a", "b", "a", "c", "d", "e"].map(favorite).to_vec(),
+            ..Settings::default()
+        }
+        .normalized();
+        let ids: Vec<_> = settings
+            .favorite_outputs
+            .iter()
+            .map(|o| o.id.as_str())
+            .collect();
+        assert_eq!(ids, ["a", "b", "c", "d"]);
+    }
+
+    #[test]
+    fn 快捷键去掉空白且空字符串视为未设置() {
+        let settings = Settings {
+            shortcut_toggle_window: Some("  Ctrl+Alt+V ".into()),
+            shortcut_open_settings: Some("   ".into()),
+            ..Settings::default()
+        }
+        .normalized();
+        assert_eq!(
+            settings.shortcut_toggle_window.as_deref(),
+            Some("Ctrl+Alt+V")
+        );
+        assert_eq!(settings.shortcut_open_settings, None);
     }
 
     #[test]
@@ -885,21 +1179,22 @@ mod tests {
             window_width,
             ..Settings::default()
         };
-        assert_eq!(settings(100).normalized().window_width, 280);
-        assert_eq!(settings(9999).normalized().window_width, 500);
+        assert_eq!(settings(100).normalized().window_width, 200);
+        assert_eq!(settings(9999).normalized().window_width, 800);
         assert_eq!(settings(450).normalized().window_width, 450);
     }
 
     #[test]
-    fn 滚轮步长被限制在1到10之间() {
+    fn 滚轮步长被限制在1到100之间() {
         let settings = |wheel_step| Settings {
             wheel_step,
             ..Settings::default()
         };
         assert_eq!(settings(0).normalized().wheel_step, 1);
         assert_eq!(settings(5).normalized().wheel_step, 5);
-        assert_eq!(settings(8).normalized().wheel_step, 8);
-        assert_eq!(settings(99).normalized().wheel_step, 10);
+        assert_eq!(settings(99).normalized().wheel_step, 99);
+        assert_eq!(settings(100).normalized().wheel_step, 100);
+        assert_eq!(settings(500).normalized().wheel_step, 100);
     }
 
     #[test]

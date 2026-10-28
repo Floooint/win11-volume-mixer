@@ -1,23 +1,22 @@
 import * as TooltipPrimitive from "@radix-ui/react-tooltip";
 import { MotionConfig } from "motion/react";
-import { useEffect, useLayoutEffect, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect } from "react";
+import { commands } from "@/bindings";
 import { MainPage } from "@/components/MainPage";
 import { SettingsPage } from "@/components/SettingsPage";
 import { useApplyAccent, useSystemAccent } from "@/lib/accent";
 import { markOpen } from "@/lib/open-timing";
 import { useAudioStore } from "@/stores/audio";
-import { useSettingsStore } from "@/stores/settings";
+import { useSettingsStore, useSettingsSync } from "@/stores/settings";
 
-export default function App() {
+/** 主窗口和设置窗口共用：订阅音频状态、读取并同步设置、应用强调色。 */
+function WindowShell({ children }: { children: ReactNode }) {
   const connect = useAudioStore((s) => s.connect);
   const loadSettings = useSettingsStore((s) => s.load);
-  const [page, setPage] = useState<"main" | "settings">("main");
   const accent = useSettingsStore((s) => s.settings?.accent ?? null);
   const systemAccent = useSystemAccent();
   useApplyAccent(accent, systemAccent);
-
-  useLayoutEffect(() => markOpen("React 首次渲染完成"), []);
-  // 在最外层订阅，切换页面时不会重复获取快照。
+  useSettingsSync();
   useEffect(() => connect(), [connect]);
   useEffect(() => void loadSettings(), [loadSettings]);
 
@@ -25,17 +24,40 @@ export default function App() {
     // 系统开启“减少动画”时，Motion 动画（列表等）只保留透明度变化。
     <MotionConfig reducedMotion="user">
       <TooltipPrimitive.Provider delayDuration={300}>
-        <main className="h-screen overflow-hidden text-sm">
-          {/* 以页面为 key：切换时重新挂载并播放淡入动画。 */}
-          <div key={page} className="h-full motion-safe:animate-page-in">
-            {page === "main" ? (
-              <MainPage onOpenSettings={() => setPage("settings")} />
-            ) : (
-              <SettingsPage onBack={() => setPage("main")} />
-            )}
-          </div>
-        </main>
+        <main className="h-screen overflow-hidden text-sm">{children}</main>
       </TooltipPrimitive.Provider>
     </MotionConfig>
+  );
+}
+
+export default function App() {
+  useLayoutEffect(() => markOpen("React 首次渲染完成"), []);
+  return (
+    <WindowShell>
+      {/* 设置在主窗口旁边的单独窗口中打开，调设置时能同时看到主界面。 */}
+      <MainPage onOpenSettings={() => void commands.openSettingsWindow()} />
+    </WindowShell>
+  );
+}
+
+/**
+ * 设置窗口（`settings`）。没有注入初始数据，设置读取完成并渲染后才通知后端定位并显示，
+ * 不会先显示空白窗口。
+ */
+export function SettingsWindow() {
+  const loaded = useSettingsStore((s) => s.settings !== null);
+  useEffect(() => {
+    if (!loaded) return;
+    // 等首帧绘制完成再显示。
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => void commands.settingsReady());
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [loaded]);
+
+  return (
+    <WindowShell>
+      <SettingsPage onClose={() => void commands.closeSettingsWindow()} />
+    </WindowShell>
   );
 }

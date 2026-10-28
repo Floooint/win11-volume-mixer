@@ -1,8 +1,12 @@
+import { emit, listen } from "@tauri-apps/api/event";
+import { useEffect } from "react";
 import { create } from "zustand";
 import {
   type AppAlias,
   type AppGroup,
   commands,
+  type DeviceIcon,
+  events,
   type GroupMember,
   type OutputAlias,
   type SavedApp,
@@ -12,6 +16,7 @@ import {
   type Settings_Serialize as Settings,
 } from "@/bindings";
 import { initialState } from "@/lib/initial-state";
+import { t } from "@/lib/strings";
 
 type SettingsState = {
   settings: Settings | null;
@@ -36,6 +41,12 @@ type SettingsState = {
   setOutputHidden: (output: SavedOutput, hidden: boolean) => Promise<void>;
   /** 重命名输出设备；`alias` 为空或与原名相同时恢复原名。`output.name` 为原名。 */
   renameOutput: (output: SavedOutput, alias: string | null) => Promise<void>;
+  /** 设为 / 取消常用设备，新设的排在最后（最多 `MAX_FAVORITE_OUTPUTS` 个）。 */
+  setFavoriteOutput: (output: SavedOutput, favorite: boolean) => Promise<void>;
+  /** 修改常用设备的图标，`null` 为按设备类型。 */
+  setFavoriteIcon: (id: string, icon: DeviceIcon | null) => Promise<void>;
+  /** 按新顺序排列常用设备（拖动排序）。 */
+  reorderFavorites: (ids: string[]) => Promise<void>;
   /** 新建一个空分组（展开状态），返回其标识；保存失败时为 `null`。 */
   createGroup: () => Promise<string | null>;
   /**
@@ -61,6 +72,31 @@ type SettingsState = {
    */
   syncGroupMembers: (volumes: [string, number][]) => Promise<void>;
 };
+
+/** 预览设置（不保存）时发给其他窗口的事件，由前端之间直接收发，后端不参与。 */
+const PREVIEW_EVENT = "settings://preview";
+
+/**
+ * 主窗口和设置窗口各有一份设置：一个窗口保存后，后端推送 `settings://changed`，
+ * 另一个窗口据此更新；预览（拖动取色器）通过 `PREVIEW_EVENT` 同步。两个窗口都要调用一次。
+ */
+export function useSettingsSync() {
+  useEffect(() => {
+    const unlisten = [
+      events.settingsChanged.listen(() => {
+        void commands.getSettings().then((settings) => useSettingsStore.setState({ settings }));
+      }),
+      listen<Partial<Settings>>(PREVIEW_EVENT, (e) => {
+        const current = useSettingsStore.getState().settings;
+        if (current) useSettingsStore.setState({ settings: { ...current, ...e.payload } });
+      }),
+    ];
+    return () => unlisten.forEach((p) => void p.then((fn) => fn()));
+  }, []);
+}
+
+/** 与后端 `config::MAX_FAVORITE_OUTPUTS` 一致。 */
+export const MAX_FAVORITE_OUTPUTS = 4;
 
 const without = <T extends { appId: string }>(apps: T[], appId: string) =>
   apps.filter((a) => a.appId !== appId);
@@ -93,12 +129,14 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       set({ settings, defaults });
     } catch (e) {
       console.error("读取设置失败", e);
-      set({ error: "读取设置失败" });
+      set({ error: t.errors.loadSettings });
     }
   },
   preview: (patch) => {
     const current = get().settings;
     if (current) set({ settings: { ...current, ...patch } });
+    // 设置窗口中拖动取色器时，主窗口也跟着预览（见 `useSettingsSync`）。
+    void emit(PREVIEW_EVENT, patch);
   },
   save: async (patch) => {
     const previous = get().settings;
@@ -163,13 +201,35 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       trimmed && trimmed !== output.name ? { ...output, alias: trimmed } : null;
     await get().save({ outputAliases: entry ? [...rest, entry] : rest });
   },
+  setFavoriteOutput: async (output, favorite) => {
+    const s = get().settings;
+    if (!s) return;
+    const rest = s.favoriteOutputs.filter((o) => o.id !== output.id);
+    if (favorite && rest.length >= MAX_FAVORITE_OUTPUTS) return;
+    await get().save({
+      favoriteOutputs: favorite ? [...rest, { ...output, icon: null }] : rest,
+    });
+  },
+  setFavoriteIcon: async (id, icon) => {
+    const s = get().settings;
+    if (!s) return;
+    await get().save({
+      favoriteOutputs: s.favoriteOutputs.map((o) => (o.id === id ? { ...o, icon } : o)),
+    });
+  },
+  reorderFavorites: async (ids) => {
+    const s = get().settings;
+    if (!s) return;
+    const byId = new Map(s.favoriteOutputs.map((o) => [o.id, o]));
+    await get().save({ favoriteOutputs: ids.flatMap((id) => byId.get(id) ?? []) });
+  },
   createGroup: async () => {
     const id = `group-${Date.now().toString(36)}`;
     const s = get().settings;
     if (!s) return null;
     const group: AppGroup = {
       id,
-      name: nextName(s.groups, "分组"),
+      name: nextName(s.groups, t.names.defaultGroup),
       apps: [],
       volume: 1,
       expanded: true,
@@ -240,7 +300,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     const id = `scene-${Date.now().toString(36)}`;
     const s = get().settings;
     if (!s) return null;
-    const scene: Scene = { id, name: nextName(s.scenes, "场景"), apps };
+    const scene: Scene = { id, name: nextName(s.scenes, t.names.defaultScene), apps };
     return (await get().save({ scenes: [...s.scenes, scene] })) ? id : null;
   },
   updateScene: async (sceneId, patch) => {

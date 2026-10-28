@@ -1,4 +1,5 @@
 import { cn } from "@/lib/utils";
+import { t } from "@/lib/strings";
 
 /** 加载占位块，缓慢明暗闪烁。尺寸和圆角由调用方指定。 */
 export function Skeleton({ className }: { className?: string }) {
@@ -45,10 +46,9 @@ export function MainPageSkeleton({ masterAtBottom }: { masterAtBottom: boolean }
     </div>
   );
   return (
-    <div role="status" aria-label="正在读取音频设备">
+    <div role="status" aria-label={t.main.loading}>
       {!masterAtBottom && master}
-      <Skeleton className={cn("mb-2 ml-4 h-3 w-8", masterAtBottom ? "mt-2" : "mt-5")} />
-      <ul className="flex flex-col gap-1 pr-1 pl-3">
+      <ul className={cn("flex flex-col gap-1 pr-1 pl-3", !masterAtBottom && "mt-2")}>
         {[0, 1, 2].map((i) => (
           <li key={i} className="px-2 py-2">
             <VolumeRowSkeleton avatar />

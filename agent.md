@@ -2,7 +2,9 @@
 
 本项目使用 Tauri 2 + React + TypeScript + Rust
 
-动手前先阅读：[项目说明](docs/readme.md)、[架构设计](docs/architecture.md)、[开发路线](docs/roadmap.md)。
+动手前先阅读：[项目说明](docs/readme.md)、[架构设计](docs/architecture.md)、[开发路线](docs/roadmap.md)、[待办](docs/todo.md)。
+
+具体任务、待修问题和待实测项记在 todo.md；功能完成或做出取舍决定时更新 roadmap.md。
 
 ## 开发环境
 
@@ -47,6 +49,7 @@ winget install --id Microsoft.VisualStudio.2022.BuildTools --override "--wait --
 
 - 文件使用 UTF-8、LF 换行（见 `.editorconfig`、`.gitattributes`）。
 - 界面文案使用中文；代码标识符使用英文。
+- 所有界面文案写在 `src/strings.json`，代码中不直接写界面文字：前端用 `t.xxx`（`src/lib/strings.ts`），后端用 `crate::strings::t()`（`src-tauri/src/strings.rs`，只声明后端用到的字段）。同一句话只放一个变量，多处使用时引用同一个。带变量的文案用 `{name}` 占位，前端 `fmt`、后端 `strings::fmt` 填入。设置项的标题、说明和问号提示、运行模式说明、赞助文案支持 `[warn]文字[/]` 这类样式标记（`b`、`i`、`accent`、`warn`、`danger`、`muted`、`rainbow`、`wave`，见 `src/components/RichText.tsx`），其他位置按原样显示。开发日志（`eprintln!`、`console.error`、打开计时）不算界面文案，仍写在代码中。文案在编译时嵌入程序，改完需重新构建。
 - 注释说明“为什么”，不重复代码本身。
 
 ### Rust
@@ -122,8 +125,13 @@ docs/                 项目文档（仅本地保留，已在 .gitignore 中排�
    - `package.json` 的 `"version"`
    - `src-tauri/tauri.conf.json` 的 `"version"`（关于页显示的版本号取自这里）
    - `src-tauri/Cargo.toml` 的 `version`，改完在 `src-tauri/` 下运行一次 `cargo check`，让 `Cargo.lock` 跟着更新
-   - `README.md` 中便携版的文件名 `win11-volume-mixer_<版本>_x64_portable.exe`
-3. 提交：`git commit -am "chore: 版本 X.Y.Z"`。
+3. 提交。`git commit -am` 只提交已跟踪的文件，新建的源码文件要先 `git add`，漏掉会让 GitHub 上的构建失败。先用 `git status` 查看，确认没有未跟踪的源码文件（`??` 开头）后再提交：
+
+   ```text
+   git status
+   git add <新建的文件>
+   git commit -am "chore: 版本 X.Y.Z"
+   ```
 4. 打标签并推送，推送标签后开始自动构建：
 
    ```text
@@ -133,14 +141,14 @@ docs/                 项目文档（仅本地保留，已在 .gitignore 中排�
    ```
 
 5. 在 GitHub 仓库的 Actions 页面等待“发布”流程完成（约 10–15 分钟）。流程会检查标签与 `tauri.conf.json` 中的版本号是否一致，再运行类型检查、单元测试并构建。
-6. 在 Releases 页面打开自动创建的草稿：检查附件里是否有安装包 `*_x64-setup.exe` 和便携版 `*_x64_portable.exe`，补充更新说明（面向用户，写清新功能和修复了什么），点“Publish release”发布。
+6. 在 Releases 页面打开自动创建的草稿：检查附件里是否有安装包 `*_x64-setup.exe`，补充更新说明（面向用户，写清新功能和修复了什么），点“Publish release”发布。
 
 注意：
 
 - 标签一旦推送就不要再移动或删除重建，发现问题直接发下一个修订版本。
 - 构建失败时，在 Actions 中打开失败的运行记录查看日志，修复后删除远程和本地的标签（`git push origin :refs/tags/vX.Y.Z`、`git tag -d vX.Y.Z`），再从第 4 步重新开始。这是唯一允许重建标签的情况：版本还没有发布。
 - 想在发布前确认能否构建成功，可在 Actions 页面选择“发布”流程，点“Run workflow”手动运行。手动运行不创建 Release，构建好的文件在运行记录的 Artifacts 中下载。
-- 程序没有自动更新：用户重新运行新的安装包即可覆盖安装，设置保留；便携版替换 exe 即可（`settings.json` 与 exe 在同一目录）。
+- 程序没有自动更新：用户重新运行新的安装包即可覆盖安装，设置保留。
 
 ## 文档编码
 

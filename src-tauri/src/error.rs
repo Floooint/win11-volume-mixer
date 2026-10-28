@@ -41,6 +41,9 @@ impl From<windows_core::Error> for AppError {
     fn from(e: windows_core::Error) -> Self {
         // 原始 HRESULT 只写日志，界面展示统一文案。
         eprintln!("[audio] COM 调用失败：{e}");
-        Self::new(ErrorCode::ComFailure, "音频操作失败，请稍后重试")
+        Self::new(
+            ErrorCode::ComFailure,
+            &crate::strings::t().errors.audio_failure,
+        )
     }
 }

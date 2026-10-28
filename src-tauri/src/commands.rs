@@ -1,6 +1,7 @@
 //! Tauri 命令。只负责参数校验和转发，所有音频操作在音频线程上执行。
 
 use tauri::{Manager, State};
+use tauri_specta::Event;
 
 use crate::audio::{AudioService, AudioSnapshot, Command, OutputRole};
 use crate::config::{Config, Settings};
@@ -130,11 +131,14 @@ pub fn get_refresh_rate(window: tauri::WebviewWindow) -> Option<u32> {
     )
 }
 
-/// 前端内容高度（逻辑像素）变化时调用，窗口高度随之调整。
-/// 返回高度动画的时长（毫秒），立即完成时为 0；动画期间前端隐藏滚动条。
+/// 前端内容高度（逻辑像素）变化时调用，面板和窗口随之调整（见 `window::fit_height`）。
+/// 返回面板贴着的边，以及窗口高度动画的时长（毫秒，只有面板占满窗口时可能大于 0）。
 #[tauri::command]
 #[specta::specta]
-pub fn fit_window_height(window: tauri::WebviewWindow, content_height: f64) -> u32 {
+pub fn fit_window_height(
+    window: tauri::WebviewWindow,
+    content_height: f64,
+) -> crate::window::WindowFit {
     crate::window::fit_height(&window, content_height)
 }
 
@@ -153,8 +157,11 @@ pub fn get_pin_mode(app: tauri::AppHandle) -> crate::window::PinMode {
 /// 切换窗口固定方式（标题栏图钉按钮）。
 #[tauri::command]
 #[specta::specta]
-pub fn set_pin_mode(window: tauri::WebviewWindow, mode: crate::window::PinMode) {
-    crate::window::set_pin_mode(&window, mode);
+pub fn set_pin_mode(app: tauri::AppHandle, mode: crate::window::PinMode) {
+    // 设置窗口中隐藏图钉按钮时也会调用，始终作用于主窗口。
+    if let Some(main) = app.get_webview_window(crate::window::MAIN) {
+        crate::window::set_pin_mode(&main, mode);
+    }
 }
 
 /// 当前 Windows 强调色，之后的变化通过 `theme://accent` 事件推送。读取失败时为 `None`。
@@ -190,27 +197,83 @@ pub fn get_default_settings() -> Settings {
 pub fn set_settings(
     window: tauri::WebviewWindow,
     config: State<'_, Config>,
-    settings: Settings,
+    mut settings: Settings,
 ) -> AppResult<()> {
     if !settings.autostart_prompt {
         crate::window::release_hold(&window);
     }
-    let result = config.set(settings).map(|_| ());
+    // 开机自启的记录、用过声音的应用和连接过的设备只由后端修改（`set_autostart`、启动时的修复、
+    // `app_history`），前端手中的可能已过时，保留当前的值。在 `update` 的锁内读取，
+    // 同时进行的记录不会被这次保存覆盖。
+    let result = config.update(|current| {
+        settings.autostart = current.autostart;
+        settings.seen_apps = std::mem::take(&mut current.seen_apps);
+        settings.seen_outputs = std::mem::take(&mut current.seen_outputs);
+        *current = settings;
+    });
+    let app = window.app_handle();
+    crate::shortcuts::apply(app);
+    // 另一个窗口（主窗口 / 设置窗口）据此同步。保存失败时推送的即原来的设置，界面也随之恢复。
+    if let Err(e) = crate::events::SettingsChangedEvent.emit(app) {
+        eprintln!("[commands] 推送设置变化失败：{e}");
+    }
     // 按保存后的设置（保存失败时即原来的设置）开启或关闭任务栏滚轮。
     crate::tray::set_taskbar_wheel(window.app_handle(), config.read(|s| s.taskbar_wheel));
     crate::tray::set_prewarm(window.app_handle(), config.read(|s| s.prewarm_on_hover));
-    // 结束宽度预览，按设置中的值调整；保存失败时即恢复为原来的宽度。
-    crate::window::preview_width(&window, None);
-    crate::window::apply_theme(&window);
-    crate::tray::schedule_refresh(window.app_handle());
+    // 按设置中的宽度调整；保存失败时即原来的宽度。设置可能来自设置窗口，
+    // 宽度只作用于主窗口，深浅色两个窗口都要改。
+    if let Some(main) = app.get_webview_window(crate::window::MAIN) {
+        crate::window::apply_width(&main);
+        crate::window::apply_theme(&main);
+    }
+    if let Some(settings) = app.get_webview_window(crate::settings_window::LABEL) {
+        crate::window::apply_theme(&settings);
+    }
+    crate::tray::schedule_refresh(app);
     result
 }
 
-/// 设置页拖动宽度滑块时预览窗口宽度（逻辑像素），不写入设置；松手后由 `set_settings` 保存。
+/// 最近一次注册快捷键时失败的项。保存设置后读取，显示在设置页对应一行下方。
 #[tauri::command]
 #[specta::specta]
-pub fn preview_window_width(window: tauri::WebviewWindow, width: u32) {
-    crate::window::preview_width(&window, Some(width));
+pub fn get_shortcut_errors() -> Vec<crate::shortcuts::ShortcutError> {
+    crate::shortcuts::errors()
+}
+
+/// 设置页开始 / 结束录入快捷键：录入期间暂停全局快捷键，否则按下已注册的组合时页面收不到。
+#[tauri::command]
+#[specta::specta]
+pub fn pause_shortcuts(app: tauri::AppHandle, paused: bool) {
+    crate::shortcuts::set_paused(&app, paused);
+}
+
+/// 打开设置窗口（主界面的设置按钮），放在主窗口旁边。
+/// 必须是异步命令：在同步命令（主线程）中创建窗口，WebView 无法完成创建（同 `toggle_app_details`）。
+#[tauri::command]
+#[specta::specta]
+pub async fn open_settings_window(app: tauri::AppHandle) {
+    crate::window::open_settings(&app, crate::tray::rect(&app));
+}
+
+/// 设置窗口是否打开着（主界面挂载时读取，之后由 `settings://window` 事件更新）。
+#[tauri::command]
+#[specta::specta]
+pub fn is_settings_window_open(app: tauri::AppHandle) -> bool {
+    crate::settings_window::is_open(&app)
+}
+
+/// 关闭设置窗口（设置页的关闭按钮）。
+#[tauri::command]
+#[specta::specta]
+pub fn close_settings_window(app: tauri::AppHandle) {
+    crate::settings_window::close(&app);
+}
+
+/// 设置窗口首次渲染完成，此时定位并显示。
+#[tauri::command]
+#[specta::specta]
+pub fn settings_ready(window: tauri::WebviewWindow) {
+    crate::settings_window::ready(&window);
 }
 
 /// 点击应用行：显示它的详情浮窗，已在显示这个应用时隐藏。
@@ -220,10 +283,49 @@ pub fn preview_window_width(window: tauri::WebviewWindow, width: u32) {
 #[specta::specta]
 pub async fn toggle_app_details(
     app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
     details: crate::details::AppDetails,
     anchor_top: f64,
 ) {
-    crate::details::toggle(&app, details, anchor_top);
+    crate::details::toggle(&app, window.label(), details, anchor_top);
+}
+
+/// 清空设置页“应用”列表中的记录（正在运行的应用仍会显示）。
+#[tauri::command]
+#[specta::specta]
+pub fn clear_app_history(app: tauri::AppHandle) -> AppResult<()> {
+    crate::app_history::clear_apps(&app)
+}
+
+/// 删除设置页“应用”列表中一个应用的记录（右键菜单）。
+#[tauri::command]
+#[specta::specta]
+pub fn remove_app_history(app: tauri::AppHandle, app_id: String) -> AppResult<()> {
+    crate::app_history::remove_app(&app, &app_id)
+}
+
+/// 清空设置页“设备列表”中已断开设备的记录（已连接的设备仍会显示）。
+#[tauri::command]
+#[specta::specta]
+pub fn clear_output_history(app: tauri::AppHandle) -> AppResult<()> {
+    crate::app_history::clear_outputs(&app)
+}
+
+/// 打开主窗口或设置窗口网页的调试面板（WebView2 开发者工具，设置页“关于”中）。
+#[tauri::command]
+#[specta::specta]
+pub fn open_devtools(
+    app: tauri::AppHandle,
+    target: crate::window::DevtoolsTarget,
+) -> AppResult<()> {
+    crate::window::open_devtools(&app, target)
+}
+
+/// 打开 Windows 设置中的“音量合成器”或“声音”页（设置页“输出设备”右上角的链接）。
+#[tauri::command]
+#[specta::specta]
+pub fn open_system_settings(page: crate::shell::SystemSettingsPage) -> AppResult<()> {
+    crate::shell::open_system_settings(page)
 }
 
 /// 点击主窗口其他位置、列表滚动或开始拖动时隐藏详情浮窗。
@@ -252,7 +354,10 @@ pub fn open_url(url: String) -> AppResult<()> {
 #[specta::specta]
 pub fn reveal_settings_file(config: State<'_, Config>) -> AppResult<()> {
     let path = config.path().ok_or_else(|| {
-        crate::error::AppError::new(crate::error::ErrorCode::ShellFailure, "没有设置文件")
+        crate::error::AppError::new(
+            crate::error::ErrorCode::ShellFailure,
+            &crate::strings::t().errors.no_settings_file,
+        )
     })?;
     if path.exists() {
         crate::shell::reveal_in_folder(&path.to_string_lossy())

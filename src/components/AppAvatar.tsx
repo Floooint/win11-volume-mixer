@@ -3,6 +3,7 @@ import { useState } from "react";
 import type { AppAudio } from "@/bindings";
 import { Skeleton } from "@/components/Skeleton";
 import { cn } from "@/lib/utils";
+import { t } from "@/lib/strings";
 
 /**
  * 应用图标，由后端经 `appicon` 协议提供。加载期间显示骨架占位，避免首字母一闪而过；
@@ -33,7 +34,7 @@ export function AppAvatar({ app }: { app: AppAudio }) {
     );
   }
 
-  const letter = app.appId === "system" ? "系" : (app.name.trim()[0] ?? "?").toUpperCase();
+  const letter = app.appId === "system" ? t.names.systemSoundsLetter : (app.name.trim()[0] ?? "?").toUpperCase();
   return (
     <div
       aria-hidden

@@ -1,4 +1,5 @@
-//! 系统托盘：左键显示 / 隐藏窗口，右键菜单打开、静音、切换输出设备或退出，中键切换静音，
+//! 系统托盘：左键显示 / 隐藏窗口，右键菜单打开、静音、切换输出设备、打开 Windows 音量合成器和
+//! 声音设置或退出，中键切换静音，
 //! 滚轮调节系统音量（可设置为在整个任务栏上响应滚轮）。
 //! 图标随系统音量和静音状态变化；样式和颜色可在设置中选择，颜色默认跟随任务栏深浅色。
 
@@ -16,12 +17,17 @@ use tauri::{App, AppHandle, Manager, Position, Size};
 
 use crate::audio::{AudioService, Command, MasterStatus, OutputDevice, OutputRole};
 use crate::config::Config;
+use crate::shell::SystemSettingsPage;
 use crate::window::{self, Rect};
 use glyph::Icon;
 
 const TRAY_ID: &str = "main";
 const MENU_OPEN: &str = "open";
+const MENU_SETTINGS: &str = "settings";
 const MENU_MUTE: &str = "mute";
+const MENU_VOLUME_MIXER: &str = "volume-mixer";
+const MENU_SOUND_SETTINGS: &str = "sound-settings";
+const MENU_SOUND_CONTROL_PANEL: &str = "sound-control-panel";
 const MENU_QUIT: &str = "quit";
 /// 输出设备子菜单中各设备的菜单项标识为此前缀加设备标识。
 const MENU_OUTPUT_PREFIX: &str = "output:";
@@ -53,17 +59,66 @@ struct Inner {
 
 pub fn create(app: &App) -> tauri::Result<()> {
     // 勾选状态在 `refresh` 中按系统静音同步；没有输出设备时不可用。
-    let mute = CheckMenuItem::with_id(app, MENU_MUTE, "静音", false, false, None::<&str>)?;
+    let mute = CheckMenuItem::with_id(
+        app,
+        MENU_MUTE,
+        &crate::strings::t().common.mute,
+        false,
+        false,
+        None::<&str>,
+    )?;
     // 设备在 `refresh` 中按音频线程推送的列表填入；没有可切换的设备时不可用。
-    let outputs = Submenu::new(app, "输出设备", false)?;
+    let outputs = Submenu::new(app, &crate::strings::t().common.output_devices, false)?;
     let menu = Menu::with_items(
         app,
         &[
-            &MenuItem::with_id(app, MENU_OPEN, "打开", true, None::<&str>)?,
+            &MenuItem::with_id(
+                app,
+                MENU_OPEN,
+                &crate::strings::t().tray.open,
+                true,
+                None::<&str>,
+            )?,
+            &MenuItem::with_id(
+                app,
+                MENU_SETTINGS,
+                &crate::strings::t().common.settings,
+                true,
+                None::<&str>,
+            )?,
             &mute,
             &outputs,
+            // 与任务栏音量图标右键菜单中的两项相同，打开 Windows 设置。
+            &MenuItem::with_id(
+                app,
+                MENU_VOLUME_MIXER,
+                &crate::strings::t().common.volume_mixer,
+                true,
+                None::<&str>,
+            )?,
+            &MenuItem::with_id(
+                app,
+                MENU_SOUND_SETTINGS,
+                &crate::strings::t().common.sound_settings,
+                true,
+                None::<&str>,
+            )?,
+            // 控制面板中的“声音”对话框，即 Windows 设置里的“更多声音设置”。
+            &MenuItem::with_id(
+                app,
+                MENU_SOUND_CONTROL_PANEL,
+                &crate::strings::t().common.more_sound_settings,
+                true,
+                None::<&str>,
+            )?,
             &PredefinedMenuItem::separator(app)?,
-            &MenuItem::with_id(app, MENU_QUIT, "退出", true, None::<&str>)?,
+            &MenuItem::with_id(
+                app,
+                MENU_QUIT,
+                &crate::strings::t().tray.quit,
+                true,
+                None::<&str>,
+            )?,
         ],
     )?;
     if let Ok(mut inner) = app.state::<TrayState>().0.lock() {
@@ -75,11 +130,13 @@ pub fn create(app: &App) -> tauri::Result<()> {
     theme::watch(move || schedule_refresh(&handle));
 
     let mut builder = TrayIconBuilder::with_id(TRAY_ID)
-        .tooltip("更优雅的音量控制器")
+        .tooltip(&crate::strings::t().common.app_name)
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
             MENU_OPEN => window::show(app, rect(app)),
+            // 标题栏的设置按钮可以隐藏，这里始终能打开设置。
+            MENU_SETTINGS => window::open_settings(app, rect(app)),
             MENU_MUTE => {
                 app.state::<AudioService>().post(Command::ToggleMasterMute);
                 // 点击时菜单项会自己切换勾选；清掉记录并刷新，按实际静音状态重新同步（切换失败时也不会错）。
@@ -87,6 +144,16 @@ pub fn create(app: &App) -> tauri::Result<()> {
                     inner.mute_state = None;
                 }
                 schedule_refresh(app);
+            }
+            MENU_VOLUME_MIXER | MENU_SOUND_SETTINGS | MENU_SOUND_CONTROL_PANEL => {
+                let page = match event.id().as_ref() {
+                    MENU_VOLUME_MIXER => SystemSettingsPage::VolumeMixer,
+                    MENU_SOUND_SETTINGS => SystemSettingsPage::Sound,
+                    _ => SystemSettingsPage::SoundControlPanel,
+                };
+                if let Err(e) = crate::shell::open_system_settings(page) {
+                    eprintln!("[tray] 打开 Windows 设置失败：{}", e.message);
+                }
             }
             MENU_QUIT => app.exit(0),
             id => {
@@ -157,6 +224,9 @@ pub fn set_prewarm(app: &AppHandle, enabled: bool) {
     let _ = app.run_on_main_thread(move || wheel::set_prewarm(&handle, enabled));
 }
 
+/// 音量快捷键：按“每格音量”调节系统音量 / 切换静音，浮层和提示音与托盘滚轮相同。
+pub use wheel::{adjust_master, toggle_mute};
+
 /// 托盘图标的位置（物理像素），取不到时为 `None`。
 pub fn rect(app: &AppHandle) -> Option<Rect> {
     let tray = app.tray_by_id(TRAY_ID)?;
@@ -182,6 +252,13 @@ pub fn show_outputs(app: &AppHandle, outputs: Vec<OutputDevice>) {
         inner.outputs = outputs;
     }
     schedule_refresh(app);
+}
+
+/// 音频线程最近一次推送的输出设备列表（快捷键切换常用设备时使用）。
+pub fn outputs(app: &AppHandle) -> Vec<OutputDevice> {
+    app.try_state::<TrayState>()
+        .and_then(|state| state.0.lock().ok().map(|inner| inner.outputs.clone()))
+        .unwrap_or_default()
 }
 
 /// 设置中的托盘样式、颜色或设备的隐藏、重命名变化后调用。
@@ -309,16 +386,21 @@ fn rebuild_outputs_menu(
 
 fn tooltip(status: Option<&MasterStatus>) -> String {
     let Some(status) = status else {
-        return "未检测到输出设备".into();
+        return crate::strings::t().common.no_output_device.clone();
     };
     let mut name: String = status.device_name.chars().take(MAX_DEVICE_NAME).collect();
     if name.len() < status.device_name.len() {
         name.push('…');
     }
+    let strings = crate::strings::t();
     if status.volume.muted {
-        format!("{name}：已静音")
+        crate::strings::fmt(&strings.tray.tooltip_muted, &[("name", &name)])
     } else {
-        format!("{name}：{}%", (status.volume.volume * 100.0).round())
+        let volume = (status.volume.volume * 100.0).round();
+        crate::strings::fmt(
+            &strings.tray.tooltip,
+            &[("name", &name), ("volume", &volume)],
+        )
     }
 }
 

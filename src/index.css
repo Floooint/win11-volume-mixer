@@ -27,6 +27,9 @@
   --accent: oklch(0.93 0 0);
   --accent-foreground: oklch(0.2 0 0);
   --destructive: oklch(0.55 0.2 27);
+  /* 文案标记 [warn] 的橙色和 [rainbow] 的亮度（见 src/components/RichText.tsx）。 */
+  --warning: oklch(0.6 0.15 60);
+  --rainbow-lightness: 0.6;
   --border: oklch(0.89 0 0);
   --input: oklch(0.89 0 0);
   --ring: var(--accent-light);
@@ -49,6 +52,8 @@
     --accent: oklch(0.32 0 0);
     --accent-foreground: oklch(0.97 0 0);
     --destructive: oklch(0.65 0.2 25);
+    --warning: oklch(0.8 0.14 70);
+    --rainbow-lightness: 0.78;
     --border: oklch(1 0 0 / 12%);
     --input: oklch(1 0 0 / 15%);
     --ring: var(--accent-dark);
@@ -78,6 +83,7 @@
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
+  --color-warning: var(--warning);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
@@ -117,6 +123,13 @@
     user-select: none;
     overscroll-behavior: none;
   }
+
+  /* 主窗口没有 Mica，大部分是透明的，只有面板可见（见 src-tauri/src/window.rs 的 fit_height），
+     底色画在面板上。 */
+  html[data-window="main"],
+  html[data-window="main"] body {
+    background: transparent;
+  }
 }
 
 @layer components {
@@ -155,5 +168,66 @@
   .scroll-area::-webkit-scrollbar-thumb:active {
     border-width: 1px;
     background-color: color-mix(in oklch, var(--foreground) 60%, transparent);
+  }
+
+  /* 文案标记 [wave]：每个字依次上下浮动，一直播放（延迟由 RichText 按字设置）。
+     浮动幅度小，放在单行截断（overflow: hidden）的位置也不会被明显裁切。 */
+  .rich-wave-char {
+    display: inline-block;
+    animation: rich-wave 1.2s ease-in-out infinite backwards;
+  }
+
+  /* 文案标记 [rainbow]：颜色一直流动。每个字的颜色由 RichText 按 --rainbow-shift 计算。 */
+  .rich-rainbow {
+    animation: rich-rainbow-flow 4s linear infinite;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .rich-wave-char,
+    .rich-rainbow {
+      animation: none;
+    }
+  }
+
+  /* 按压波纹（见 src/components/Ripple.tsx）：在所在元素的背景之上、内容之下（元素需要 isolate），
+     颜色取元素的文字颜色，透明度由这一层统一控制。 */
+  .ripple {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    overflow: hidden;
+    border-radius: inherit;
+    pointer-events: none;
+    opacity: 0.14;
+  }
+
+  .ripple-wave {
+    position: absolute;
+    border-radius: 9999px;
+    background-color: currentColor;
+    transform: scale(0.15);
+  }
+}
+
+@keyframes rich-wave {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-0.18em);
+  }
+}
+
+/* 注册为角度后才能逐帧插值（未注册的自定义属性只会在动画中途跳变）。 */
+@property --rainbow-shift {
+  syntax: "<angle>";
+  inherits: true;
+  initial-value: 0deg;
+}
+
+@keyframes rich-rainbow-flow {
+  to {
+    --rainbow-shift: 360deg;
   }
 }

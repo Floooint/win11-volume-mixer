@@ -50,11 +50,19 @@ export function Tooltip({
     const el = trigger.current;
     return !!el && el.scrollWidth > el.clientWidth;
   };
+  // Radix 在触发元素获得焦点时打开提示。窗口重新获得焦点时（如设置窗口打开时从托盘收起再打开），
+  // 浏览器会对之前点击过的按钮再次派发 focus，此时既不是键盘聚焦也没有悬停，不打开。
+  const focusedByMouse = () => {
+    const el = trigger.current;
+    return !!el && el.matches(":focus") && !el.matches(":focus-visible") && !el.matches(":hover");
+  };
 
   return (
     <TooltipPrimitive.Root
       open={open}
-      onOpenChange={(next) => setOpen(next && (!onlyWhenTruncated || truncated()))}
+      onOpenChange={(next) =>
+        setOpen(next && !focusedByMouse() && (!onlyWhenTruncated || truncated()))
+      }
     >
       <TooltipPrimitive.Trigger asChild ref={setRef} {...props}>
         {children}
@@ -64,6 +72,8 @@ export function Tooltip({
           side={side}
           sideOffset={4}
           collisionPadding={8}
+          // 主窗口里面板以外的部分不显示（见 MainPage），提示要留在面板内，放不下时翻到另一侧。
+          collisionBoundary={document.querySelector<HTMLElement>("[data-panel]") ?? undefined}
           className={cn(
             "z-50 max-w-[min(18rem,calc(100vw-16px))] rounded-md border border-border bg-popover px-2.5 py-1.5",
             "text-xs wrap-break-word whitespace-pre-line text-popover-foreground shadow-md animate-pop-in",

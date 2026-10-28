@@ -11,6 +11,11 @@ const WHEEL_STEP = 0.02;
 /** 滚轮停止多久后视为一次调节结束。 */
 const WHEEL_END_MS = 250;
 
+/** 外部值变化超过这个量（0–1）时滑过去，见 `VolumeSlider` 中的同步。 */
+const GLIDE_MIN = 0.05;
+/** 滑过去的时长，与主窗口高度变化的时长相近。 */
+const GLIDE_MS = 220;
+
 /**
  * 只有主键（左键、触摸、笔）能拖动滑块，避免想用右键打开菜单时误调数值。
  * 在滑块的 `onPointerDown` 中调用：非主键时 `preventDefault()`，
@@ -72,18 +77,40 @@ export function VolumeSlider({
   onChangeRef.current = onChange;
   onCommitRef.current = onCommit;
 
+  /** 外部值跳变（如切换输出设备）时的过渡动画，见下方。 */
+  const glide = useRef(0);
+
   // 依赖 sync：调节结束后即使外部值没再变化，也重新同步一次。
   useEffect(() => {
-    if (!adjusting.current) {
+    if (adjusting.current) return;
+    cancelAnimationFrame(glide.current);
+    const from = localRef.current;
+    const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    // 外部值一次变化较大时（切换输出设备，新设备音量不同）滑过去，不直接跳到新位置。
+    // 小的变化（外部逐格调节、同步）直接设置，免得滑块总是落后。
+    if (Math.abs(value - from) < GLIDE_MIN || reduced) {
       setLocal(value);
       localRef.current = value;
+      return;
     }
+    const start = performance.now();
+    const step = (now: number) => {
+      const p = Math.min(1, (now - start) / GLIDE_MS);
+      // 先快后慢（ease-out cubic），与窗口和列表动画的曲线接近。
+      const next = from + (value - from) * (1 - (1 - p) ** 3);
+      setLocal(next);
+      localRef.current = next;
+      if (p < 1) glide.current = requestAnimationFrame(step);
+    };
+    glide.current = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(glide.current);
   }, [value, sync]);
 
   useEffect(
     () => () => {
       if (trailing.current) clearTimeout(trailing.current);
       if (wheelEnd.current) clearTimeout(wheelEnd.current);
+      cancelAnimationFrame(glide.current);
     },
     [],
   );
@@ -147,6 +174,7 @@ export function VolumeSlider({
       const scroll = scrollAreaRef?.current;
       if (scroll && scroll.scrollHeight > scroll.clientHeight) return;
       e.preventDefault();
+      cancelAnimationFrame(glide.current);
       adjusting.current = true;
       update(localRef.current + (e.deltaY < 0 ? WHEEL_STEP : -WHEEL_STEP));
       if (wheelEnd.current) clearTimeout(wheelEnd.current);
@@ -176,6 +204,8 @@ export function VolumeSlider({
       data-no-details
       onPointerDown={(e) => {
         if (ignoreNonPrimary(e)) return;
+        // 正在滑向新值时开始拖动：停在当前位置，由拖动接管。
+        cancelAnimationFrame(glide.current);
         adjusting.current = true;
       }}
       // Radix 只在数值变化时调用 onValueCommit：按下后没拖动、拖回原值，或拖动中窗口失焦

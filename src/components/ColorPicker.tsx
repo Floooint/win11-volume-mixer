@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { Tooltip } from "@/components/Tooltip";
+import { t } from "@/lib/strings";
 
 /** HSV（h: 0–360，s、v: 0–1）。 */
 type Hsv = { h: number; s: number; v: number };
@@ -113,7 +114,7 @@ export function ColorPicker({
       <div
         {...area}
         role="slider"
-        aria-label="饱和度与亮度"
+        aria-label={t.colorPicker.saturation}
         aria-valuenow={Math.round(hsv.s * 100)}
         className="relative h-28 cursor-crosshair touch-none rounded-md"
         style={{
@@ -128,7 +129,7 @@ export function ColorPicker({
       <div
         {...hue}
         role="slider"
-        aria-label="色相"
+        aria-label={t.colorPicker.hue}
         aria-valuenow={Math.round(hsv.h)}
         className="relative h-3 cursor-pointer touch-none rounded-full"
         style={{
@@ -148,7 +149,7 @@ export function ColorPicker({
           style={{ backgroundColor: color }}
         />
         <input
-          aria-label="十六进制颜色"
+          aria-label={t.colorPicker.hex}
           value={text}
           maxLength={7}
           spellCheck={false}
@@ -185,13 +186,13 @@ export function CustomSwatch({
   onClick: () => void;
 }) {
   return (
-    <Tooltip content="自定义颜色">
+    <Tooltip content={t.colorPicker.custom}>
       <button
         type="button"
         role="radio"
         aria-checked={selected}
         aria-expanded={open}
-        aria-label="自定义颜色"
+        aria-label={t.colorPicker.custom}
         onClick={onClick}
         style={{
           background: "conic-gradient(#f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00)",

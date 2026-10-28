@@ -39,7 +39,8 @@ impl Device {
         };
 
         let id = unsafe { take_pwstr(device.GetId()?) };
-        let name = friendly_name(&device).unwrap_or_else(|_| "未知设备".into());
+        let name = friendly_name(&device)
+            .unwrap_or_else(|_| crate::strings::t().names.unknown_device.clone());
         let endpoint: IAudioEndpointVolume = unsafe { device.Activate(CLSCTX_ALL, None)? };
         let sessions: IAudioSessionManager2 = unsafe { device.Activate(CLSCTX_ALL, None)? };
 

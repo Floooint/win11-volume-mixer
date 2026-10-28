@@ -8,8 +8,8 @@ use std::time::{Duration, Instant};
 
 use tokio::sync::oneshot;
 use windows::Win32::Media::Audio::{
-    AudioSessionStateExpired, IAudioSessionControl2, IAudioSessionEnumerator,
-    IAudioSessionNotification, IMMDeviceEnumerator, IMMNotificationClient, MMDeviceEnumerator,
+    IAudioSessionControl2, IAudioSessionEnumerator, IAudioSessionNotification, IMMDeviceEnumerator,
+    IMMNotificationClient, MMDeviceEnumerator,
 };
 use windows::Win32::System::Com::{
     CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
@@ -27,6 +27,14 @@ use crate::error::{AppError, AppResult, ErrorCode};
 
 /// 变化合并窗口：同一窗口内的多次变化只推送一次。
 const COALESCE_WINDOW: Duration = Duration::from_millis(16);
+
+/// 两次切换默认输出设备的最小间隔，期间的切换请求忽略。连续快速切换时会出现一台设备的音量
+/// 被带到另一台设备上（本程序在切换时不写音量，推测是系统还在把音频流迁到上一个设备）。
+const SWITCH_COOLDOWN: Duration = Duration::from_millis(500);
+
+/// 切换默认设备后，再次枚举会话的时间点（相对上一次）。
+const DEVICE_SETTLE_DELAYS: [Duration; 2] =
+    [Duration::from_millis(300), Duration::from_millis(1200)];
 
 /// 音频服务句柄，由 Tauri 作为全局状态管理。
 pub struct AudioService {
@@ -75,7 +83,10 @@ impl AudioService {
 }
 
 fn thread_down() -> AppError {
-    AppError::new(ErrorCode::AudioThreadDown, "音频服务未运行，请重启程序")
+    AppError::new(
+        ErrorCode::AudioThreadDown,
+        &crate::strings::t().errors.audio_thread_down,
+    )
 }
 
 fn run(tx: Sender<Msg>, rx: Receiver<Msg>, emit: Box<dyn Fn(Update) + Send>) {
@@ -115,6 +126,8 @@ struct State {
     pending: Pending,
     /// 最近一次推送给托盘的系统音量状态；外层 `None` 表示尚未推送过。
     reported_master: Option<Option<MasterStatus>>,
+    /// 最近一次成功切换默认输出设备的时间，见 `SWITCH_COOLDOWN`。
+    last_switch: Option<Instant>,
     /// 最近一次推送给托盘的输出设备列表。
     reported_outputs: Option<Vec<OutputDevice>>,
 }
@@ -142,6 +155,7 @@ impl State {
             },
             pending: Pending::default(),
             reported_master: None,
+            last_switch: None,
             reported_outputs: None,
         };
         // 打开设备失败时按“没有设备”继续运行，之后设备变化时会重试；
@@ -150,6 +164,9 @@ impl State {
         state.log_err(result);
         state.refresh_outputs();
         state.last = state.snapshot();
+        // 启动时推送一次完整状态：应用和设备记录（`app_history`）据此知道已在运行的应用和
+        // 已连接的设备，否则它们要等到下一次变化才会被记下。此时还没有窗口，前端收不到也不需要。
+        (state.emit)(Update::Snapshot(state.last.clone()));
         state.report_master();
         Ok(state)
     }
@@ -209,10 +226,11 @@ impl State {
                 self.log_err(result);
                 self.mark_dirty(false);
             }
+            // 过期的会话不移除，只是不显示：应用之后在同一会话上重新打开音频流（如切换输出设备后
+            // 再切回来，流迁回原设备）时，会话直接回到非过期状态，系统不会再发出“新会话”通知，
+            // 不继续跟踪就再也看不到这个应用。
             Msg::SessionStateChanged { session_id, state } => {
-                if state == AudioSessionStateExpired {
-                    self.sessions.remove(&session_id);
-                } else if let Some(session) = self.sessions.get_mut(&session_id) {
+                if let Some(session) = self.sessions.get_mut(&session_id) {
                     session.state = state;
                 }
                 self.mark_dirty(false);
@@ -313,11 +331,25 @@ impl State {
                 });
             }
             // 切换成功后系统发出 `OnDefaultDeviceChanged`，由它重建并推送完整快照。
+            // 距上次切换不到 `SWITCH_COOLDOWN` 时忽略（快捷键、按钮、托盘菜单都经过这里）。
             Command::SetDefaultOutput(device_id, role, reply) => {
+                if self
+                    .last_switch
+                    .is_some_and(|last| last.elapsed() < SWITCH_COOLDOWN)
+                {
+                    let _ = reply.send(Ok(()));
+                    return;
+                }
                 let result = outputs::set_default(&device_id, role).map_err(|e| {
                     eprintln!("[audio] 切换输出设备失败：{e}");
-                    AppError::new(ErrorCode::ComFailure, "切换输出设备失败，请稍后重试")
+                    AppError::new(
+                        ErrorCode::ComFailure,
+                        &crate::strings::t().errors.switch_output,
+                    )
                 });
+                if result.is_ok() {
+                    self.last_switch = Some(Instant::now());
+                }
                 let _ = reply.send(result);
             }
             // 系统声音不算：上一次的提示音本身会让它短暂处于活跃状态。
@@ -418,6 +450,9 @@ impl State {
             }
         };
         let apps = aggregate::aggregate(self.sessions.values().filter_map(|session| {
+            if session.is_expired() {
+                return None;
+            }
             // 读取失败通常是会话刚好退出，跳过即可。
             let volume = session.volume().ok()?;
             Some(SessionData {
@@ -438,9 +473,9 @@ impl State {
     }
 
     fn device(&self) -> AppResult<&Device> {
-        self.device
-            .as_ref()
-            .ok_or_else(|| AppError::new(ErrorCode::NoDevice, "当前没有输出设备"))
+        self.device.as_ref().ok_or_else(|| {
+            AppError::new(ErrorCode::NoDevice, &crate::strings::t().errors.no_device)
+        })
     }
 
     fn open_device(&mut self) -> windows_core::Result<()> {
@@ -464,6 +499,17 @@ impl State {
         self.refresh_outputs();
         self.report_master();
         self.mark_dirty(true);
+        // 默认设备变化的通知先到，各应用的音频流随后才迁到新设备，迁过来的会话不一定都有
+        // “新会话”通知（见 `SessionStateChanged`）。稍后再枚举两次，补上这些会话。
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            for delay in DEVICE_SETTLE_DELAYS {
+                thread::sleep(delay);
+                if tx.send(Msg::SessionCreated).is_err() {
+                    return;
+                }
+            }
+        });
     }
 
     /// 读取失败时保留原来的列表。有变化时推送给托盘菜单。
@@ -537,7 +583,7 @@ impl State {
         if results.is_empty() {
             return Err(AppError::new(
                 ErrorCode::AppNotFound,
-                "该应用已停止播放声音",
+                &crate::strings::t().errors.app_stopped,
             ));
         }
         any_ok(results)
@@ -575,15 +621,12 @@ fn patch_app(last: &mut AudioSnapshot, app_id: &str, patch: impl FnOnce(&mut Vol
     }
 }
 
-/// 读取第 `i` 个会话及其实例标识；已过期的会话返回 `None`。
+/// 读取第 `i` 个会话及其实例标识。过期的会话也读取并跟踪（不显示），它可能重新开始播放。
 fn read_session(
     list: &IAudioSessionEnumerator,
     i: i32,
 ) -> windows_core::Result<Option<(IAudioSessionControl2, String)>> {
     let control: IAudioSessionControl2 = unsafe { list.GetSession(i)? }.cast()?;
-    if unsafe { control.GetState()? } == AudioSessionStateExpired {
-        return Ok(None);
-    }
     let id = session::instance_id(&control)?;
     Ok(Some((control, id)))
 }

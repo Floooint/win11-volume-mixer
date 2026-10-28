@@ -1,4 +1,4 @@
-# 推送 v* 标签时构建安装包和便携版，创建 Release 草稿并上传。
+# 推送 v* 标签时构建安装包，创建 Release 草稿并上传。
 # 草稿不会公开，在 GitHub 网页上检查、补充更新说明后点“Publish release”才发布。
 # 也可以在 Actions 页面手动运行（只构建，产物在运行记录的 Artifacts 中下载，不创建 Release）。
 name: 发布
@@ -61,7 +61,6 @@ jobs:
           New-Item -ItemType Directory -Force out | Out-Null
           # 安装包文件名含中文产品名，上传时改为英文，下载链接更稳定。
           Copy-Item (Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe | Select-Object -First 1).FullName "out/win11-volume-mixer_${version}_x64-setup.exe"
-          Copy-Item src-tauri/target/release/win11-volume-mixer.exe "out/win11-volume-mixer_${version}_x64_portable.exe"
           Get-ChildItem out
 
       - uses: actions/upload-artifact@v4

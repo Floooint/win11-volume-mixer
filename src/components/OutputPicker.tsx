@@ -1,11 +1,19 @@
-import { Check, Ellipsis, Headphones, Monitor, Speaker } from "lucide-react";
+import { Check, Ellipsis, Headphones, Headset, Laptop, Monitor, Speaker, Tv } from "lucide-react";
 import { type ReactNode, useState } from "react";
-import type { OutputDevice, OutputKind, OutputRole } from "@/bindings";
+import type {
+  DeviceIcon,
+  OutputButtonStyle,
+  OutputDevice,
+  OutputKind,
+  OutputRole,
+} from "@/bindings";
 import { Expand } from "@/components/Expand";
 import { IconButton } from "@/components/IconButton";
+import { Ripple } from "@/components/Ripple";
 import { Tooltip } from "@/components/Tooltip";
 import { menuData } from "@/lib/context-menu";
 import { cn } from "@/lib/utils";
+import { t } from "@/lib/strings";
 
 const KIND_ICONS: Record<OutputKind, typeof Speaker> = {
   speakers: Speaker,
@@ -19,12 +27,71 @@ export function OutputIcon({ kind, className }: { kind: OutputKind; className?: 
 }
 
 /**
+ * 各样式下常用设备按钮的外观：容器、按钮本身、选中、未选中（含悬停）。
+ * 主窗口的快捷切换和设置页的样式预览共用，预览与实际一致。
+ */
+export const BUTTON_STYLES: Record<
+  OutputButtonStyle,
+  { group: string; button: string; on: string; off: string }
+> = {
+  // 分段控件：合在一条浅灰底里，选中的一段为卡片色加轻微阴影，像 Win11 设置里的切换控件。
+  // 深色主题下底条比卡片更暗、选中段更亮，否则选中段比底条还暗，像凹下去的洞。
+  segmented: {
+    group: "flex min-w-0 flex-1 gap-0.5 rounded-full bg-muted p-0.5 dark:bg-background",
+    button: "h-6 rounded-full",
+    on: "bg-card font-medium text-foreground shadow-sm dark:bg-accent [&>svg]:text-primary",
+    off: "text-muted-foreground hover:text-foreground",
+  },
+  // 浅色按钮：选中的为浅色强调底，其余没有边框和底色，悬停才出现底色。
+  light: {
+    group: "flex min-w-0 flex-1 gap-0.5",
+    button: "h-7 rounded-full",
+    on: "bg-primary/12 font-semibold text-primary",
+    off: "text-muted-foreground hover:bg-accent hover:text-foreground",
+  },
+  // 紧凑图标：只有图标，放在“总音量”标题行右侧。
+  compact: {
+    group: "flex items-center gap-0.5",
+    button: "size-7 rounded-full",
+    on: "bg-primary/14 text-primary",
+    off: "text-muted-foreground hover:bg-accent hover:text-foreground",
+  },
+};
+
+/** 常用设备可选的图标，顺序即设置页中的顺序。 */
+export const DEVICE_ICONS: { value: DeviceIcon; label: string; icon: typeof Speaker }[] = [
+  { value: "speaker", label: t.deviceIcons.speaker, icon: Speaker },
+  { value: "headphones", label: t.deviceIcons.headphones, icon: Headphones },
+  { value: "headset", label: t.deviceIcons.headset, icon: Headset },
+  { value: "monitor", label: t.deviceIcons.monitor, icon: Monitor },
+  { value: "tv", label: t.deviceIcons.tv, icon: Tv },
+  { value: "laptop", label: t.deviceIcons.laptop, icon: Laptop },
+];
+
+/** 常用设备的图标：选过的用所选图标，否则按设备类型（设备未连接时不知道类型，用扬声器）。 */
+export function FavoriteIcon({
+  icon,
+  kind,
+  className,
+}: {
+  icon: DeviceIcon | null;
+  kind: OutputKind | undefined;
+  className?: string;
+}) {
+  const Icon = icon
+    ? (DEVICE_ICONS.find((d) => d.value === icon)?.icon ?? Speaker)
+    : KIND_ICONS[kind ?? "speakers"];
+  return <Icon size={16} aria-hidden className={cn("shrink-0", className)} />;
+}
+
+/**
  * 输出设备列表（点击系统音量弹出）。点击设备同时用于播放和通话（系统中的“默认设备”和
  * “默认通信设备”）；“…”中可以只设置其中一项。
  */
 export function OutputPicker({
   outputs,
   aliases,
+  icons,
   renaming,
   renameField,
   onSelect,
@@ -32,6 +99,8 @@ export function OutputPicker({
   outputs: OutputDevice[];
   /** 设备标识 → 重命名。 */
   aliases: Map<string, string>;
+  /** 设备标识 → 常用设备选过的图标；没选过的按设备类型显示。 */
+  icons: Map<string, DeviceIcon>;
   /** 正在重命名的设备，该行显示 `renameField`。 */
   renaming: string | null;
   renameField: (output: OutputDevice) => ReactNode;
@@ -42,7 +111,7 @@ export function OutputPicker({
   // 播放和通话不是同一个设备时，标出通话设备。
   const splitRoles = outputs.some((o) => o.isDefault !== o.isCommunications);
   return (
-    <ul aria-label="输出设备" className="flex flex-col">
+    <ul aria-label={t.common.outputDevices} className="flex flex-col">
       {outputs.map((output) => {
         const name = aliases.get(output.id) ?? output.name;
         return (
@@ -50,10 +119,13 @@ export function OutputPicker({
             key={output.id}
             // 右键：复制设备名、重命名（动作由 MainPage 的 onMenuAction 处理）。
             data-menu={menuData([
-              { label: "复制设备名", value: output.name },
+              { label: t.common.copyDeviceName, value: output.name },
               { separator: true },
-              { label: "重命名", action: `rename-output:${output.id}` },
-              aliases.has(output.id) && { label: "恢复原名", action: `reset-output-name:${output.id}` },
+              { label: t.common.rename, action: `rename-output:${output.id}` },
+              aliases.has(output.id) && {
+                label: t.common.resetName,
+                action: `reset-output-name:${output.id}`,
+              },
             ])}
             className="relative"
           >
@@ -69,26 +141,31 @@ export function OutputPicker({
                   )
                 }
                 className={cn(
-                  "flex min-w-0 flex-1 items-center gap-2 rounded-md py-1.5 pl-2 text-left text-sm",
+                  "relative isolate flex min-w-0 flex-1 items-center gap-2 rounded-md py-1.5 pl-2 text-left text-sm",
                   "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
                   output.isDefault ? "font-medium text-foreground" : "text-muted-foreground",
                 )}
               >
-                <OutputIcon kind={output.kind} className={output.isDefault ? "text-primary" : ""} />
+                <Ripple />
+                <FavoriteIcon
+                  icon={icons.get(output.id) ?? null}
+                  kind={output.kind}
+                  className={output.isDefault ? "text-primary" : ""}
+                />
                 <Tooltip content={name} onlyWhenTruncated>
                   <span className="truncate">{name}</span>
                 </Tooltip>
                 {splitRoles && output.isCommunications && (
                   <span className="shrink-0 rounded bg-muted px-1 text-[11px] text-muted-foreground">
-                    通话
+                    {t.outputPicker.call}
                   </span>
                 )}
                 {output.isDefault && (
-                  <Check size={14} aria-label="当前设备" className="ml-auto shrink-0 text-primary" />
+                  <Check size={14} aria-label={t.common.currentDevice} className="ml-auto shrink-0 text-primary" />
                 )}
               </button>
               <IconButton
-                label="更多选项"
+                label={t.outputPicker.moreOptions}
                 aria-expanded={more === output.id}
                 onClick={() => setMore(more === output.id ? null : output.id)}
                 className="size-7"
@@ -99,14 +176,14 @@ export function OutputPicker({
             <Expand open={more === output.id} fitWindow={false}>
               <div className="flex flex-wrap gap-1 py-1 pl-8">
                 <RoleButton
-                  label="仅用于播放"
-                  hint="音乐、视频、游戏等大多数声音。即系统设置中的“默认设备”"
+                  label={t.common.defaultOnly}
+                  hint={t.outputPicker.defaultOnlyHint}
                   done={output.isDefault}
                   onClick={() => onSelect(output.id, "default")}
                 />
                 <RoleButton
-                  label="仅用于通话"
-                  hint="QQ、微信、Teams 等的语音通话。即系统设置中的“默认通信设备”"
+                  label={t.common.communicationsOnly}
+                  hint={t.outputPicker.communicationsOnlyHint}
                   done={output.isCommunications}
                   onClick={() => onSelect(output.id, "communications")}
                 />
@@ -138,11 +215,12 @@ function RoleButton({
         aria-disabled={done}
         onClick={() => !done && onClick()}
         className={cn(
-          "rounded-md border border-border px-2 py-0.5 text-xs",
+          "relative isolate rounded-md border border-border px-2 py-0.5 text-xs",
           "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
           done ? "cursor-default opacity-50" : "hover:bg-accent",
         )}
       >
+        <Ripple />
         {label}
       </button>
     </Tooltip>

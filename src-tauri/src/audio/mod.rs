@@ -11,7 +11,7 @@ mod types;
 
 pub use thread::AudioService;
 use tokio::sync::oneshot;
-pub use types::{AppAudio, AudioSnapshot, OutputDevice, OutputRole, VolumeState};
+pub use types::{AppAudio, AudioSnapshot, OutputDevice, OutputKind, OutputRole, VolumeState};
 use windows::Win32::Media::Audio::AudioSessionState;
 use windows::Win32::System::Com::CoTaskMemFree;
 use windows_core::{GUID, PWSTR};

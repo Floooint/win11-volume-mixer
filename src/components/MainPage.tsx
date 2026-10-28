@@ -2,9 +2,11 @@ import {
   BookmarkPlus,
   ChevronDown,
   ChevronRight,
+  Ellipsis,
   FolderClosed,
   FolderPlus,
   GripVertical,
+  Phone,
   Pin,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
@@ -23,8 +25,12 @@ import {
   type AppGroup,
   type AudioSnapshot,
   commands,
+  events,
+  type FavoriteOutput,
   type OutputAlias,
+  type OutputButtonStyle,
   type OutputDevice,
+  type OutputRole,
   type PinMode,
   type SavedApp,
   type SavedOutput,
@@ -36,9 +42,10 @@ import { Settings as SettingsIcon } from "@/components/animate-ui/icons/settings
 import { VolumeOff } from "@/components/animate-ui/icons/volume-off";
 import { AppAvatar } from "@/components/AppAvatar";
 import { IconButton } from "@/components/IconButton";
+import { Ripple } from "@/components/Ripple";
 import { Tooltip } from "@/components/Tooltip";
 import { MainPageSkeleton } from "@/components/Skeleton";
-import { OutputIcon, OutputPicker } from "@/components/OutputPicker";
+import { BUTTON_STYLES, FavoriteIcon, OutputPicker } from "@/components/OutputPicker";
 import { VolumeRow } from "@/components/VolumeRow";
 import { type DragState, type DropTarget, sameTarget, useAppDrag } from "@/hooks/use-app-drag";
 import { announceHeightAnimation, useFitWindowHeight } from "@/hooks/use-fit-window-height";
@@ -47,11 +54,12 @@ import { closeAppDetails, closeAppDetailsOnPointerDown, toggleAppDetails } from 
 import { cn } from "@/lib/utils";
 import { useAudioStore } from "@/stores/audio";
 import { useSettingsStore } from "@/stores/settings";
+import { fmt, t } from "@/lib/strings";
 
 const PIN_MODES: Record<PinMode, { next: PinMode; label: string }> = {
-  normal: { next: "pinned", label: "定住窗口（现在点击外面会自动隐藏）" },
-  pinned: { next: "pinnedOnTop", label: "定住并置顶（现在已定住，不会自动隐藏）" },
-  pinnedOnTop: { next: "normal", label: "取消定住（现在已定住并置顶）" },
+  normal: { next: "pinned", label: t.main.pinNormal },
+  pinned: { next: "pinnedOnTop", label: t.main.pinPinned },
+  pinnedOnTop: { next: "normal", label: t.main.pinOnTop },
 };
 
 /**
@@ -60,28 +68,38 @@ const PIN_MODES: Record<PinMode, { next: PinMode; label: string }> = {
  */
 function PinButton() {
   const [mode, setMode] = useState<PinMode>("normal");
+  /** 设置窗口打开着：这期间窗口不会自动隐藏且置顶，按钮显示为定住并置顶，关闭设置后恢复。 */
+  const [settingsOpen, setSettingsOpen] = useState(false);
   useEffect(() => {
     commands.getPinMode().then(setMode);
+    commands.isSettingsWindowOpen().then(setSettingsOpen);
+    const unlisten = events.settingsWindow.listen((e) => setSettingsOpen(e.payload.open));
+    return () => void unlisten.then((fn) => fn());
   }, []);
 
+  const shown: PinMode = settingsOpen ? "pinnedOnTop" : mode;
   const { next, label } = PIN_MODES[mode];
   return (
     <IconButton
-      label={label}
-      aria-pressed={mode !== "normal"}
+      label={settingsOpen ? t.main.pinBySettings : label}
+      aria-pressed={shown !== "normal"}
+      // 不用 disabled：禁用的按钮收不到悬停，看不到说明。
+      aria-disabled={settingsOpen}
       onClick={() => {
+        if (settingsOpen) return;
         setMode(next);
         void commands.setPinMode(next);
       }}
       className={cn(
-        mode !== "normal" && "text-primary hover:text-primary",
-        mode === "pinnedOnTop" && "bg-primary/15 hover:bg-primary/20",
+        shown !== "normal" && "text-primary hover:text-primary",
+        shown === "pinnedOnTop" && "bg-primary/15 hover:bg-primary/20",
+        settingsOpen && "cursor-default",
       )}
     >
       <Pin
         size={16}
-        fill={mode === "pinnedOnTop" ? "currentColor" : "none"}
-        className={cn("transition-transform duration-150", mode === "normal" && "rotate-45")}
+        fill={shown === "pinnedOnTop" ? "currentColor" : "none"}
+        className={cn("transition-transform duration-150", shown === "normal" && "rotate-45")}
       />
     </IconButton>
   );
@@ -117,39 +135,40 @@ function AutostartPrompt() {
   const save = useSettingsStore((s) => s.save);
   const [error, setError] = useState<string | null>(null);
   const answer = async (enabled: boolean) => {
-    if (enabled) {
-      const result = await commands.setAutostart(true);
-      if (result.status === "error") {
-        setError(result.error.message);
-        return;
-      }
+    // “暂不开启”也要记下，之后启动时不再自动修复或询问。
+    const result = await commands.setAutostart(enabled);
+    if (result.status === "error") {
+      setError(result.error.message);
+      return;
     }
     await save({ autostartPrompt: false });
   };
   return (
     <section
-      aria-label="开机自启"
+      aria-label={t.settings.autostart}
       className="mx-3 mb-2 rounded-xl border border-primary/40 bg-primary/7 px-3 py-2.5"
     >
-      <p className="font-medium">是否开启开机自启动？</p>
+      <p className="font-medium">{t.main.autostartQuestion}</p>
       <p className="mt-0.5 text-xs text-muted-foreground">
-        登录 Windows 后自动在托盘运行，不弹出窗口。之后可在设置中修改。
+        {t.main.autostartQuestionHint}
       </p>
       {error && <p className="mt-1 text-xs text-destructive">{error}</p>}
       <div className="mt-2 flex justify-end gap-2">
         <button
           type="button"
           onClick={() => void answer(false)}
-          className="rounded-md border border-border bg-card px-3 py-1 text-xs hover:bg-accent"
+          className="relative isolate rounded-md border border-border bg-card px-3 py-1 text-xs hover:bg-accent"
         >
-          暂不开启
+          <Ripple />
+          {t.main.autostartLater}
         </button>
         <button
           type="button"
           onClick={() => void answer(true)}
-          className="rounded-md bg-primary px-3 py-1 text-xs font-medium text-primary-foreground hover:bg-primary/90"
+          className="relative isolate rounded-md bg-primary px-3 py-1 text-xs font-medium text-primary-foreground hover:bg-primary/90"
         >
-          开启
+          <Ripple />
+          {t.main.autostartEnable}
         </button>
       </div>
     </section>
@@ -183,10 +202,17 @@ function MasterSection({
   onMuteChange: (muted: boolean) => void;
 }) {
   const setDefaultOutput = useAudioStore((s) => s.setDefaultOutput);
+  const favorites = useSettingsStore((s) => s.settings?.favoriteOutputs ?? NO_FAVORITES);
+  const quick =
+    useSettingsStore((s) => s.settings?.outputQuickSwitch ?? false) && favorites.length > 0;
+  const buttonStyle = useSettingsStore((s) => s.settings?.outputButtonStyle ?? "segmented");
+  const compact = quick && buttonStyle === "compact";
   const hiddenOutputs = useSettingsStore((s) => s.settings?.hiddenOutputs ?? NO_OUTPUTS);
   const outputAliases = useSettingsStore((s) => s.settings?.outputAliases ?? NO_OUTPUT_ALIASES);
   const aliases = new Map(outputAliases.map((a) => [a.id, a.alias]));
   const deviceName = aliases.get(device.id) ?? device.name;
+  // 常用设备选过的图标。不开快捷切换时也用在设备名前和设备列表中，与重命名一样处处生效。
+  const icons = new Map(favorites.flatMap((f) => (f.icon ? [[f.id, f.icon] as const] : [])));
   const [open, setOpen] = useState(false);
   /** 浮层最大高度：不超出窗口，放不下时在浮层内滚动。 */
   const [maxHeight, setMaxHeight] = useState<number>();
@@ -213,7 +239,11 @@ function MasterSection({
     const update = () => {
       const rect = sectionRef.current?.getBoundingClientRect();
       if (!rect) return;
-      setMaxHeight(Math.max(0, atBottom ? rect.top - 12 : window.innerHeight - rect.bottom - 12));
+      // 以面板为界：窗口里面板以外的部分不显示。
+      const panel = sectionRef.current?.closest("[data-panel]")?.getBoundingClientRect();
+      const top = panel?.top ?? 0;
+      const bottom = panel?.bottom ?? window.innerHeight;
+      setMaxHeight(Math.max(0, atBottom ? rect.top - top - 12 : bottom - rect.bottom - 12));
     };
     update();
     window.addEventListener("resize", update);
@@ -247,33 +277,62 @@ function MasterSection({
     };
   }, [shown, renaming]);
 
+  const quickSwitchBar = quick && (
+    <QuickSwitchBar
+      buttonStyle={buttonStyle}
+      favorites={favorites}
+      outputs={outputs}
+      aliases={aliases}
+      deviceName={deviceName}
+      canPick={canPick}
+      open={shown}
+      triggerRef={triggerRef}
+      onToggleList={() => setOpen(!open)}
+      onSelect={(deviceId) => {
+        const output = outputs.find((o) => o.id === deviceId);
+        // 已同时用于播放和通话时不再设置（避免系统重建一次设备）。
+        if (output && !(output.isDefault && output.isCommunications)) {
+          void setDefaultOutput(deviceId, "all");
+        }
+      }}
+    />
+  );
+
   return (
     <section
       ref={sectionRef}
       data-menu={menuData([
-        { label: "复制设备名", value: device.name },
+        { label: t.common.copyDeviceName, value: device.name },
         { separator: true },
-        { label: "重命名设备", action: `rename-output:${device.id}` },
-        aliases.has(device.id) && { label: "恢复原名", action: `reset-output-name:${device.id}` },
+        { label: t.main.renameDevice, action: `rename-output:${device.id}` },
+        aliases.has(device.id) && {
+          label: t.common.resetName,
+          action: `reset-output-name:${device.id}`,
+        },
       ])}
       className="relative mx-3"
     >
       <div
-        // 点在滑块、按钮、输入框上时不弹出。
+        // 点在滑块、按钮、输入框上时不弹出。快捷切换时由“其他”按钮打开列表。
         onClick={(e) => {
-          if (!canPick || (e.target as Element).closest("[data-no-details], button, input")) {
+          if (
+            quick ||
+            !canPick ||
+            (e.target as Element).closest("[data-no-details], button, input")
+          ) {
             return;
           }
           setOpen(!open);
         }}
         className={cn(
-          "rounded-xl border border-border bg-card px-3 py-3 transition-colors",
-          canPick && "cursor-pointer hover:border-primary/40",
+          "relative isolate rounded-xl border border-border bg-card px-3 py-3 transition-colors",
+          canPick && !quick && "cursor-pointer hover:border-primary/40",
         )}
       >
+        <Ripple disabled={quick || !canPick} />
         {renaming === device.id && !shown && (
           <RenameField
-            label="设备名称"
+            label={t.common.deviceName}
             initial={deviceName}
             placeholder={device.name}
             onDone={onRenameDone}
@@ -281,35 +340,50 @@ function MasterSection({
           />
         )}
         <VolumeRow
-          name="总音量"
+          name={t.common.masterVolume}
+          // 紧凑图标放在标题行右侧，音量数字挪到滑块后面。
+          trailing={compact && quickSwitchBar}
+          valueAfterSlider={compact}
+          // 总音量的数字一直显示，应用的只在悬停时显示。
+          valueAlwaysVisible
           detail={
-            <button
-              ref={triggerRef}
-              type="button"
-              disabled={!canPick}
-              aria-expanded={shown}
-              aria-haspopup="true"
-              aria-label={`输出设备：${deviceName}，点击切换`}
-              onClick={() => setOpen(!open)}
-              className={cn(
-                "-mx-1 flex max-w-full items-center gap-1 rounded px-1 text-xs text-muted-foreground",
-                "hover:text-foreground disabled:pointer-events-none",
-                "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-              )}
-            >
-              {current && <OutputIcon kind={current.kind} className="size-3.5" />}
-              <span className="truncate">{deviceName}</span>
-              {canPick && (
-                <ChevronDown
-                  size={14}
-                  className={cn(
-                    "shrink-0 transition-transform duration-150",
-                    // 浮层在上方时，展开前箭头朝上。
-                    atBottom !== shown && "rotate-180",
-                  )}
-                />
-              )}
-            </button>
+            quick ? (
+              !compact && quickSwitchBar
+            ) : (
+              <button
+                ref={triggerRef}
+                type="button"
+                disabled={!canPick}
+                aria-expanded={shown}
+                aria-haspopup="true"
+                aria-label={fmt(t.main.outputTrigger, { name: deviceName })}
+                onClick={() => setOpen(!open)}
+                className={cn(
+                  "-mx-1 flex max-w-full items-center gap-1 rounded px-1 text-xs text-muted-foreground",
+                  "hover:text-foreground disabled:pointer-events-none",
+                  "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+                )}
+              >
+                {current && (
+                  <FavoriteIcon
+                    icon={icons.get(current.id) ?? null}
+                    kind={current.kind}
+                    className="size-3.5"
+                  />
+                )}
+                <span className="truncate">{deviceName}</span>
+                {canPick && (
+                  <ChevronDown
+                    size={14}
+                    className={cn(
+                      "shrink-0 transition-transform duration-150",
+                      // 浮层在上方时，展开前箭头朝上。
+                      atBottom !== shown && "rotate-180",
+                    )}
+                  />
+                )}
+              </button>
+            )
           }
           volume={device.master}
           onVolumeChange={onVolumeChange}
@@ -336,10 +410,11 @@ function MasterSection({
             <OutputPicker
               outputs={visible}
               aliases={aliases}
+              icons={icons}
               renaming={renaming}
               renameField={(output) => (
                 <RenameField
-                  label="设备名称"
+                  label={t.common.deviceName}
                   initial={aliases.get(output.id) ?? output.name}
                   placeholder={output.name}
                   onDone={onRenameDone}
@@ -359,6 +434,158 @@ function MasterSection({
         )}
       </AnimatePresence>
     </section>
+  );
+}
+
+/**
+ * 输出设备快捷切换（设置中开启后代替设备名）：每个常用设备一个按钮，点击同时用于播放和通话，
+ * 右键可只用于播放或通话。当前播放设备高亮；通话设备是另一个时，它的按钮带电话角标。
+ * 未连接的设备置灰、不可点，位置不变。最后的 ⋯ 打开完整的设备列表，
+ * 当前设备不在常用设备中时 ⋯ 高亮。样式见 `BUTTON_STYLES`。
+ */
+function QuickSwitchBar({
+  buttonStyle,
+  favorites,
+  outputs,
+  aliases,
+  deviceName,
+  canPick,
+  open,
+  triggerRef,
+  onToggleList,
+  onSelect,
+}: {
+  buttonStyle: OutputButtonStyle;
+  favorites: FavoriteOutput[];
+  outputs: OutputDevice[];
+  aliases: Map<string, string>;
+  /** 当前设备的显示名称。 */
+  deviceName: string;
+  /** 有其他设备可选，“其他”可用。 */
+  canPick: boolean;
+  open: boolean;
+  triggerRef: Ref<HTMLButtonElement>;
+  onToggleList: () => void;
+  onSelect: (deviceId: string) => void;
+}) {
+  const currentIsFavorite = favorites.some((f) => outputs.find((o) => o.id === f.id)?.isDefault);
+  const compact = buttonStyle === "compact";
+  const look = BUTTON_STYLES[buttonStyle];
+  // 紧凑样式只有图标。两项都关闭时（只可能来自手动编辑设置文件）仍显示名称，按钮不会是空的。
+  const nameSetting = useSettingsStore((s) => s.settings?.outputButtonName ?? true);
+  const iconSetting = useSettingsStore((s) => s.settings?.outputButtonIcon ?? true);
+  const showName = !compact && nameSetting;
+  const showIcon = compact || iconSetting || !showName;
+  const showMore = useSettingsStore((s) => s.settings?.outputMoreButton ?? true);
+  const buttons = favorites.map((favorite) => {
+        const output = outputs.find((o) => o.id === favorite.id);
+        const name = aliases.get(favorite.id) ?? favorite.name;
+        const current = output?.isDefault ?? false;
+        const callOnly = !!output && output.isCommunications && !output.isDefault;
+        const hint = !output
+          ? fmt(t.main.deviceNotConnected, { name })
+          : callOnly
+            ? fmt(t.main.deviceCallOnly, { name })
+            : current
+              ? fmt(t.main.deviceCurrent, { name })
+              : name;
+        return (
+          <Tooltip key={favorite.id} content={hint}>
+            <button
+              type="button"
+              aria-pressed={current}
+              // 未连接时用 aria-disabled：禁用的按钮收不到悬停，看不到说明。
+              aria-disabled={!output}
+              aria-label={hint}
+              onClick={() => output && onSelect(output.id)}
+              data-menu={menuData(
+                output
+                  ? [
+                      { label: t.common.copyDeviceName, value: output.name },
+                      { separator: true },
+                      !output.isDefault && {
+                        label: t.common.defaultOnly,
+                        action: `output-role:default:${output.id}`,
+                      },
+                      !output.isCommunications && {
+                        label: t.common.communicationsOnly,
+                        action: `output-role:communications:${output.id}`,
+                      },
+                    ]
+                  : [],
+              )}
+              className={cn(
+                "relative isolate flex items-center justify-center gap-1 text-xs transition-colors",
+                "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+                look.button,
+                // 显示名称时平分宽度；只显示图标时不拉伸，挨着排列。
+                !compact && (showName ? "min-w-0 flex-1 px-2" : "w-9 shrink-0"),
+                current ? look.on : look.off,
+                !output && "cursor-default opacity-40 hover:bg-transparent hover:text-muted-foreground",
+              )}
+            >
+              <Ripple />
+              {showIcon && (
+                <FavoriteIcon
+                  icon={favorite.icon}
+                  kind={output?.kind}
+                  className={compact ? undefined : "size-3.5"}
+                />
+              )}
+              {showName && <span className="truncate">{name}</span>}
+              {callOnly && (
+                <Phone
+                  size={9}
+                  aria-hidden
+                  className="absolute -top-1 -right-1 box-content rounded-full bg-primary p-0.5 text-primary-foreground"
+                />
+              )}
+            </button>
+          </Tooltip>
+        );
+  });
+  return (
+    <div
+      role="group"
+      aria-label={t.main.quickSwitchGroup}
+      // 紧凑样式在标题行中，上下各收 2px，标题行不因按钮变高。中文字形在行高里偏下，
+      // 按行框居中时图标看起来比“总音量”高约 1px（截图实测），整体下移 1px 对齐文字。
+      className={cn("flex items-center gap-1", compact ? "-my-0.5 translate-y-px" : "mt-1")}
+    >
+      <div className={look.group}>{buttons}</div>
+      {/* “⋯”可在设置中隐藏，隐藏后从托盘右键菜单切换其他设备。 */}
+      {showMore && <Tooltip content={
+          currentIsFavorite ? t.main.allDevices : fmt(t.main.currentDeviceIs, { name: deviceName })
+        }>
+        <button
+          ref={triggerRef}
+          type="button"
+          aria-expanded={open}
+          aria-haspopup="true"
+          aria-pressed={!currentIsFavorite}
+          disabled={!canPick}
+          aria-label={
+            currentIsFavorite
+              ? t.main.otherDevices
+              : fmt(t.main.otherDevicesCurrent, { name: deviceName })
+          }
+          onClick={onToggleList}
+          // 只有图标、没有边框，不抢常用设备按钮的注意力；当前设备不在常用设备中时用强调色标出。
+          className={cn(
+            "relative isolate flex size-7 shrink-0 items-center justify-center rounded-full transition-colors",
+            !compact && "ml-auto",
+            "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-40",
+            currentIsFavorite
+              ? "text-muted-foreground hover:bg-accent hover:text-foreground"
+              : "bg-primary/12 text-primary hover:bg-primary/18",
+            open && "bg-accent text-foreground",
+          )}
+        >
+          <Ripple />
+          <Ellipsis size={16} aria-hidden />
+        </button>
+      </Tooltip>}
+    </div>
   );
 }
 
@@ -389,6 +616,7 @@ const NO_ALIASES: AppAlias[] = [];
 const NO_SCENES: Scene[] = [];
 const NO_OUTPUTS: SavedOutput[] = [];
 const NO_OUTPUT_ALIASES: OutputAlias[] = [];
+const NO_FAVORITES: FavoriteOutput[] = [];
 
 /** 列表动画的时长与曲线，与窗口高度动画（animation.rs 的 RESIZE）一致。 */
 const LIST_TRANSITION = { duration: 0.18, ease: [0.33, 1, 0.68, 1] } as const;
@@ -445,13 +673,13 @@ function AppItem({
   const name = alias ?? app.name;
 
   const groupMenu: MenuItem = {
-    label: inGroup ? "移到分组" : "添加到分组",
+    label: inGroup ? t.main.moveToGroup : t.main.addToGroup,
     children: [
       ...groups
         .filter((g) => !(inGroup && g.id === placement.group.id))
         .map((g): MenuItem => ({ label: g.name, action: `group:${g.id}:${app.appId}` })),
       { separator: true },
-      { label: "新建分组", action: `new-group:${app.appId}` },
+      { label: t.common.newGroup, action: `new-group:${app.appId}` },
     ],
   };
 
@@ -466,33 +694,37 @@ function AppItem({
       transition={LIST_TRANSITION}
       // 点击显示 / 隐藏详情（滑块、按钮等控件除外）。
       data-details-row
-      onClick={(e) => !detailsDisabled && toggleAppDetails(e, { app, alias: alias ?? null })}
+      onClick={(e) =>
+        !detailsDisabled &&
+        toggleAppDetails(e, { app, alias: alias ?? null, running: true, lastSeen: null })
+      }
       data-menu={menuData([
-        { label: "复制应用名", value: name },
-        alias && { label: "复制原名", value: app.name },
-        app.processName && { label: "复制进程名", value: app.processName },
-        app.exePath && { label: "复制路径", value: app.exePath },
+        { label: t.main.copyAppName, value: name },
+        alias && { label: t.main.copyOriginalName, value: app.name },
+        app.processName && { label: t.main.copyProcessName, value: app.processName },
+        app.exePath && { label: t.common.copyPath, value: app.exePath },
         remember && { separator: true },
         remember &&
           !inGroup &&
           (placement.kind === "pinned"
-            ? { label: "取消置顶", action: `unpin:${app.appId}` }
-            : { label: "置顶", action: `pin:${app.appId}` }),
+            ? { label: t.common.unpin, action: `unpin:${app.appId}` }
+            : { label: t.main.pin, action: `pin:${app.appId}` }),
         remember && groupMenu,
-        remember && inGroup && { label: "移出分组", action: `ungroup:${app.appId}` },
-        remember && { label: "隐藏", action: `hide:${app.appId}` },
+        remember && inGroup && { label: t.main.removeFromGroup, action: `ungroup:${app.appId}` },
+        remember && { label: t.main.hide, action: `hide:${app.appId}` },
         remember && { separator: true },
-        remember && { label: "重命名", action: `rename-app:${app.appId}` },
-        remember && alias && { label: "恢复原名", action: `reset-name:${app.appId}` },
+        remember && { label: t.common.rename, action: `rename-app:${app.appId}` },
+        remember && alias && { label: t.common.resetName, action: `reset-name:${app.appId}` },
       ])}
       className={cn(
-        "group/app relative rounded-lg px-2 py-2 transition-colors",
+        "group/app relative isolate rounded-lg px-2 py-2 transition-colors",
         // 正在发声：浅色底，一眼就能找到。
         app.active ? "bg-primary/7 hover:bg-primary/11" : "hover:bg-accent/60",
       )}
     >
+      <Ripple disabled={detailsDisabled} />
       {remember && (
-        <Tooltip content="拖动到置顶区或分组">
+        <Tooltip content={t.main.dragHint}>
           <span
             aria-hidden
             data-no-details
@@ -508,7 +740,7 @@ function AppItem({
       )}
       {renaming && (
         <RenameField
-          label="应用名称"
+          label={t.main.appName}
           initial={name}
           placeholder={app.name}
           onDone={onRenameDone}
@@ -517,13 +749,15 @@ function AppItem({
       )}
       <VolumeRow
         name={name}
-        detail={app.sessionCount > 1 ? `${app.sessionCount} 个声音` : undefined}
+        detail={
+          app.sessionCount > 1 ? fmt(t.common.soundCount, { count: app.sessionCount }) : undefined
+        }
         volume={app.volume}
         active={app.active}
         leading={
           remember ? (
             // 图标也可以按住拖动，与左侧的拖动手柄相同。
-            <Tooltip content="拖动到置顶区或分组">
+            <Tooltip content={t.main.dragHint}>
               <span
                 onPointerDown={onDragStart}
                 data-no-details
@@ -539,7 +773,7 @@ function AppItem({
         scrollAreaRef={scrollAreaRef}
         trailing={
           placement.kind === "pinned" && (
-            <Pin size={11} aria-label="已置顶" className="text-muted-foreground/70" />
+            <Pin size={11} aria-label={t.main.pinned} className="text-muted-foreground/70" />
           )
         }
         onVolumeChange={(v) => setAppVolume(app.appId, v)}
@@ -625,10 +859,10 @@ function GroupItem({
       transition={LIST_TRANSITION}
       data-drop={`group:${group.id}`}
       data-menu={menuData([
-        { label: group.expanded ? "折叠" : "展开", action: `toggle-group:${group.id}` },
-        { label: "重命名", action: `rename-group:${group.id}` },
+        { label: group.expanded ? t.main.collapse : t.main.expand, action: `toggle-group:${group.id}` },
+        { label: t.common.rename, action: `rename-group:${group.id}` },
         { separator: true },
-        { label: "解散分组", action: `delete-group:${group.id}` },
+        { label: t.main.dissolveGroup, action: `delete-group:${group.id}` },
       ])}
       className={cn(
         "relative rounded-lg border border-border/70 px-2 py-2",
@@ -636,11 +870,11 @@ function GroupItem({
       )}
     >
       {drag && !isSource && (
-        <DropHint active={sameTarget(drag.target, target)} label="松手加入分组" />
+        <DropHint active={sameTarget(drag.target, target)} label={t.main.dropIntoGroup} />
       )}
       {renaming?.kind === "group" && renaming.id === group.id && (
         <RenameField
-          label="分组名称"
+          label={t.main.groupName}
           initial={group.name}
           onDone={onRenameDone}
           className="absolute top-1.5 right-1 left-13 z-20"
@@ -650,26 +884,32 @@ function GroupItem({
         name={group.name}
         detail={
           group.apps.length === 0
-            ? "拖动应用到这里，或右键应用“添加到分组”"
-            : `${group.apps.length} 个应用${running.length < group.apps.length ? `，${running.length} 个正在运行` : ""}`
+            ? t.main.groupEmpty
+            : fmt(t.common.appCount, { count: group.apps.length }) +
+              (running.length < group.apps.length
+                ? fmt(t.main.groupRunning, { count: running.length })
+                : "")
         }
         volume={{ volume: groupVolume, muted }}
         active={active}
         leading={
           <button
             type="button"
-            aria-label={group.expanded ? `折叠 ${group.name}` : `展开 ${group.name}`}
+            aria-label={fmt(group.expanded ? t.main.collapseGroup : t.main.expandGroup, {
+              name: group.name,
+            })}
             aria-expanded={group.expanded}
             onClick={() => void updateGroup(group.id, { expanded: !group.expanded })}
-            className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-secondary text-secondary-foreground hover:bg-accent"
+            className="relative isolate flex size-8 shrink-0 items-center justify-center rounded-lg bg-secondary text-secondary-foreground hover:bg-accent"
           >
+            <Ripple />
             <ChevronRight
               size={16}
               className={cn("transition-transform duration-150", group.expanded && "rotate-90")}
             />
           </button>
         }
-        trailing={<FolderClosed size={11} aria-label="分组" className="text-muted-foreground/70" />}
+        trailing={<FolderClosed size={11} aria-label={t.main.group} className="text-muted-foreground/70" />}
         scrollAreaRef={scrollAreaRef}
         onVolumeChange={(volume) => {
           setDragVolume(volume);
@@ -749,10 +989,10 @@ function PinnedDropZone({ drag }: { drag: DragState }) {
       {!active && (
         <>
           <Pin size={12} />
-          拖到这里置顶
+          {t.main.dropToPin}
         </>
       )}
-      <DropHint active={active} label="松手置顶" />
+      <DropHint active={active} label={t.main.releaseToPin} />
     </li>
   );
 }
@@ -767,7 +1007,7 @@ function DragBadge({ drag }: { drag: DragState }) {
     >
       <span className="font-medium">{drag.name}</span>
       {drag.target?.kind === "list" && drag.from !== "list" && (
-        <span className="text-muted-foreground"> · 松手放回列表</span>
+        <span className="text-muted-foreground">{t.main.releaseToList}</span>
       )}
     </div>
   );
@@ -812,13 +1052,13 @@ function ScenesBar({
   onApply: (scene: Scene) => void;
 }) {
   return (
-    <div role="toolbar" aria-label="音量场景" className="flex flex-wrap gap-1.5 px-3 pb-2">
+    <div role="toolbar" aria-label={t.main.scenes} className="flex flex-wrap gap-1.5 px-3 pb-2">
       {scenes.map((scene) => {
         if (renaming?.kind === "scene" && renaming.id === scene.id) {
           return (
             <RenameField
               key={scene.id}
-              label="场景名称"
+              label={t.main.sceneName}
               initial={scene.name}
               onDone={onRenameDone}
               className="h-7 w-32 py-0 text-xs"
@@ -828,15 +1068,15 @@ function ScenesBar({
         const { running, current } = sceneState(scene, apps);
         const summary = scene.apps
           .map((a) => {
-            const volume = a.muted ? "静音" : `${Math.round(a.volume * 100)}%`;
-            return `${aliases.get(a.appId) ?? a.name}：${volume}`;
+            const volume = a.muted ? t.common.mute : `${Math.round(a.volume * 100)}%`;
+            return fmt(t.main.sceneApp, { name: aliases.get(a.appId) ?? a.name, volume });
           })
           .join("\n");
         return (
           // 不用 disabled：禁用的按钮收不到右键，就无法删除应用都没在运行的场景。
           <Tooltip
             key={scene.id}
-            content={running === 0 ? `${summary}\n\n场景中的应用都没在运行` : summary}
+            content={running === 0 ? `${summary}\n\n${t.main.sceneNoneRunning}` : summary}
           >
             <button
               type="button"
@@ -844,13 +1084,13 @@ function ScenesBar({
               aria-disabled={running === 0}
               onClick={() => running > 0 && onApply(scene)}
               data-menu={menuData([
-                { label: "用当前音量覆盖", action: `scene-overwrite:${scene.id}` },
-                { label: "重命名", action: `scene-rename:${scene.id}` },
+                { label: t.main.sceneOverwrite, action: `scene-overwrite:${scene.id}` },
+                { label: t.common.rename, action: `scene-rename:${scene.id}` },
                 { separator: true },
-                { label: "删除场景", action: `scene-delete:${scene.id}` },
+                { label: t.main.deleteScene, action: `scene-delete:${scene.id}` },
               ])}
               className={cn(
-                "h-7 max-w-40 truncate rounded-full border px-3 text-xs transition-colors",
+                "relative isolate h-7 max-w-40 truncate rounded-full border px-3 text-xs transition-colors",
                 "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
                 current
                   ? "border-primary bg-primary text-primary-foreground"
@@ -858,6 +1098,7 @@ function ScenesBar({
                 running === 0 && "opacity-50",
               )}
             >
+              <Ripple />
               {scene.name}
             </button>
           </Tooltip>
@@ -929,6 +1170,9 @@ export function MainPage({ onOpenSettings }: { onOpenSettings: () => void }) {
   const showPinButton = useSettingsStore((s) => s.settings?.showPinButton ?? true);
   const showGroupButton = useSettingsStore((s) => s.settings?.showGroupButton ?? true);
   const showSceneButton = useSettingsStore((s) => s.settings?.showSceneButton ?? true);
+  const showSettingsButton = useSettingsStore((s) => s.settings?.showSettingsButton ?? true);
+  const showTitle = useSettingsStore((s) => s.settings?.showTitle ?? true);
+  const hasHeaderButtons = showSceneButton || showGroupButton || showPinButton || showSettingsButton;
   const autostartPrompt = useSettingsStore((s) => s.settings?.autostartPrompt ?? false);
 
   const device = snapshot?.device;
@@ -953,6 +1197,7 @@ export function MainPage({ onOpenSettings }: { onOpenSettings: () => void }) {
   const syncGroupMembers = useSettingsStore((s) => s.syncGroupMembers);
   const setAppVolume = useAudioStore((s) => s.setAppVolume);
   const setAppMute = useAudioStore((s) => s.setAppMute);
+  const setDefaultOutput = useAudioStore((s) => s.setDefaultOutput);
 
   // 列表由三部分组成：置顶的应用、分组、其余应用（后端顺序：活跃在前，再按名称）。隐藏的不显示。
   const hidden = new Set(hiddenApps.map((a) => a.appId));
@@ -1116,6 +1361,12 @@ export function MainPage({ onOpenSettings }: { onOpenSettings: () => void }) {
           case "delete-group":
             void deleteGroup(arg);
             break;
+          case "output-role": {
+            // output-role:<default | communications>:<设备标识>
+            const [role, ...deviceId] = rest;
+            void setDefaultOutput(deviceId.join(":"), role as OutputRole);
+            break;
+          }
         }
       }),
     [
@@ -1128,6 +1379,7 @@ export function MainPage({ onOpenSettings }: { onOpenSettings: () => void }) {
       updateScene,
       deleteScene,
       renameOutput,
+      setDefaultOutput,
     ],
   );
 
@@ -1153,153 +1405,179 @@ export function MainPage({ onOpenSettings }: { onOpenSettings: () => void }) {
   }, [appsReversed, loaded]);
 
   return (
-    <div ref={rootRef} className="relative flex h-full flex-col">
-      <header className="flex items-center justify-between px-4 pt-3 pb-2">
-        <h1 className="min-w-0 truncate text-sm font-semibold">更优雅的音量控制器</h1>
-        <div className="flex items-center gap-0.5">
-          {showSceneButton && (
-            <IconButton
-              label="把当前音量保存为场景"
-              disabled={!all.some((a) => canRemember(a.appId))}
-              onClick={() =>
-                void createScene(captureScene()).then((id) => {
-                  if (id) setRenaming({ kind: "scene", id });
-                })
-              }
-            >
-              <BookmarkPlus size={16} />
-            </IconButton>
-          )}
-          {showGroupButton && (
-            <IconButton label="新建分组" onClick={() => void createGroup()}>
-              <FolderPlus size={16} />
-            </IconButton>
-          )}
-          {showPinButton && <PinButton />}
-          <IconButton label="设置" onClick={onOpenSettings}>
-            <SettingsIcon size={16} />
-          </IconButton>
-        </div>
-      </header>
-
-      {autostartPrompt && <AutostartPrompt />}
-      {scenes.length > 0 && device && (
-        <ScenesBar
-          scenes={scenes}
-          apps={all}
-          aliases={aliases}
-          renaming={renaming}
-          onRenameDone={finishRename}
-          onApply={applyScene}
-        />
-      )}
-
-      {/* 系统音量固定在顶部（或底部），只有应用列表滚动。 */}
-      {device && !masterAtBottom && (
-        <>
-          {masterSection}
-          <h2 className="px-4 pt-4 pb-1 text-xs font-medium text-muted-foreground">应用</h2>
-        </>
-      )}
-      {device && masterAtBottom && (
-        <h2 className="px-4 pt-1 pb-1 text-xs font-medium text-muted-foreground">应用</h2>
-      )}
-
-      {/* layoutScroll：列表滚动后，排序动画仍能算对位置。 */}
-      <motion.div
-        ref={scrollRef}
-        layoutScroll
-        // 列表滚动后应用行移了位置，收起详情浮窗。
-        onScroll={closeAppDetails}
-        className="scroll-area min-h-0 flex-1 overflow-y-auto"
+    // 外层占满窗口，面板贴着底边或顶边，高度由 useFitWindowHeight 设置；窗口里面板以外的部分透明、
+    // 点击穿透（见 src-tauri/src/window.rs 的 fit_height）。面板自己画底色、圆角和边框。
+    <div className="flex h-full flex-col justify-end">
+      <div
+        ref={rootRef}
+        data-panel
+        className="relative flex h-full max-h-full min-h-40 flex-col overflow-hidden rounded-lg border border-border bg-background"
       >
-        <div ref={contentRef} className={device && masterAtBottom ? "pb-2" : "pb-3"}>
-          {snapshot === null && loadError ? (
-            <EmptyState
-              icon={<VolumeOff size={24} />}
-              title="无法读取音频设备"
-              hint={loadError}
-              action={
-                <button
-                  type="button"
-                  onClick={() => void retry()}
-                  className="mt-1 rounded-md border border-border bg-card px-3 py-1 text-foreground hover:bg-accent"
+        {/* 标题和按钮都隐藏时不显示标题栏，只留出上边距。 */}
+        {showTitle || hasHeaderButtons ? (
+          <header
+            className={cn(
+              "flex items-center px-4 pt-3 pb-2",
+              showTitle ? "justify-between" : "justify-end",
+            )}
+          >
+            {showTitle && <h1 className="min-w-0 truncate text-sm font-semibold">{t.common.appName}</h1>}
+            <div className="flex items-center gap-0.5">
+              {showSceneButton && (
+                <IconButton
+                  label={t.main.saveSceneButton}
+                  disabled={!all.some((a) => canRemember(a.appId))}
+                  onClick={() =>
+                    void createScene(captureScene()).then((id) => {
+                      if (id) setRenaming({ kind: "scene", id });
+                    })
+                  }
                 >
-                  重试
-                </button>
-              }
-            />
-          ) : snapshot === null ? (
-            <MainPageSkeleton masterAtBottom={masterAtBottom} />
-          ) : !device ? (
-            <EmptyState
-              icon={<VolumeOff size={24} />}
-              title="未检测到输出设备"
-              hint="连接扬声器或耳机后会自动显示"
-            />
-          ) : entries.length === 0 ? (
-            <EmptyState
-              icon={<AudioLines size={24} animateOnView loop />}
-              title="暂无正在使用声音的应用"
-            />
-          ) : (
-            // 可滚动时滚轮用于滚动列表，不调节应用音量；系统音量不受影响。
-            // 拖动应用时，整个列表是“普通区域”（取消置顶、移出分组）。
-            <ul data-drop="list" className="relative flex flex-col gap-1 pr-1 pl-3">
-              {/* 拖动时在列表开头（倒序时在末尾）显示置顶区。 */}
-              {drag && !appsReversed && <PinnedDropZone drag={drag} />}
-              {/* 首次显示不播放进入动画。 */}
-              <AnimatePresence initial={false} mode="popLayout">
-                {entries.map((entry) =>
-                  entry.kind === "group" ? (
-                    <GroupItem
-                      key={entry.group.id}
-                      group={entry.group}
-                      apps={groupApps(entry.group)}
-                      groups={groups}
-                      aliases={aliases}
-                      renaming={renaming}
-                      onRenameDone={finishRename}
-                      scrollAreaRef={scrollRef}
-                      drag={drag}
-                      onDragStart={(app, e) =>
-                        startDrag(app.appId, aliases.get(app.appId) ?? app.name, "group", e)
-                      }
-                    />
-                  ) : (
-                    <AppItem
-                      key={entry.app.appId}
-                      app={entry.app}
-                      alias={aliases.get(entry.app.appId)}
-                      renaming={renaming?.kind === "app" && renaming.id === entry.app.appId}
-                      onRenameDone={finishRename}
-                      placement={entry.placement}
-                      groups={groups}
-                      scrollAreaRef={scrollRef}
-                      dragging={drag?.appId === entry.app.appId}
-                      detailsDisabled={!!drag || renaming !== null}
-                      onDragStart={(e) =>
-                        startDrag(
-                          entry.app.appId,
-                          aliases.get(entry.app.appId) ?? entry.app.name,
-                          entry.placement.kind,
-                          e,
-                        )
-                      }
-                    />
-                  ),
-                )}
-              </AnimatePresence>
-              {drag && appsReversed && <PinnedDropZone drag={drag} />}
-            </ul>
-          )}
-        </div>
-      </motion.div>
+                  <BookmarkPlus size={16} />
+                </IconButton>
+              )}
+              {showGroupButton && (
+                <IconButton label={t.common.newGroup} onClick={() => void createGroup()}>
+                  <FolderPlus size={16} />
+                </IconButton>
+              )}
+              {showPinButton && <PinButton />}
+              {showSettingsButton && (
+                <IconButton label={t.common.settings} onClick={onOpenSettings}>
+                  <SettingsIcon size={16} />
+                </IconButton>
+              )}
+            </div>
+          </header>
+        ) : (
+          <div aria-hidden className="h-3 shrink-0" />
+        )}
 
-      {device && masterAtBottom && <div className="pb-3">{masterSection}</div>}
+        {autostartPrompt && <AutostartPrompt />}
+        {scenes.length > 0 && device && (
+          <ScenesBar
+            scenes={scenes}
+            apps={all}
+            aliases={aliases}
+            renaming={renaming}
+            onRenameDone={finishRename}
+            onApply={applyScene}
+          />
+        )}
 
-      {drag && <DragBadge drag={drag} />}
-      <ErrorToast />
+        {/* 系统音量固定在顶部（或底部），只有应用列表滚动。 */}
+        {device && !masterAtBottom && (
+          <>
+            {masterSection}
+            <div aria-hidden className="h-2 shrink-0" />
+          </>
+        )}
+
+        {/* layoutScroll：列表滚动后，排序动画仍能算对位置。 */}
+        <motion.div
+          ref={scrollRef}
+          layoutScroll
+          // 列表滚动后应用行移了位置，收起详情浮窗。
+          onScroll={closeAppDetails}
+          className="scroll-area min-h-0 flex-1 overflow-y-auto"
+        >
+          <div ref={contentRef} className={device && masterAtBottom ? "pb-2" : "pb-3"}>
+            {snapshot === null && loadError ? (
+              <EmptyState
+                icon={<VolumeOff size={24} />}
+                title={t.main.loadFailed}
+                hint={loadError}
+                action={
+                  <button
+                    type="button"
+                    onClick={() => void retry()}
+                    className="relative isolate mt-1 rounded-md border border-border bg-card px-3 py-1 text-foreground hover:bg-accent"
+                  >
+                    <Ripple />
+                    {t.common.retry}
+                  </button>
+                }
+              />
+            ) : snapshot === null ? (
+              <MainPageSkeleton masterAtBottom={masterAtBottom} />
+            ) : !device ? (
+              <EmptyState
+                icon={<VolumeOff size={24} />}
+                title={t.common.noOutputDevice}
+                hint={t.main.noDeviceHint}
+              />
+            ) : entries.length === 0 ? (
+              <EmptyState
+                icon={<AudioLines size={24} animateOnView loop />}
+                title={t.main.noApps}
+              />
+            ) : (
+              // 可滚动时滚轮用于滚动列表，不调节应用音量；系统音量不受影响。
+              // 拖动应用时，整个列表是“普通区域”（取消置顶、移出分组）。
+              <ul
+                // 切换输出设备时以设备为 key 重建，新设备的应用整体淡入（见下方注释）。
+                key={device?.id}
+                data-drop="list"
+                className="relative flex flex-col gap-1 pr-1 pl-3 motion-safe:animate-page-in"
+              >
+                {/* 拖动时在列表开头（倒序时在末尾）显示置顶区。 */}
+                {drag && !appsReversed && <PinnedDropZone drag={drag} />}
+                {/*
+                  首次显示不播放进入动画。切换输出设备时整份列表换成新设备的应用：以设备为 key
+                  重建列表，整体淡入一次，不让旧设备的每一行各自淡出、其余行滑动（几行叠在一起，看着抖）。
+                */}
+                <AnimatePresence key={device?.id} initial={false} mode="popLayout">
+                  {entries.map((entry) =>
+                    entry.kind === "group" ? (
+                      <GroupItem
+                        key={entry.group.id}
+                        group={entry.group}
+                        apps={groupApps(entry.group)}
+                        groups={groups}
+                        aliases={aliases}
+                        renaming={renaming}
+                        onRenameDone={finishRename}
+                        scrollAreaRef={scrollRef}
+                        drag={drag}
+                        onDragStart={(app, e) =>
+                          startDrag(app.appId, aliases.get(app.appId) ?? app.name, "group", e)
+                        }
+                      />
+                    ) : (
+                      <AppItem
+                        key={entry.app.appId}
+                        app={entry.app}
+                        alias={aliases.get(entry.app.appId)}
+                        renaming={renaming?.kind === "app" && renaming.id === entry.app.appId}
+                        onRenameDone={finishRename}
+                        placement={entry.placement}
+                        groups={groups}
+                        scrollAreaRef={scrollRef}
+                        dragging={drag?.appId === entry.app.appId}
+                        detailsDisabled={!!drag || renaming !== null}
+                        onDragStart={(e) =>
+                          startDrag(
+                            entry.app.appId,
+                            aliases.get(entry.app.appId) ?? entry.app.name,
+                            entry.placement.kind,
+                            e,
+                          )
+                        }
+                      />
+                    ),
+                  )}
+                </AnimatePresence>
+                {drag && appsReversed && <PinnedDropZone drag={drag} />}
+              </ul>
+            )}
+          </div>
+        </motion.div>
+
+        {device && masterAtBottom && <div className="pb-3">{masterSection}</div>}
+
+        {drag && <DragBadge drag={drag} />}
+        <ErrorToast />
+      </div>
     </div>
   );
 }

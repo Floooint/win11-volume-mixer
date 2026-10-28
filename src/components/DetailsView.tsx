@@ -4,7 +4,9 @@ import { AppAvatar } from "@/components/AppAvatar";
 import { Tooltip } from "@/components/Tooltip";
 import { useApplyAccent, useSystemAccent } from "@/lib/accent";
 import { menuData, onMenuAction } from "@/lib/context-menu";
+import { formatLastSeen } from "@/lib/time";
 import { cn } from "@/lib/utils";
+import { fmt, t } from "@/lib/strings";
 
 /** 一行信息。值可以选择，右键菜单中有“复制文字”（见 src/lib/context-menu.ts）。 */
 function Field({ label, children, mono }: { label: string; children: ReactNode; mono?: boolean }) {
@@ -26,13 +28,13 @@ function Field({ label, children, mono }: { label: string; children: ReactNode; 
 /** 路径：点击在资源管理器中打开所在文件夹并选中该文件（不打开文件本身）。 */
 function PathLink({ path }: { path: string }) {
   return (
-    <Tooltip content="打开所在文件夹">
+    <Tooltip content={t.common.openFolder}>
       <a
         href="#"
         draggable={false}
         data-menu={menuData([
-          { label: "复制路径", value: path },
-          { label: "打开所在文件夹", action: "reveal" },
+          { label: t.common.copyPath, value: path },
+          { label: t.common.openFolder, action: "reveal" },
         ])}
         onClick={(e) => {
           e.preventDefault();
@@ -70,7 +72,7 @@ export function DetailsView() {
   useEffect(() => {
     // 窗口尺寸即内容尺寸，不需要滚动条（尺寸调整的瞬间也不闪出滚动条）。
     document.documentElement.style.overflow = "hidden";
-    const unlisten = events.detailsShow.listen((e) => setDetails(e.payload));
+    const unlisten = events.detailsShow.listen((e) => setDetails(e.payload.details));
     void commands.getAppDetails().then((current) => current && setDetails(current));
     void commands.getSettings().then((settings) => setAccent(settings.accent));
     return () => void unlisten.then((fn) => fn());
@@ -95,25 +97,33 @@ export function DetailsView() {
         <AppAvatar key={app.icon ?? ""} app={app} />
         <div className="min-w-0">
           <p className="break-all text-sm font-semibold select-text">{alias ?? app.name}</p>
-          {alias && <p className="break-all text-muted-foreground select-text">原名：{app.name}</p>}
+          {alias && <p className="break-all text-muted-foreground select-text">{fmt(t.details.originalName, { name: app.name })}</p>}
         </div>
       </div>
       <dl className="flex flex-col gap-1.5">
-        {app.processName && <Field label="进程名">{app.processName}</Field>}
+        {app.processName && <Field label={t.details.processName}>{app.processName}</Field>}
         {app.exePath && (
-          <Field label="路径">
+          <Field label={t.details.path}>
             <PathLink path={app.exePath} />
           </Field>
         )}
-        <Field label="应用 ID" mono>
+        <Field label={t.details.appId} mono>
           {app.appId}
         </Field>
-        <Field label="状态">
-          {[
-            app.active ? "正在播放" : "未在播放",
-            app.volume.muted ? "已静音" : `音量 ${percent}%`,
-            app.sessionCount > 1 ? `${app.sessionCount} 个声音` : null,
-          ]
+        <Field label={t.details.state}>
+          {(details.running
+            ? [
+                app.active ? t.common.playing : t.details.notPlaying,
+                app.volume.muted ? t.common.muted : fmt(t.details.volume, { percent }),
+                app.sessionCount > 1 ? fmt(t.common.soundCount, { count: app.sessionCount }) : null,
+              ]
+            : // 设置页“应用”列表中没在运行的应用：没有音量可显示。
+              [
+                details.lastSeen === null
+                  ? t.details.notRunning
+                  : fmt(t.details.lastRun, { time: formatLastSeen(details.lastSeen) }),
+              ]
+          )
             .filter(Boolean)
             .join(" · ")}
         </Field>

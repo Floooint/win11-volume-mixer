@@ -41,7 +41,8 @@ pub fn list(enumerator: &IMMDeviceEnumerator) -> Result<Vec<OutputDevice>> {
         outputs.push(OutputDevice {
             is_default: default.as_deref() == Some(id.as_str()),
             is_communications: communications.as_deref() == Some(id.as_str()),
-            name: friendly_name(&device).unwrap_or_else(|_| "未知设备".into()),
+            name: friendly_name(&device)
+                .unwrap_or_else(|_| crate::strings::t().names.unknown_device.clone()),
             kind: kind(&device),
             id,
         });

@@ -3,9 +3,10 @@
 use std::sync::mpsc::Sender;
 
 use windows::Win32::Media::Audio::{
-    AudioSessionDisconnectReason, AudioSessionState, AudioSessionStateActive, IAudioSessionControl,
-    IAudioSessionControl2, IAudioSessionEvents, IAudioSessionEvents_Impl,
-    IAudioSessionNotification, IAudioSessionNotification_Impl, ISimpleAudioVolume,
+    AudioSessionDisconnectReason, AudioSessionState, AudioSessionStateActive,
+    AudioSessionStateExpired, IAudioSessionControl, IAudioSessionControl2, IAudioSessionEvents,
+    IAudioSessionEvents_Impl, IAudioSessionNotification, IAudioSessionNotification_Impl,
+    ISimpleAudioVolume,
 };
 use windows_core::{BOOL, GUID, Interface, PCWSTR, Ref, Result, implement};
 
@@ -56,6 +57,11 @@ impl TrackedSession {
 
     pub fn is_active(&self) -> bool {
         self.state == AudioSessionStateActive
+    }
+
+    /// 会话中已没有音频流。仍继续跟踪：应用重新打开流时会话会回到非过期状态。
+    pub fn is_expired(&self) -> bool {
+        self.state == AudioSessionStateExpired
     }
 
     pub fn volume(&self) -> Result<VolumeState> {
