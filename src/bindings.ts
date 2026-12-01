@@ -33,11 +33,11 @@ export const commands = {
 	playVolumeFeedback: () => __TAURI_INVOKE<void>("play_volume_feedback"),
 	/**  窗口所在显示器的刷新率（Hz），读取失败时为 `None`。设置页用它显示默认帧率。 */
 	getRefreshRate: () => __TAURI_INVOKE<number | null>("get_refresh_rate"),
-	getSettings: () => __TAURI_INVOKE<Settings_Serialize>("get_settings").then((v) => (({...v,groups:v.groups.map(i=>({...i,apps:i.apps.map(i=>i)})),scenes:v.scenes.map(i=>({...i,apps:i.apps.map(i=>i)})),seenApps:v.seenApps.map(i=>i),seenOutputs:v.seenOutputs.map(i=>i)}) as typeof v)),
+	getSettings: () => __TAURI_INVOKE<Settings_Serialize>("get_settings").then((v) => (({...v,groups:v.groups.map(i=>({...i,apps:i.apps.map(i=>i)})),scenes:v.scenes.map(i=>({...i,apps:i.apps.map(i=>i)})),updateLastCheck:v.updateLastCheck==null?v.updateLastCheck:v.updateLastCheck,seenApps:v.seenApps.map(i=>i),seenOutputs:v.seenOutputs.map(i=>i)}) as typeof v)),
 	/**  各设置项的默认值。设置页据此判断是否显示“恢复默认”。 */
-	getDefaultSettings: () => __TAURI_INVOKE<Settings_Serialize>("get_default_settings").then((v) => (({...v,groups:v.groups.map(i=>({...i,apps:i.apps.map(i=>i)})),scenes:v.scenes.map(i=>({...i,apps:i.apps.map(i=>i)})),seenApps:v.seenApps.map(i=>i),seenOutputs:v.seenOutputs.map(i=>i)}) as typeof v)),
+	getDefaultSettings: () => __TAURI_INVOKE<Settings_Serialize>("get_default_settings").then((v) => (({...v,groups:v.groups.map(i=>({...i,apps:i.apps.map(i=>i)})),scenes:v.scenes.map(i=>({...i,apps:i.apps.map(i=>i)})),updateLastCheck:v.updateLastCheck==null?v.updateLastCheck:v.updateLastCheck,seenApps:v.seenApps.map(i=>i),seenOutputs:v.seenOutputs.map(i=>i)}) as typeof v)),
 	/**  保存设置并立即生效。窗口隐藏策略在下一次隐藏窗口时生效。 */
-	setSettings: (settings: Settings_Deserialize) => typedError<null, AppError>(__TAURI_INVOKE("set_settings", { settings: ({...settings,groups:settings.groups?.map(i=>({...i,apps:i.apps.map(i=>i)})),scenes:settings.scenes?.map(i=>({...i,apps:i.apps.map(i=>i)})),seenApps:settings.seenApps?.map(i=>i),seenOutputs:settings.seenOutputs?.map(i=>i)}) })),
+	setSettings: (settings: Settings_Deserialize) => typedError<null, AppError>(__TAURI_INVOKE("set_settings", { settings: ({...settings,groups:settings.groups?.map(i=>({...i,apps:i.apps.map(i=>i)})),scenes:settings.scenes?.map(i=>({...i,apps:i.apps.map(i=>i)})),updateLastCheck:settings.updateLastCheck==null?settings.updateLastCheck:settings.updateLastCheck,seenApps:settings.seenApps?.map(i=>i),seenOutputs:settings.seenOutputs?.map(i=>i)}) })),
 	/**  是否开机自启（读取系统中的实际注册状态）。 */
 	getAutostart: () => __TAURI_INVOKE<boolean>("get_autostart"),
 	getPinMode: () => __TAURI_INVOKE<PinMode>("get_pin_mode"),
@@ -83,7 +83,12 @@ export const commands = {
 	 *  打开设置窗口（主界面的设置按钮），放在主窗口旁边。
 	 *  必须是异步命令：在同步命令（主线程）中创建窗口，WebView 无法完成创建（同 `toggle_app_details`）。
 	 */
-	openSettingsWindow: () => __TAURI_INVOKE<void>("open_settings_window"),
+	openSettingsWindow: (page: string | null) => __TAURI_INVOKE<void>("open_settings_window", { page }),
+	/**
+	 *  主界面的设置按钮：设置窗口没打开时打开，已打开时关闭（等同于点它的关闭按钮）。
+	 *  必须是异步命令，原因同 `open_settings_window`。
+	 */
+	toggleSettingsWindow: () => __TAURI_INVOKE<void>("toggle_settings_window"),
 	/**  关闭设置窗口（设置页的关闭按钮）。 */
 	closeSettingsWindow: () => __TAURI_INVOKE<void>("close_settings_window"),
 	/**  设置窗口是否打开着（主界面挂载时读取，之后由 `settings://window` 事件更新）。 */
@@ -102,6 +107,13 @@ export const commands = {
 	isTrayIconPromoted: () => __TAURI_INVOKE<boolean | null>("is_tray_icon_promoted"),
 	/**  打开主窗口或设置窗口网页的调试面板（WebView2 开发者工具，设置页“关于”中）。 */
 	openDevtools: (target: DevtoolsTarget) => typedError<null, AppError>(__TAURI_INVOKE("open_devtools", { target })),
+	getVirtualAudio: () => __TAURI_INVOKE<VirtualAudio>("get_virtual_audio"),
+	/**  设置虚拟应用、虚拟设备的数量，并向前端推送带虚拟项的完整快照。 */
+	setVirtualAudio: (apps: number, outputs: number) => typedError<null, AppError>(__TAURI_INVOKE("set_virtual_audio", { apps, outputs })),
+	/**  新版本检测的状态：当前版本、上次检测到的最新版本和检测时间（设置页“关于”）。 */
+	getUpdateStatus: () => __TAURI_INVOKE<UpdateStatus>("get_update_status").then((v) => (({...v,lastCheck:v.lastCheck==null?v.lastCheck:v.lastCheck}) as typeof v)),
+	/**  立即联网检测一次新版本（设置页“关于”中的“检查更新”），不受“自动检查新版本”开关影响。 */
+	checkUpdate: () => typedError<UpdateStatus, AppError>(__TAURI_INVOKE("check_update")).then((v) => ((v.status === "ok" ? { ...v, data: ({...v.data,lastCheck:v.data.lastCheck==null?v.data.lastCheck:v.data.lastCheck}) } : v) as typeof v)),
 };
 
 /** Events */
@@ -113,6 +125,7 @@ export const events = {
 	audioSnapshot: makeEvent<AudioSnapshotEvent>("audio://snapshot"),
 	detailsShow: makeEvent<AppDetailsEvent>("details://show", (v) => ({...v,details:({...v.details,lastSeen:v.details.lastSeen==null?v.details.lastSeen:v.details.lastSeen})}), (v) => ({...v,details:({...v.details,lastSeen:v.details.lastSeen==null?v.details.lastSeen:v.details.lastSeen})})),
 	settingsChanged: makeEvent<SettingsChangedEvent>("settings://changed"),
+	settingsPage: makeEvent<SettingsPageEvent>("settings://page"),
 	settingsWindow: makeEvent<SettingsWindowEvent>("settings://window"),
 	themeAccent: makeEvent<AccentColors>("theme://accent"),
 	windowPanelAnchor: makeEvent<PanelAnchorEvent>("window://panel-anchor"),
@@ -232,7 +245,9 @@ export type ErrorCode =
 /**  设置文件读写失败。 */
 "ConfigFailure" | 
 /**  调用资源管理器等系统界面失败（如打开文件所在的文件夹）。 */
-"ShellFailure";
+"ShellFailure" | 
+/**  联网失败（检测新版本）。 */
+"NetworkFailure";
 
 /**
  *  常用输出设备，主界面上显示为一个切换按钮。记下名称，设备断开时也能显示。
@@ -415,6 +430,11 @@ export type Settings = Settings_Serialize | Settings_Deserialize;
  */
 export type SettingsChangedEvent = null;
 
+/**  让已经打开的设置窗口切换到指定的一页（如主界面右键“打开设备列表”）。 */
+export type SettingsPageEvent = {
+	page: string,
+};
+
 /**  设置窗口打开或关闭。打开期间主窗口不会自动隐藏，主界面据此把图钉按钮显示为定住。 */
 export type SettingsWindowEvent = {
 	open: boolean,
@@ -439,6 +459,10 @@ export type Settings_Deserialize = {
 	popupSpeed?: PopupSpeed,
 	/**  窗口宽度（逻辑像素）。 */
 	windowWidth?: number,
+	/**  窗口最小高度，占屏幕高度的百分比：应用少时也不低于它。默认 0，即只受 160 像素的下限限制。 */
+	windowMinHeightPercent?: number,
+	/**  窗口最大高度，占屏幕高度的百分比：应用多时不超过它，超出的部分滚动。不会超出任务栏以外的区域。 */
+	windowMaxHeightPercent?: number,
 	/**  系统音量放在应用列表下方（靠近任务栏），默认开启。 */
 	masterAtBottom?: boolean,
 	/**  应用列表倒序：活跃应用排在底部，更靠近任务栏。默认开启。 */
@@ -528,6 +552,20 @@ export type Settings_Deserialize = {
 	shortcutVolumeUp?: string | null,
 	shortcutVolumeDown?: string | null,
 	shortcutToggleMute?: string | null,
+	/**
+	 *  按住这组键滚动滚轮，在任何位置调总音量 / 前台应用的音量（见 `tray/wheel_block.rs`）。
+	 *  格式如 `LCtrl+LAlt`、`CapsLock`，区分左右，最多 4 个键；`None` 表示未设置。两项不能相同。
+	 */
+	wheelModifierMaster?: string | null,
+	wheelModifierApp?: string | null,
+	/**  每 30 天自动联网检测一次新版本（见 `update.rs`），默认开启。 */
+	updateCheck?: boolean,
+	/**
+	 *  上次成功检测新版本的时间（自 1970 年起的毫秒数）和检测到的最新版本号。
+	 *  只由后端修改，`set_settings` 不覆盖。
+	 */
+	updateLastCheck?: number | null,
+	updateLatest?: string | null,
 	/**  记录用过声音的应用（`seen_apps`），默认开启。关闭后不再记录，已有的记录保留。 */
 	recordAppHistory?: boolean,
 	/**  用过声音的应用，新的在前，最多 `MAX_SEEN_APPS` 个。只由后端修改，`set_settings` 不覆盖。 */
@@ -555,6 +593,10 @@ export type Settings_Serialize = {
 	popupSpeed: PopupSpeed,
 	/**  窗口宽度（逻辑像素）。 */
 	windowWidth: number,
+	/**  窗口最小高度，占屏幕高度的百分比：应用少时也不低于它。默认 0，即只受 160 像素的下限限制。 */
+	windowMinHeightPercent: number,
+	/**  窗口最大高度，占屏幕高度的百分比：应用多时不超过它，超出的部分滚动。不会超出任务栏以外的区域。 */
+	windowMaxHeightPercent: number,
 	/**  系统音量放在应用列表下方（靠近任务栏），默认开启。 */
 	masterAtBottom: boolean,
 	/**  应用列表倒序：活跃应用排在底部，更靠近任务栏。默认开启。 */
@@ -644,6 +686,20 @@ export type Settings_Serialize = {
 	shortcutVolumeUp: string | null,
 	shortcutVolumeDown: string | null,
 	shortcutToggleMute: string | null,
+	/**
+	 *  按住这组键滚动滚轮，在任何位置调总音量 / 前台应用的音量（见 `tray/wheel_block.rs`）。
+	 *  格式如 `LCtrl+LAlt`、`CapsLock`，区分左右，最多 4 个键；`None` 表示未设置。两项不能相同。
+	 */
+	wheelModifierMaster: string | null,
+	wheelModifierApp: string | null,
+	/**  每 30 天自动联网检测一次新版本（见 `update.rs`），默认开启。 */
+	updateCheck: boolean,
+	/**
+	 *  上次成功检测新版本的时间（自 1970 年起的毫秒数）和检测到的最新版本号。
+	 *  只由后端修改，`set_settings` 不覆盖。
+	 */
+	updateLastCheck: number | null,
+	updateLatest: string | null,
 	/**  记录用过声音的应用（`seen_apps`），默认开启。关闭后不再记录，已有的记录保留。 */
 	recordAppHistory: boolean,
 	/**  用过声音的应用，新的在前，最多 `MAX_SEEN_APPS` 个。只由后端修改，`set_settings` 不覆盖。 */
@@ -692,6 +748,26 @@ export type TrayStyle =
 "note" | 
 /**  显示音量数字。 */
 "number";
+
+/**  新版本检测的状态，供设置页显示。 */
+export type UpdateStatus = {
+	/**  当前版本。 */
+	current: string,
+	/**  上次检测到的最新版本；还没成功检测过时为 `None`。 */
+	latest: string | null,
+	/**  最新版本比当前版本新。 */
+	available: boolean,
+	/**  上次成功检测的时间（自 1970 年起的毫秒数）。 */
+	lastCheck: number | null,
+};
+
+/**  调试用的虚拟应用、虚拟设备数量（设置页“高级 › 调试”，见 `debug_virtual.rs`）。 */
+export type VirtualAudio = {
+	apps: number,
+	outputs: number,
+	/**  两项各自的数量上限。 */
+	max: number,
+};
 
 export type VolumeState = {
 	volume: number,

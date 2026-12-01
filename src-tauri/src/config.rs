@@ -32,6 +32,13 @@ const DEFAULT_WHEEL_STEP: u32 = 2;
 pub const WIDTH_RANGE: std::ops::RangeInclusive<u32> = 200..=800;
 const DEFAULT_WIDTH: u32 = 340;
 
+/// 主窗口最小高度、最大高度的范围：占屏幕高度的百分比。用百分比而不是像素，换显示器、改缩放后
+/// 不用重新设置，滑块的每一段也都有效（像素值超过屏幕后再往上调没有变化）。
+/// 最小高度另有 160 逻辑像素的下限（见 `window::fitted_height`），因此可以从 0 开始。
+pub const MIN_HEIGHT_PERCENT_RANGE: std::ops::RangeInclusive<u32> = 0..=100;
+pub const MAX_HEIGHT_PERCENT_RANGE: std::ops::RangeInclusive<u32> = 20..=100;
+const DEFAULT_MAX_HEIGHT_PERCENT: u32 = 80;
+
 /// 窗口隐藏后的运行模式。实测数据见 docs/architecture.md“决策记录”。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -299,6 +306,10 @@ pub struct Settings {
     pub popup_speed: PopupSpeed,
     /// 窗口宽度（逻辑像素）。
     pub window_width: u32,
+    /// 窗口最小高度，占屏幕高度的百分比：应用少时也不低于它。默认 0，即只受 160 像素的下限限制。
+    pub window_min_height_percent: u32,
+    /// 窗口最大高度，占屏幕高度的百分比：应用多时不超过它，超出的部分滚动。不会超出任务栏以外的区域。
+    pub window_max_height_percent: u32,
     /// 系统音量放在应用列表下方（靠近任务栏），默认开启。
     pub master_at_bottom: bool,
     /// 应用列表倒序：活跃应用排在底部，更靠近任务栏。默认开启。
@@ -376,6 +387,16 @@ pub struct Settings {
     pub shortcut_volume_up: Option<String>,
     pub shortcut_volume_down: Option<String>,
     pub shortcut_toggle_mute: Option<String>,
+    /// 按住这组键滚动滚轮，在任何位置调总音量 / 前台应用的音量（见 `tray/wheel_block.rs`）。
+    /// 格式如 `LCtrl+LAlt`、`CapsLock`，区分左右，最多 4 个键；`None` 表示未设置。两项不能相同。
+    pub wheel_modifier_master: Option<String>,
+    pub wheel_modifier_app: Option<String>,
+    /// 每 30 天自动联网检测一次新版本（见 `update.rs`），默认开启。
+    pub update_check: bool,
+    /// 上次成功检测新版本的时间（自 1970 年起的毫秒数）和检测到的最新版本号。
+    /// 只由后端修改，`set_settings` 不覆盖。
+    pub update_last_check: Option<f64>,
+    pub update_latest: Option<String>,
     /// 记录用过声音的应用（`seen_apps`），默认开启。关闭后不再记录，已有的记录保留。
     pub record_app_history: bool,
     /// 用过声音的应用，新的在前，最多 `MAX_SEEN_APPS` 个。只由后端修改，`set_settings` 不覆盖。
@@ -396,6 +417,8 @@ impl Default for Settings {
             popup_style: PopupStyle::default(),
             popup_speed: PopupSpeed::default(),
             window_width: DEFAULT_WIDTH,
+            window_min_height_percent: *MIN_HEIGHT_PERCENT_RANGE.start(),
+            window_max_height_percent: DEFAULT_MAX_HEIGHT_PERCENT,
             master_at_bottom: true,
             apps_reversed: true,
             show_title: true,
@@ -437,6 +460,11 @@ impl Default for Settings {
             shortcut_volume_up: None,
             shortcut_volume_down: None,
             shortcut_toggle_mute: None,
+            wheel_modifier_master: None,
+            wheel_modifier_app: None,
+            update_check: true,
+            update_last_check: None,
+            update_latest: None,
             record_app_history: true,
             seen_apps: Vec::new(),
             seen_outputs: Vec::new(),
@@ -485,9 +513,28 @@ impl Settings {
                 .map(|s| s.trim().to_string())
                 .filter(|s| !s.is_empty());
         }
+        // 无效的一组键清空（包括 0.6.0 开发期间不分左右的写法）；两组相同时只保留总音量。
+        self.wheel_modifier_master = self
+            .wheel_modifier_master
+            .filter(|m| crate::tray::wheel_keys_valid(m));
+        self.wheel_modifier_app = self.wheel_modifier_app.filter(|m| {
+            crate::tray::wheel_keys_valid(m)
+                && !self
+                    .wheel_modifier_master
+                    .as_deref()
+                    .is_some_and(|master| crate::tray::wheel_keys_same(master, m))
+        });
         self.window_width = self
             .window_width
             .clamp(*WIDTH_RANGE.start(), *WIDTH_RANGE.end());
+        self.window_min_height_percent = self.window_min_height_percent.clamp(
+            *MIN_HEIGHT_PERCENT_RANGE.start(),
+            *MIN_HEIGHT_PERCENT_RANGE.end(),
+        );
+        self.window_max_height_percent = self.window_max_height_percent.clamp(
+            *MAX_HEIGHT_PERCENT_RANGE.start(),
+            *MAX_HEIGHT_PERCENT_RANGE.end(),
+        );
         self.wheel_step = self
             .wheel_step
             .clamp(*WHEEL_STEP_RANGE.start(), *WHEEL_STEP_RANGE.end());
@@ -918,6 +965,8 @@ mod tests {
             popup_style: PopupStyle::SlideFromEdge,
             popup_speed: PopupSpeed::Slow,
             window_width: 400,
+            window_min_height_percent: 30,
+            window_max_height_percent: 60,
             master_at_bottom: true,
             apps_reversed: true,
             show_title: true,
@@ -961,13 +1010,18 @@ mod tests {
             shortcut_volume_up: None,
             shortcut_volume_down: None,
             shortcut_toggle_mute: Some("Ctrl+Alt+M".into()),
+            wheel_modifier_master: Some("LCtrl+LAlt".into()),
+            wheel_modifier_app: None,
+            update_check: false,
+            update_last_check: Some(1_700_000_000_000.0),
+            update_latest: Some("0.6.0".into()),
             record_app_history: false,
             seen_apps: Vec::new(),
             seen_outputs: Vec::new(),
         };
         assert_eq!(
             serde_json::to_string(&settings).unwrap(),
-            r##"{"windowPolicy":"smart","smartReleaseSeconds":60,"prewarmOnHover":false,"volumeFeedback":false,"animationFps":120,"popupDirection":"fromTop","popupStyle":"slideFromEdge","popupSpeed":"slow","windowWidth":400,"masterAtBottom":true,"appsReversed":true,"showTitle":true,"showPinButton":true,"showGroupButton":false,"showSceneButton":true,"showSettingsButton":false,"hardwareAcceleration":true,"theme":"dark","accent":"#744DA9","pinnedApps":[],"hiddenApps":[],"groups":[],"appAliases":[],"scenes":[],"hiddenOutputs":[],"outputAliases":[],"trayStyle":"number","taskbarWheel":true,"wheelStep":4,"wheelFeedback":false,"wheelFeedbackQuietWhenPlaying":true,"wheelOsd":true,"trayColor":"#FFFFFF","autostartPrompt":false,"autostart":true,"quickstartDone":true,"outputQuickSwitch":true,"favoriteOutputs":[{"id":"dev","name":"耳机","icon":"headset"}],"outputButtonStyle":"compact","outputButtonName":true,"outputButtonIcon":false,"outputMoreButton":true,"shortcutToggleWindow":"Ctrl+Alt+V","shortcutOpenSettings":null,"shortcutNextOutput":null,"shortcutVolumeUp":null,"shortcutVolumeDown":null,"shortcutToggleMute":"Ctrl+Alt+M","recordAppHistory":false,"seenApps":[],"seenOutputs":[]}"##
+            r##"{"windowPolicy":"smart","smartReleaseSeconds":60,"prewarmOnHover":false,"volumeFeedback":false,"animationFps":120,"popupDirection":"fromTop","popupStyle":"slideFromEdge","popupSpeed":"slow","windowWidth":400,"windowMinHeightPercent":30,"windowMaxHeightPercent":60,"masterAtBottom":true,"appsReversed":true,"showTitle":true,"showPinButton":true,"showGroupButton":false,"showSceneButton":true,"showSettingsButton":false,"hardwareAcceleration":true,"theme":"dark","accent":"#744DA9","pinnedApps":[],"hiddenApps":[],"groups":[],"appAliases":[],"scenes":[],"hiddenOutputs":[],"outputAliases":[],"trayStyle":"number","taskbarWheel":true,"wheelStep":4,"wheelFeedback":false,"wheelFeedbackQuietWhenPlaying":true,"wheelOsd":true,"trayColor":"#FFFFFF","autostartPrompt":false,"autostart":true,"quickstartDone":true,"outputQuickSwitch":true,"favoriteOutputs":[{"id":"dev","name":"耳机","icon":"headset"}],"outputButtonStyle":"compact","outputButtonName":true,"outputButtonIcon":false,"outputMoreButton":true,"shortcutToggleWindow":"Ctrl+Alt+V","shortcutOpenSettings":null,"shortcutNextOutput":null,"shortcutVolumeUp":null,"shortcutVolumeDown":null,"shortcutToggleMute":"Ctrl+Alt+M","wheelModifierMaster":"LCtrl+LAlt","wheelModifierApp":null,"updateCheck":false,"updateLastCheck":1700000000000.0,"updateLatest":"0.6.0","recordAppHistory":false,"seenApps":[],"seenOutputs":[]}"##
         );
     }
 
@@ -1184,6 +1238,54 @@ mod tests {
         assert_eq!(settings(100).normalized().window_width, 200);
         assert_eq!(settings(9999).normalized().window_width, 800);
         assert_eq!(settings(450).normalized().window_width, 450);
+    }
+
+    #[test]
+    fn 高度设置被限制在范围内() {
+        let settings = |window_min_height_percent, window_max_height_percent| {
+            let s = Settings {
+                window_min_height_percent,
+                window_max_height_percent,
+                ..Settings::default()
+            }
+            .normalized();
+            (s.window_min_height_percent, s.window_max_height_percent)
+        };
+        assert_eq!(settings(0, 0), (0, 20));
+        assert_eq!(settings(999, 999), (100, 100));
+        assert_eq!(settings(30, 60), (30, 60));
+        let defaults = Settings::default();
+        assert_eq!(
+            (
+                defaults.window_min_height_percent,
+                defaults.window_max_height_percent
+            ),
+            (0, 80),
+            "默认与 0.5.0 相同：最低只受 160 px 限制，最高为屏幕的 4/5"
+        );
+    }
+
+    #[test]
+    fn 按住键滚轮的两组键规范化() {
+        let settings = |master: &str, app: &str| {
+            let s = Settings {
+                wheel_modifier_master: Some(master.into()),
+                wheel_modifier_app: Some(app.into()),
+                ..Settings::default()
+            }
+            .normalized();
+            (s.wheel_modifier_master, s.wheel_modifier_app)
+        };
+        assert_eq!(
+            settings("LCtrl+LAlt", "CapsLock"),
+            (Some("LCtrl+LAlt".into()), Some("CapsLock".into()))
+        );
+        assert_eq!(settings("Ctrl+Alt", ""), (None, None), "无效的清空");
+        assert_eq!(
+            settings("LCtrl+LAlt", "LAlt+LCtrl"),
+            (Some("LCtrl+LAlt".into()), None),
+            "两项相同时只保留总音量"
+        );
     }
 
     #[test]

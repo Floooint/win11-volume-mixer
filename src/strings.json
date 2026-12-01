@@ -88,6 +88,7 @@
     "fileNotFound": "文件不存在",
     "folderNotFound": "文件夹不存在",
     "cannotOpenFolder": "无法打开文件夹",
+    "updateCheck": "检查更新失败，可能连不上 GitHub",
     "cannotOpen": "无法打开",
     "unsupportedLink": "不支持的链接",
     "shortcutInvalid": "无法识别的快捷键",
@@ -105,6 +106,7 @@
     "autostartLater": "暂不开启",
     "autostartEnable": "开启",
     "renameDevice": "重命名设备",
+    "openDeviceList": "打开设备列表",
     "outputTrigger": "输出设备：{name}，点击切换",
     "quickSwitchGroup": "切换输出设备",
     "deviceNotConnected": "{name}（未连接）",
@@ -217,7 +219,9 @@
     "shortcutRecording": "，正在录入",
     "shortcutClickToChange": "，点击修改",
     "shortcutPress": "按下快捷键…",
-    "shortcutKeys": "Esc 取消，Backspace 清除"
+    "shortcutKeys": "Esc 取消，Backspace 清除",
+    "wheelKeysPress": "按住要用的键，再松开…",
+    "wheelKeysHint": "可以是一个或几个键、鼠标侧键。Esc 取消，Backspace 清除"
   },
 
   "settings": {
@@ -239,7 +243,9 @@
       "wheel": "滚轮",
       "performance": "内存与速度",
       "rendering": "渲染",
-      "deviceList": "设备列表"
+      "deviceList": "设备列表",
+      "debug": "调试",
+      "wheelModifier": "按住键 + 滚轮"
     },
 
     "autostart": "开机自启",
@@ -248,8 +254,12 @@
     "accent": "强调色",
 
     "windowWidth": "窗口宽度",
-    "windowWidthValue": "窗口宽度 {width} px，点击输入",
-    "windowWidthInput": "窗口宽度（{min}–{max} px）",
+    "sizeValue": "{title} {value} {unit}，点击输入",
+    "sizeInput": "{title}（{min}–{max} {unit}）",
+    "windowMinHeight": "最小高度",
+    "windowMinHeightHelp": "占屏幕高度的百分比。应用少时窗口也不低于这个高度，再小也不低于 160 px。比最大高度还高时以最大高度为准",
+    "windowMaxHeight": "最大高度",
+    "windowMaxHeightHelp": "占屏幕高度的百分比。应用多时窗口不超过这个高度，超出的部分滚动。[warn]窗口不会盖住任务栏[/]，所以接近 100% 时高度不再增加",
     "masterAtBottom": "总音量置底",
     "appsReversed": "应用倒序排列",
     "appsReversedHelp": "正在播放的应用排在列表底部，更靠近任务栏",
@@ -343,6 +353,11 @@
     "hardwareAcceleration": "硬件加速",
     "hardwareAccelerationHelp": "用 GPU 渲染。关闭后少占约 70 MB 内存，[warn]重启后生效[/]",
     "restartNeeded": "重启后生效",
+    "updateCheck": "自动检查新版本",
+    "updateCheckHelp": "每 30 天联网检查一次，有新版本时在“关于”页提示。只读取 GitHub 上的版本号，不上传任何信息，不会自动下载",
+    "virtualApps": "虚拟应用数量",
+    "virtualOutputs": "虚拟设备数量",
+    "virtualHelp": "在主窗口里添加假的应用和输出设备，用来查看数量很多时的界面。不会发出声音，重启后清零",
 
     "quickSwitchDescription": "在总音量下方显示常用输出设备按钮",
     "quickSwitchHelp": "[b]右键[/]按钮可只用于播放或通话，最后的 [b]⋯[/] 打开全部设备",
@@ -372,7 +387,7 @@
     "resetPageNotes": {
       "general": "开机自启不受影响。",
       "outputs": "常用设备，以及隐藏、重命名的设备不受影响。",
-      "shortcuts": "本页的快捷键会全部清除。"
+      "shortcuts": "本页的快捷键和“按住键 + 滚轮”会全部清除。"
     },
     "moreButton": "显示“更多输出设备”按钮",
     "moreButtonHelp": "常用设备按钮最后的 [b]⋯[/]，点击打开全部设备。隐藏后可右键托盘图标切换其他设备",
@@ -396,7 +411,20 @@
     "toggleMuteHelp": "开启“显示 Windows 音量浮层”时，与键盘的静音键一样显示浮层",
     "nextFavoriteOutputHelp": "在常用输出设备之间按顺序循环切换",
     "nextFavoriteOutputDisabled": "需先开启快捷切换并添加常用设备",
-    "shortcutUsed": "已用于“{title}”"
+    "shortcutUsed": "已用于“{title}”",
+    "wheelModifierMaster": "调总音量",
+    "wheelModifierMasterHelp": "按住设置的键滚动滚轮，在任何位置都能调总音量，全屏时不用切回桌面。不设置即关闭。点击后按住要用的键再松开：最多 4 个，区分左右（左 Ctrl 和右 Ctrl 是两个键），也可以用 CapsLock、F13、鼠标侧键等。[warn]Fn 键由键盘自己处理，电脑收不到，不能用[/]。每格幅度、音量浮层和提示音按“托盘与任务栏”里滚轮的设置。按住时前台程序收不到滚轮；[warn]前台是以管理员身份运行的程序时，它仍会收到滚轮[/]",
+    "wheelModifierApp": "调当前应用的音量",
+    "wheelModifierAppHelp": "按住设置的键滚动滚轮，只调正在使用的那个程序（前台窗口）的音量，比如只把游戏调小。该程序没有发出声音时不起作用。不显示音量浮层，只有提示音",
+    "keyLeft": "左 {key}",
+    "keyRight": "右 {key}",
+    "keyNames": {
+      "Space": "空格",
+      "Menu": "菜单键",
+      "Mouse3": "鼠标中键",
+      "Mouse4": "鼠标侧键 1",
+      "Mouse5": "鼠标侧键 2"
+    }
   },
 
   "about": {
@@ -408,6 +436,15 @@
     "homepage": "项目主页",
     "issues": "反馈问题",
     "releases": "下载新版本",
+    "update": "更新",
+    "updateCheck": "检查更新",
+    "updateChecking": "正在检查…",
+    "updateFound": "发现新版本 {version}",
+    "updateCurrent": "当前版本 {version}",
+    "updateNone": "已是最新版本（{time}检查）",
+    "updateOpen": "打开下载页",
+    "updateDisable": "关闭更新提醒",
+    "updateBadge": "新版本",
     "settingsFile": "设置文件",
     "revealSettings": "在文件夹中显示",
     "quickstart": "快速入门",

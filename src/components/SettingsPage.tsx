@@ -15,6 +15,7 @@ import {
   Contrast,
   Cpu,
   ExternalLink,
+  FoldVertical,
   FolderPlus,
   Gauge,
   Hash,
@@ -40,6 +41,7 @@ import {
   Pin,
   Power,
   Rabbit,
+  RefreshCw,
   RotateCcw,
   Settings as SettingsIcon,
   Shapes,
@@ -50,6 +52,7 @@ import {
   Sun,
   SunMoon,
   Turtle,
+  UnfoldVertical,
   Volume2,
   WandSparkles,
   Wrench,
@@ -59,6 +62,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import {
   commands,
+  events,
   type PopupDirection,
   type PopupSpeed,
   type PopupStyle,
@@ -68,8 +72,10 @@ import {
   type ThemeMode,
   type TrayStyle,
   type WindowPolicy_Serialize as WindowPolicy,
+  type VirtualAudio,
 } from "@/bindings";
 import { AboutPage } from "@/components/AboutPage";
+import { useUpdateStatus } from "@/lib/update";
 import { AppsSettings } from "@/components/AppsSettings";
 import { ColorPicker, CustomSwatch } from "@/components/ColorPicker";
 import { IconButton } from "@/components/IconButton";
@@ -77,7 +83,7 @@ import { OutputSettings } from "@/components/OutputSettings";
 import { RichText } from "@/components/RichText";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Ripple } from "@/components/Ripple";
-import { ShortcutSettings } from "@/components/ShortcutSettings";
+import { ShortcutSettings, WheelModifierSettings } from "@/components/ShortcutSettings";
 import { Tooltip } from "@/components/Tooltip";
 import {
   NumberInput,
@@ -349,12 +355,74 @@ const MAX_FPS = 240;
 /** 与后端 `config::WIDTH_RANGE` 保持一致。 */
 const MIN_WIDTH = 200;
 const MAX_WIDTH = 800;
-const WIDTH_STEP = 10;
+const SIZE_STEP = 10;
+/**
+ * 与后端 `config::MIN_HEIGHT_PERCENT_RANGE`、`MAX_HEIGHT_PERCENT_RANGE` 保持一致：
+ * 最小高度、最大高度占屏幕高度的百分比。
+ */
+const MIN_HEIGHT_PERCENT_RANGE = [0, 100] as const;
+const MAX_HEIGHT_PERCENT_RANGE = [20, 100] as const;
+const PERCENT_STEP = 5;
 
 /**
- * 窗口宽度：拖动时只更新显示的数字，松手后保存并调整窗口（键盘调节时 Radix 在按键松开时触发 `onValueCommit`）。
- * 点击数字可直接输入宽度，回车或失焦确认，Esc 取消，↑ / ↓ 每次调 1。
+ * 窗口尺寸设置（窗口宽度为像素，最小高度、最大高度为屏幕高度的百分比）：拖动时只更新显示的数字，松手后
+ * 保存并调整窗口（键盘调节时 Radix 在按键松开时触发 `onValueCommit`）。点击数字可直接输入，回车或失焦
+ * 确认，Esc 取消，↑ / ↓ 每次调 1。
  */
+function SizeSetting({
+  icon,
+  title,
+  help,
+  value,
+  defaultValue,
+  min,
+  max,
+  step = SIZE_STEP,
+  unit = "px",
+  onCommit,
+}: {
+  icon: LucideIcon;
+  title: string;
+  help?: string;
+  value: number;
+  defaultValue: number | undefined;
+  min: number;
+  max: number;
+  step?: number;
+  unit?: string;
+  onCommit: (value: number) => void;
+}) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  const commit = (next: number) => {
+    setDraft(next);
+    if (next !== value) onCommit(next);
+  };
+
+  return (
+    <SettingRow
+      icon={icon}
+      title={title}
+      help={help}
+      isDefault={defaultValue === undefined || draft === defaultValue}
+      onReset={() => defaultValue !== undefined && onCommit(defaultValue)}
+      below={
+        <Slider
+          label={title}
+          value={draft}
+          min={min}
+          max={max}
+          step={step}
+          onChange={setDraft}
+          onCommit={commit}
+        />
+      }
+    >
+      <SizeValue title={title} value={draft} min={min} max={max} unit={unit} onCommit={commit} />
+    </SettingRow>
+  );
+}
+
 export function WidthSetting({
   value,
   defaultValue,
@@ -364,48 +432,45 @@ export function WidthSetting({
   defaultValue: number | undefined;
   onCommit: (width: number) => void;
 }) {
-  const [draft, setDraft] = useState(value);
-  useEffect(() => setDraft(value), [value]);
-  const commit = (width: number) => {
-    setDraft(width);
-    if (width !== value) onCommit(width);
-  };
-
   return (
-    <SettingRow
+    <SizeSetting
       icon={MoveHorizontal}
       title={t.settings.windowWidth}
-      isDefault={defaultValue === undefined || draft === defaultValue}
-      onReset={() => defaultValue !== undefined && onCommit(defaultValue)}
-      below={
-        <Slider
-          label={t.settings.windowWidth}
-          value={draft}
-          min={MIN_WIDTH}
-          max={MAX_WIDTH}
-          step={WIDTH_STEP}
-          onChange={setDraft}
-          onCommit={commit}
-        />
-      }
-    >
-      <WidthValue value={draft} onCommit={commit} />
-    </SettingRow>
+      value={value}
+      defaultValue={defaultValue}
+      min={MIN_WIDTH}
+      max={MAX_WIDTH}
+      onCommit={onCommit}
+    />
   );
 }
 
-/** 宽度数字，点击后变为输入框（做法同主界面的音量数字）。 */
-function WidthValue({ value, onCommit }: { value: number; onCommit: (width: number) => void }) {
+/** 尺寸数字，点击后变为输入框（做法同主界面的音量数字）。 */
+function SizeValue({
+  title,
+  value,
+  min,
+  max,
+  unit,
+  onCommit,
+}: {
+  title: string;
+  value: number;
+  min: number;
+  max: number;
+  unit: string;
+  onCommit: (value: number) => void;
+}) {
   const [draft, setDraft] = useState<string | null>(null);
   // Esc 后让输入框失焦，由失焦统一结束；此标记让失焦时按“取消”处理。
   const cancelled = useRef(false);
-  const clamp = (width: number) => Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, width));
+  const clamp = (v: number) => Math.min(max, Math.max(min, v));
 
   const finish = () => {
-    const width = Number.parseInt(draft ?? "", 10);
+    const parsed = Number.parseInt(draft ?? "", 10);
     setDraft(null);
-    if (cancelled.current || Number.isNaN(width)) return;
-    onCommit(clamp(width));
+    if (cancelled.current || Number.isNaN(parsed)) return;
+    onCommit(clamp(parsed));
   };
 
   if (draft !== null) {
@@ -413,9 +478,9 @@ function WidthValue({ value, onCommit }: { value: number; onCommit: (width: numb
       <span className="flex items-center gap-1 text-xs text-muted-foreground">
         <input
           autoFocus
-          aria-label={fmt(t.settings.windowWidthInput, { min: MIN_WIDTH, max: MAX_WIDTH })}
+          aria-label={fmt(t.settings.sizeInput, { title, min, max, unit })}
           inputMode="numeric"
-          maxLength={3}
+          maxLength={4}
           value={draft}
           onChange={(e) => setDraft(e.target.value.replace(/\D/g, ""))}
           onFocus={(e) => e.currentTarget.select()}
@@ -433,18 +498,18 @@ function WidthValue({ value, onCommit }: { value: number; onCommit: (width: numb
             }
           }}
           className={cn(
-            "h-5 w-10 rounded border border-primary/60 bg-background px-1 text-right tabular-nums",
+            "h-5 w-11 rounded border border-primary/60 bg-background px-1 text-right tabular-nums",
             "text-foreground outline-none select-text focus-visible:ring-2 focus-visible:ring-ring",
           )}
         />
-        px
+        {unit}
       </span>
     );
   }
   return (
     <button
       type="button"
-      aria-label={fmt(t.settings.windowWidthValue, { width: value })}
+      aria-label={fmt(t.settings.sizeValue, { title, value, unit })}
       onClick={() => {
         cancelled.current = false;
         setDraft(String(value));
@@ -454,7 +519,7 @@ function WidthValue({ value, onCommit }: { value: number; onCommit: (width: numb
         "hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
       )}
     >
-      {value} px
+      {value} {unit}
     </button>
   );
 }
@@ -488,6 +553,29 @@ export function AutostartSetting() {
       below={error && <p className="text-xs text-destructive">{error}</p>}
     >
       <Switch label={t.settings.autostart} checked={enabled} onChange={(next) => void change(next)} />
+    </SettingRow>
+  );
+}
+
+/** 自动检查新版本的开关（“常规”页和快速入门最后一步）。 */
+export function UpdateCheckSetting() {
+  const enabled = useSettingsStore((s) => s.settings?.updateCheck);
+  const defaultValue = useSettingsStore((s) => s.defaults?.updateCheck);
+  const save = useSettingsStore((s) => s.save);
+  if (enabled === undefined) return null;
+  return (
+    <SettingRow
+      icon={RefreshCw}
+      title={t.settings.updateCheck}
+      description={t.settings.updateCheckHelp}
+      isDefault={defaultValue === undefined || enabled === defaultValue}
+      onReset={() => defaultValue !== undefined && void save({ updateCheck: defaultValue })}
+    >
+      <Switch
+        label={t.settings.updateCheck}
+        checked={enabled}
+        onChange={(updateCheck) => void save({ updateCheck })}
+      />
     </SettingRow>
   );
 }
@@ -644,10 +732,12 @@ function SystemSoundLinks() {
  * 设备记录这些用户数据；开机自启以系统中的注册为准，也不在其中。“应用”“关于”页没有可以恢复的设置。
  */
 const PAGE_DEFAULTS: Partial<Record<PageKey, { keys: (keyof Settings)[]; note?: string }>> = {
-  general: { keys: ["theme", "accent"], note: t.settings.resetPageNotes.general },
+  general: { keys: ["theme", "accent", "updateCheck"], note: t.settings.resetPageNotes.general },
   main: {
     keys: [
       "windowWidth",
+      "windowMinHeightPercent",
+      "windowMaxHeightPercent",
       "masterAtBottom",
       "appsReversed",
       "showTitle",
@@ -690,6 +780,8 @@ const PAGE_DEFAULTS: Partial<Record<PageKey, { keys: (keyof Settings)[]; note?: 
       "shortcutVolumeUp",
       "shortcutVolumeDown",
       "shortcutToggleMute",
+      "wheelModifierMaster",
+      "wheelModifierApp",
     ],
     note: t.settings.resetPageNotes.shortcuts,
   },
@@ -703,6 +795,58 @@ const PAGE_DEFAULTS: Partial<Record<PageKey, { keys: (keyof Settings)[]; note?: 
     ],
   },
 };
+
+/**
+ * “高级 › 调试”：添加虚拟的发声应用和输出设备，查看应用或设备很多时的界面（见
+ * src-tauri/src/debug_virtual.rs）。数量只保存在后端内存中，重启后清零。
+ */
+function DebugSettings() {
+  const [counts, setCounts] = useState<VirtualAudio | null>(null);
+  useEffect(() => {
+    void commands.getVirtualAudio().then(setCounts);
+  }, []);
+  if (!counts) return null;
+  const set = (patch: Partial<VirtualAudio>) => {
+    const next = { ...counts, ...patch };
+    setCounts(next);
+    void commands.setVirtualAudio(next.apps, next.outputs);
+  };
+  return (
+    <SettingsGroup label={t.settings.groups.debug}>
+      <SettingRow
+        icon={LayoutGrid}
+        title={t.settings.virtualApps}
+        description={t.settings.virtualHelp}
+        isDefault={counts.apps === 0}
+        onReset={() => set({ apps: 0 })}
+      >
+        <NumberInput
+          label={t.settings.virtualApps}
+          value={counts.apps}
+          min={0}
+          max={counts.max}
+          step={1}
+          onCommit={(apps) => apps !== null && set({ apps })}
+        />
+      </SettingRow>
+      <SettingRow
+        icon={Speaker}
+        title={t.settings.virtualOutputs}
+        isDefault={counts.outputs === 0}
+        onReset={() => set({ outputs: 0 })}
+      >
+        <NumberInput
+          label={t.settings.virtualOutputs}
+          value={counts.outputs}
+          min={0}
+          max={counts.max}
+          step={1}
+          onCommit={(outputs) => outputs !== null && set({ outputs })}
+        />
+      </SettingRow>
+    </SettingsGroup>
+  );
+}
 
 /** 页面标题右侧的“恢复默认”。本页已是默认设置时置灰（不隐藏，免得找不到）。 */
 function ResetPageButton({
@@ -767,7 +911,18 @@ export function SettingsPage({
   const save = useSettingsStore((s) => s.save);
   const preview = useSettingsStore((s) => s.preview);
   const deleteScene = useSettingsStore((s) => s.deleteScene);
-  const [page, setPage] = useState<PageKey>("general");
+  const isPage = (key: unknown): key is PageKey => PAGES.some((p) => p.key === key);
+  // 打开时可以指定先显示哪一页（主界面右键“打开设备列表”），已打开时由事件切换。
+  const [page, setPage] = useState<PageKey>(() =>
+    isPage(window.__SETTINGS_PAGE__) ? window.__SETTINGS_PAGE__ : "general",
+  );
+  useEffect(() => {
+    const unlisten = events.settingsPage.listen((e) => isPage(e.payload.page) && setPage(e.payload.page));
+    return () => void unlisten.then((fn) => fn());
+  }, []);
+  const update = useUpdateStatus();
+  /** 有新版本且没有关闭更新提醒：目录的“关于”右侧显示“新版本”。 */
+  const updateNotice = !!settings?.updateCheck && !!update?.available;
   const [refreshRate, setRefreshRate] = useState<number | null>(null);
   /** 本次在设置页改过“硬件加速”，提示需要重启。 */
   const [restartNeeded, setRestartNeeded] = useState(false);
@@ -829,6 +984,7 @@ export function SettingsPage({
                 />
               }
             />
+            <UpdateCheckSetting />
           </SettingsGroup>
         );
       case "main":
@@ -839,6 +995,30 @@ export function SettingsPage({
                 value={s.windowWidth}
                 defaultValue={defaults?.windowWidth}
                 onCommit={(windowWidth) => save({ windowWidth })}
+              />
+              <SizeSetting
+                icon={FoldVertical}
+                title={t.settings.windowMinHeight}
+                help={t.settings.windowMinHeightHelp}
+                value={s.windowMinHeightPercent}
+                defaultValue={defaults?.windowMinHeightPercent}
+                min={MIN_HEIGHT_PERCENT_RANGE[0]}
+                max={MIN_HEIGHT_PERCENT_RANGE[1]}
+                step={PERCENT_STEP}
+                unit="%"
+                onCommit={(windowMinHeightPercent) => save({ windowMinHeightPercent })}
+              />
+              <SizeSetting
+                icon={UnfoldVertical}
+                title={t.settings.windowMaxHeight}
+                help={t.settings.windowMaxHeightHelp}
+                value={s.windowMaxHeightPercent}
+                defaultValue={defaults?.windowMaxHeightPercent}
+                min={MAX_HEIGHT_PERCENT_RANGE[0]}
+                max={MAX_HEIGHT_PERCENT_RANGE[1]}
+                step={PERCENT_STEP}
+                unit="%"
+                onCommit={(windowMaxHeightPercent) => save({ windowMaxHeightPercent })}
               />
               <SettingRow
                 icon={ArrowDownToLine}
@@ -1132,9 +1312,14 @@ export function SettingsPage({
         );
       case "shortcuts":
         return (
-          <SettingsGroup>
-            <ShortcutSettings />
-          </SettingsGroup>
+          <>
+            <SettingsGroup>
+              <ShortcutSettings />
+            </SettingsGroup>
+            <SettingsGroup label={t.settings.groups.wheelModifier}>
+              <WheelModifierSettings />
+            </SettingsGroup>
+          </>
         );
       case "advanced":
         return (
@@ -1244,6 +1429,7 @@ export function SettingsPage({
                 />
               </SettingRow>
             </SettingsGroup>
+            <DebugSettings />
           </>
         );
       case "about":
@@ -1253,8 +1439,14 @@ export function SettingsPage({
 
   return (
     <div className="flex h-full flex-col">
-      <header className="flex shrink-0 items-center justify-between gap-1 pt-3 pr-2 pb-1 pl-4">
-        <h1 className="text-sm font-semibold">{t.common.settings}</h1>
+      {/* 按住标题栏空白处可以拖动窗口（子元素要各自标上才算）。 */}
+      <header
+        data-tauri-drag-region
+        className="flex shrink-0 items-center justify-between gap-1 pt-3 pr-2 pb-1 pl-4"
+      >
+        <h1 data-tauri-drag-region className="text-sm font-semibold">
+          {t.common.settings}
+        </h1>
         <IconButton label={t.common.closeSettings} onClick={onClose}>
           <X size={16} />
         </IconButton>
@@ -1298,6 +1490,11 @@ export function SettingsPage({
                   className={cn("shrink-0", selected ? "text-primary" : "text-muted-foreground")}
                 />
                 <span className="truncate">{item.label}</span>
+                {item.key === "about" && updateNotice && (
+                  <span className="ml-auto shrink-0 rounded-full bg-primary px-1.5 text-[10px] leading-4 font-normal text-primary-foreground">
+                    {t.about.updateBadge}
+                  </span>
+                )}
               </button>
             );
           })}

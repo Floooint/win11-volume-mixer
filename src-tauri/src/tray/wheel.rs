@@ -14,7 +14,10 @@
 //! `wheelStep` / `wheelFeedback` / `wheelFeedbackQuietWhenPlaying` /
 //! `wheelOsd` 决定（见 `osd.rs`）。
 //!
-//! 不用 `WH_MOUSE_LL` 钩子：前台窗口是管理员权限等高完整性进程时，钩子收不到输入。
+//! 设置了“按住键 + 滚轮”的组合键时也一直注册：按住组合键滚动，在任何位置都调节总音量或前台应用的
+//! 音量（见 `wheel_block.rs`，它另外负责不让前台程序收到这次滚轮）。
+//!
+//! 调音量不用 `WH_MOUSE_LL` 钩子：前台窗口是管理员权限等高完整性进程时，钩子收不到输入。
 //! EarTrumpet 使用同样的做法。接收窗口、注册和注销都在主线程上。
 
 use std::cell::RefCell;
@@ -31,12 +34,14 @@ use windows::Win32::UI::Input::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, FindWindowExW, GA_ROOT, GetAncestor, GetClassNameW,
-    GetCursorPos, GetWindowRect, HWND_MESSAGE, RI_MOUSE_WHEEL, RegisterClassW, WINDOW_EX_STYLE,
-    WINDOW_STYLE, WM_INPUT, WNDCLASSW, WindowFromPoint,
+    GetCursorPos, GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId, HWND_MESSAGE,
+    RI_MOUSE_WHEEL, RegisterClassW, WINDOW_EX_STYLE, WINDOW_STYLE, WM_INPUT, WNDCLASSW,
+    WindowFromPoint,
 };
 use windows_core::w;
 
 use super::osd;
+use super::wheel_block::{self, Target};
 use crate::audio::{AudioService, Command};
 use crate::config::Config;
 use crate::feedback::Feedback;
@@ -147,6 +152,12 @@ pub fn set_taskbar(app: &AppHandle, enabled: bool) {
     });
 }
 
+/// 按设置中的“按住键 + 滚轮”组合键安装或卸载滚轮屏蔽，并保持或取消注册。只能在主线程调用。
+pub fn set_modifiers(app: &AppHandle, master: Option<&str>, foreground: Option<&str>) {
+    wheel_block::apply(master, foreground);
+    with_listener(app, |listener| listener.update());
+}
+
 /// 开启或关闭悬停任务栏时预加载窗口。只能在主线程调用。
 pub fn set_prewarm(app: &AppHandle, enabled: bool) {
     with_listener(app, |listener| {
@@ -162,9 +173,9 @@ pub fn set_prewarm(app: &AppHandle, enabled: bool) {
 }
 
 impl Listener {
-    /// 需要监听（鼠标在托盘图标上，或开启了任务栏滚轮 / 预加载）时注册，否则注销。
+    /// 需要监听（鼠标在托盘图标上，或开启了任务栏滚轮 / 预加载 / 按住键滚轮）时注册，否则注销。
     fn update(&mut self) {
-        let wanted = self.taskbar || self.prewarm || self.tray.is_some();
+        let wanted = self.taskbar || self.prewarm || self.tray.is_some() || wheel_block::enabled();
         if wanted == self.registered {
             return;
         }
@@ -190,14 +201,30 @@ impl Listener {
         if self.prewarm {
             self.track_taskbar_hover();
         }
+        // 按住设置的组合键滚动：在任何位置都调节，不看光标在哪里。
+        if let Some(delta) = wheel_delta
+            && let Some(target) = wheel_block::target()
+        {
+            wheel_block::mask_menu_key();
+            let notches = take_steps(&mut self.remainder, delta);
+            if notches != 0 {
+                match target {
+                    Target::Master => adjust_master(&self.app, notches),
+                    Target::ForegroundApp => adjust_foreground_app(&self.app, notches),
+                }
+            }
+            return;
+        }
         // 只开启了托盘图标滚轮时，每次输入都检查光标是否仍在图标上，移出即注销。
         let on_tray = || {
             self.tray
                 .is_some_and(|rect| cursor().is_some_and(|pt| contains(&rect, pt)))
         };
         if !self.taskbar && !on_tray() {
-            self.tray = None;
-            self.update();
+            // 只为预加载或按住键滚轮保持注册时，这里什么也不用做。
+            if self.tray.take().is_some() {
+                self.update();
+            }
             return;
         }
         let Some(delta) = wheel_delta else {
@@ -243,6 +270,35 @@ pub fn adjust_master(app: &AppHandle, notches: i32) {
     if feedback {
         schedule_feedback(app.clone(), quiet_when_playing);
     }
+}
+
+/// 把前台窗口所属应用的音量调高或调低 `notches` 格（每格为设置中的“每格音量”），调节停止后按设置
+/// 播放提示音。前台应用没有在发声时什么也不做。系统音量浮层显示的是总音量，这里不显示。
+fn adjust_foreground_app(app: &AppHandle, notches: i32) {
+    let mut pid = 0;
+    // SAFETY: 只读取前台窗口所属的进程。
+    unsafe { GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut pid)) };
+    if pid == 0 {
+        return;
+    }
+    let (step, feedback, quiet_when_playing) = app.state::<Config>().read(|s| {
+        (
+            s.wheel_step,
+            s.wheel_feedback,
+            s.wheel_feedback_quiet_when_playing,
+        )
+    });
+    let delta = (notches * step as i32) as f32 / 100.0;
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let adjusted = app
+            .state::<AudioService>()
+            .request(|reply| Command::AdjustProcessVolume(pid, delta, reply))
+            .await;
+        if adjusted.is_ok() && feedback {
+            schedule_feedback(app.clone(), quiet_when_playing);
+        }
+    });
 }
 
 /// 切换系统静音（静音快捷键）。按设置显示 Windows 音量浮层：交给系统切换，与键盘静音键相同。

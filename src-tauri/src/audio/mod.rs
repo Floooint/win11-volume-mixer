@@ -11,6 +11,8 @@ mod types;
 
 pub use thread::AudioService;
 use tokio::sync::oneshot;
+#[cfg(test)]
+pub use types::DeviceInfo;
 pub use types::{AppAudio, AudioSnapshot, OutputDevice, OutputKind, OutputRole, VolumeState};
 use windows::Win32::Media::Audio::AudioSessionState;
 use windows::Win32::System::Com::CoTaskMemFree;
@@ -57,6 +59,9 @@ pub enum Command {
     /// 切换系统静音，用于托盘中键。结果会推送给前端。
     ToggleMasterMute(Reply<()>),
     SetAppVolume(String, f32, Reply<()>),
+    /// 在进程所属应用的当前音量上增减，用于按住键滚轮调前台应用。结果会推送给前端。
+    /// 该应用没有在发声时返回错误。
+    AdjustProcessVolume(u32, f32, Reply<()>),
     SetAppMute(String, bool, Reply<()>),
     /// 组音量：按比例缩放组内应用。参数为组内应用、各应用在组音量 100% 时的音量、新的组音量。
     SetGroupVolume(Vec<(String, f32)>, f32, Reply<()>),

@@ -1,5 +1,5 @@
 import { getName, getVersion } from "@tauri-apps/api/app";
-import { Bug, ExternalLink, ImageOff } from "lucide-react";
+import { Bug, ExternalLink, ImageOff, RefreshCw } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import appIcon from "../../src-tauri/icons/128x128.png";
 import { ABOUT, CREDITS, REFERENCES } from "@/about";
@@ -7,6 +7,9 @@ import { commands, type DevtoolsTarget } from "@/bindings";
 import { RichText } from "@/components/RichText";
 import { Ripple } from "@/components/Ripple";
 import { fmt, t } from "@/lib/strings";
+import { formatLastSeen } from "@/lib/time";
+import { useUpdateStatus } from "@/lib/update";
+import { useSettingsStore } from "@/stores/settings";
 
 /** 赞助二维码：src/assets/sponsor/ 下的 wechat.*，没有时为 undefined。 */
 const WECHAT_QR = Object.values(
@@ -81,6 +84,90 @@ function Sponsor() {
   );
 }
 
+/** “检查更新”一行：立即联网检测一次，右侧显示结果或上次检查的时间。 */
+function UpdateRow() {
+  const status = useUpdateStatus();
+  const [checking, setChecking] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const check = async () => {
+    setChecking(true);
+    const result = await commands.checkUpdate();
+    setChecking(false);
+    setError(result.status === "error" ? result.error.message : null);
+  };
+
+  const text = checking
+    ? t.about.updateChecking
+    : (error ??
+      (status?.available && status.latest
+        ? fmt(t.about.updateFound, { version: status.latest })
+        : status?.lastCheck
+          ? fmt(t.about.updateNone, { time: formatLastSeen(status.lastCheck) })
+          : null));
+
+  return (
+    <div className="flex min-h-7 items-center justify-between gap-3">
+      <span className="shrink-0 text-muted-foreground">{t.about.update}</span>
+      <span className="flex min-w-0 items-center gap-1.5">
+        {text && (
+          <span
+            role="status"
+            className={error && !checking ? "truncate text-xs text-destructive" : "truncate text-xs text-muted-foreground"}
+          >
+            {text}
+          </span>
+        )}
+        <button
+          type="button"
+          disabled={checking}
+          onClick={() => void check()}
+          className="relative isolate inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-primary hover:bg-accent disabled:opacity-60"
+        >
+          <Ripple disabled={checking} />
+          <RefreshCw size={12} aria-hidden className={checking ? "shrink-0 animate-spin" : "shrink-0"} />
+          {t.about.updateCheck}
+        </button>
+      </span>
+    </div>
+  );
+}
+
+/** 有新版本且没有关闭更新提醒时，显示在“关于”页最上方。 */
+function UpdateNotice() {
+  const status = useUpdateStatus();
+  const enabled = useSettingsStore((s) => s.settings?.updateCheck ?? true);
+  const save = useSettingsStore((s) => s.save);
+  if (!enabled || !status?.available || !status.latest) return null;
+  return (
+    <div className="mt-1.5 flex flex-col gap-2.5 rounded-lg border border-primary/40 bg-primary/10 p-3.5">
+      <div>
+        <p className="font-semibold">{fmt(t.about.updateFound, { version: status.latest })}</p>
+        <p className="text-xs text-muted-foreground">{fmt(t.about.updateCurrent, { version: status.current })}</p>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={() => void commands.openUrl(`${ABOUT.releases}/latest`)}
+          className="relative isolate inline-flex h-8 items-center gap-1 rounded-md bg-primary px-3 text-primary-foreground hover:bg-primary/90"
+        >
+          <Ripple />
+          {t.about.updateOpen}
+          <ExternalLink size={12} aria-hidden className="shrink-0" />
+        </button>
+        <button
+          type="button"
+          onClick={() => void save({ updateCheck: false })}
+          className="relative isolate inline-flex h-8 items-center rounded-md border border-input bg-background px-3 hover:bg-accent/60"
+        >
+          <Ripple />
+          {t.about.updateDisable}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function AboutContent({ onQuickStart }: { onQuickStart: () => void }) {
   const [name, setName] = useState("");
   const [version, setVersion] = useState("");
@@ -116,6 +203,7 @@ function AboutContent({ onQuickStart }: { onQuickStart: () => void }) {
         <LinkRow title={t.about.homepage} url={ABOUT.homepage} />
         <LinkRow title={t.about.issues} url={ABOUT.issues} />
         <LinkRow title={t.about.releases} url={ABOUT.releases} />
+        <UpdateRow />
         <div className="flex min-h-7 items-center justify-between gap-3">
           <span className="shrink-0 text-muted-foreground">{t.about.settingsFile}</span>
           <button
@@ -222,8 +310,11 @@ function AboutContent({ onQuickStart }: { onQuickStart: () => void }) {
 /** 设置窗口的“关于”页：版本、作者、链接、赞助与致谢。 */
 export function AboutPage({ onQuickStart }: { onQuickStart: () => void }) {
   return (
-    <div className="mt-1.5 rounded-lg border border-border bg-card p-3.5">
-      <AboutContent onQuickStart={onQuickStart} />
-    </div>
+    <>
+      <UpdateNotice />
+      <div className="mt-1.5 rounded-lg border border-border bg-card p-3.5">
+        <AboutContent onQuickStart={onQuickStart} />
+      </div>
+    </>
   );
 }

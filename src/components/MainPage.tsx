@@ -310,6 +310,8 @@ function MasterSection({
           label: t.common.resetName,
           action: `reset-output-name:${device.id}`,
         },
+        { separator: true },
+        { label: t.main.openDeviceList, action: "open-device-list" },
       ])}
       className="relative mx-3"
     >
@@ -512,8 +514,10 @@ function QuickSwitchBar({
                         label: t.common.communicationsOnly,
                         action: `output-role:communications:${output.id}`,
                       },
+                      { separator: true },
+                      { label: t.main.openDeviceList, action: "open-device-list" },
                     ]
-                  : [],
+                  : [{ label: t.main.openDeviceList, action: "open-device-list" }],
               )}
               className={cn(
                 "relative isolate flex items-center justify-center gap-1 text-xs transition-colors",
@@ -1173,6 +1177,7 @@ export function MainPage({ onOpenSettings }: { onOpenSettings: () => void }) {
   const showSceneButton = useSettingsStore((s) => s.settings?.showSceneButton ?? true);
   const showSettingsButton = useSettingsStore((s) => s.settings?.showSettingsButton ?? true);
   const showTitle = useSettingsStore((s) => s.settings?.showTitle ?? true);
+  const minHeightPercent = useSettingsStore((s) => s.settings?.windowMinHeightPercent ?? 0);
   const hasHeaderButtons = showSceneButton || showGroupButton || showPinButton || showSettingsButton;
   const autostartPrompt = useSettingsStore((s) => s.settings?.autostartPrompt ?? false);
 
@@ -1347,6 +1352,9 @@ export function MainPage({ onOpenSettings }: { onOpenSettings: () => void }) {
           case "rename-output":
             setRenaming({ kind: "output", id: arg });
             break;
+          case "open-device-list":
+            void commands.openSettingsWindow("outputs");
+            break;
           case "reset-output-name":
             void renameOutput(savedOutput(arg), null);
             break;
@@ -1412,7 +1420,12 @@ export function MainPage({ onOpenSettings }: { onOpenSettings: () => void }) {
       <div
         ref={rootRef}
         data-panel
-        className="relative flex h-full max-h-full min-h-40 flex-col overflow-hidden rounded-lg border border-border bg-background"
+        // 最小高度：屏幕高度的百分比（来自设置），不低于 160 px，窗口比它矮时以窗口为限。
+        // 与后端 `window::fitted_height` 一致；`screen.height` 为窗口所在屏幕的高度（逻辑像素）。
+        style={{
+          minHeight: `min(max(160px, ${(window.screen.height * minHeightPercent) / 100}px), 100%)`,
+        }}
+        className="relative flex h-full max-h-full flex-col overflow-hidden rounded-lg border border-border bg-background"
       >
         {/* 标题和按钮都隐藏时不显示标题栏，只留出上边距。 */}
         {showTitle || hasHeaderButtons ? (

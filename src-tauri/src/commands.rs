@@ -5,14 +5,19 @@ use tauri_specta::Event;
 
 use crate::audio::{AudioService, AudioSnapshot, Command, OutputRole};
 use crate::config::{Config, Settings};
+use crate::debug_virtual::{Virtual, is_virtual};
 use crate::error::AppResult;
 use crate::feedback::Feedback;
 
 /// 获取完整状态。窗口创建后调用一次，之后依靠事件增量更新。
 #[tauri::command]
 #[specta::specta]
-pub async fn get_snapshot(audio: State<'_, AudioService>) -> AppResult<AudioSnapshot> {
-    audio.request(Command::Snapshot).await
+pub async fn get_snapshot(
+    audio: State<'_, AudioService>,
+    debug: State<'_, Virtual>,
+) -> AppResult<AudioSnapshot> {
+    let snapshot = audio.request(Command::Snapshot).await?;
+    Ok(debug.decorate(snapshot))
 }
 
 #[tauri::command]
@@ -39,6 +44,9 @@ pub async fn set_app_volume(
     app_id: String,
     volume: f32,
 ) -> AppResult<()> {
+    if is_virtual(&app_id) {
+        return Ok(());
+    }
     let volume = clamp(volume);
     audio
         .request(|reply| Command::SetAppVolume(app_id, volume, reply))
@@ -52,6 +60,9 @@ pub async fn set_app_mute(
     app_id: String,
     muted: bool,
 ) -> AppResult<()> {
+    if is_virtual(&app_id) {
+        return Ok(());
+    }
     audio
         .request(|reply| Command::SetAppMute(app_id, muted, reply))
         .await
@@ -66,6 +77,9 @@ pub async fn set_default_output(
     device_id: String,
     role: OutputRole,
 ) -> AppResult<()> {
+    if is_virtual(&device_id) {
+        return Ok(());
+    }
     audio
         .request(|reply| Command::SetDefaultOutput(device_id, role, reply))
         .await
@@ -103,7 +117,11 @@ pub async fn set_group_volume(
     volume: f32,
 ) -> AppResult<()> {
     let volume = clamp(volume);
-    let apps = apps.into_iter().map(|(id, v)| (id, clamp(v))).collect();
+    let apps = apps
+        .into_iter()
+        .filter(|(id, _)| !is_virtual(id))
+        .map(|(id, v)| (id, clamp(v)))
+        .collect();
     audio
         .request(|reply| Command::SetGroupVolume(apps, volume, reply))
         .await
@@ -116,6 +134,7 @@ pub async fn set_group_mute(
     app_ids: Vec<String>,
     muted: bool,
 ) -> AppResult<()> {
+    let app_ids = app_ids.into_iter().filter(|id| !is_virtual(id)).collect();
     audio
         .request(|reply| Command::SetGroupMute(app_ids, muted, reply))
         .await
@@ -208,6 +227,8 @@ pub fn set_settings(
     let result = config.update(|current| {
         settings.autostart = current.autostart;
         settings.quickstart_done = current.quickstart_done;
+        settings.update_latest = current.update_latest.take();
+        settings.update_last_check = current.update_last_check;
         settings.seen_apps = std::mem::take(&mut current.seen_apps);
         settings.seen_outputs = std::mem::take(&mut current.seen_outputs);
         *current = settings;
@@ -221,10 +242,12 @@ pub fn set_settings(
     // 按保存后的设置（保存失败时即原来的设置）开启或关闭任务栏滚轮。
     crate::tray::set_taskbar_wheel(window.app_handle(), config.read(|s| s.taskbar_wheel));
     crate::tray::set_prewarm(window.app_handle(), config.read(|s| s.prewarm_on_hover));
+    crate::tray::set_wheel_modifiers(window.app_handle());
     // 按设置中的宽度调整；保存失败时即原来的宽度。设置可能来自设置窗口，
     // 宽度只作用于主窗口，深浅色两个窗口都要改。
     if let Some(main) = app.get_webview_window(crate::window::MAIN) {
         crate::window::apply_width(&main);
+        crate::window::apply_height(&main);
         crate::window::apply_theme(&main);
     }
     if let Some(settings) = app.get_webview_window(crate::settings_window::LABEL) {
@@ -252,8 +275,24 @@ pub fn pause_shortcuts(app: tauri::AppHandle, paused: bool) {
 /// 必须是异步命令：在同步命令（主线程）中创建窗口，WebView 无法完成创建（同 `toggle_app_details`）。
 #[tauri::command]
 #[specta::specta]
-pub async fn open_settings_window(app: tauri::AppHandle) {
+pub async fn open_settings_window(app: tauri::AppHandle, page: Option<String>) {
+    // `page`：打开后显示哪一页（如 `outputs`）；已打开时切换到这一页。
+    if let Some(page) = page {
+        crate::settings_window::request_page(&app, &page);
+    }
     crate::window::open_settings(&app, crate::tray::rect(&app));
+}
+
+/// 主界面的设置按钮：设置窗口没打开时打开，已打开时关闭（等同于点它的关闭按钮）。
+/// 必须是异步命令，原因同 `open_settings_window`。
+#[tauri::command]
+#[specta::specta]
+pub async fn toggle_settings_window(app: tauri::AppHandle) {
+    if crate::settings_window::is_open(&app) {
+        crate::settings_window::close(&app);
+    } else {
+        crate::window::open_settings(&app, crate::tray::rect(&app));
+    }
 }
 
 /// 设置窗口是否打开着（主界面挂载时读取，之后由 `settings://window` 事件更新）。
@@ -320,6 +359,65 @@ pub fn open_devtools(
     target: crate::window::DevtoolsTarget,
 ) -> AppResult<()> {
     crate::window::open_devtools(&app, target)
+}
+
+/// 新版本检测的状态：当前版本、上次检测到的最新版本和检测时间（设置页“关于”）。
+#[tauri::command]
+#[specta::specta]
+pub fn get_update_status(app: tauri::AppHandle) -> crate::update::UpdateStatus {
+    crate::update::status(&app)
+}
+
+/// 立即联网检测一次新版本（设置页“关于”中的“检查更新”），不受“自动检查新版本”开关影响。
+#[tauri::command]
+#[specta::specta]
+pub async fn check_update(app: tauri::AppHandle) -> AppResult<crate::update::UpdateStatus> {
+    // 请求是同步的，放到阻塞线程上，不占用异步运行时。
+    tauri::async_runtime::spawn_blocking(move || crate::update::check(&app))
+        .await
+        .unwrap_or_else(|_| {
+            Err(crate::error::AppError::new(
+                crate::error::ErrorCode::NetworkFailure,
+                &crate::strings::t().errors.update_check,
+            ))
+        })
+}
+
+/// 调试用的虚拟应用、虚拟设备数量（设置页“高级 › 调试”，见 `debug_virtual.rs`）。
+#[derive(Debug, Clone, Copy, serde::Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct VirtualAudio {
+    pub apps: u32,
+    pub outputs: u32,
+    /// 两项各自的数量上限。
+    pub max: u32,
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn get_virtual_audio(debug: State<'_, Virtual>) -> VirtualAudio {
+    let (apps, outputs) = debug.counts();
+    VirtualAudio {
+        apps,
+        outputs,
+        max: crate::debug_virtual::MAX,
+    }
+}
+
+/// 设置虚拟应用、虚拟设备的数量，并向前端推送带虚拟项的完整快照。
+#[tauri::command]
+#[specta::specta]
+pub async fn set_virtual_audio(
+    app: tauri::AppHandle,
+    audio: State<'_, AudioService>,
+    debug: State<'_, Virtual>,
+    apps: u32,
+    outputs: u32,
+) -> AppResult<()> {
+    debug.set(apps, outputs);
+    let snapshot = audio.request(Command::Snapshot).await?;
+    crate::events::emit(&app, crate::audio::Update::Snapshot(snapshot));
+    Ok(())
 }
 
 /// 打开 Windows 设置中的“音量合成器”或“声音”页（设置页“输出设备”右上角的链接）。

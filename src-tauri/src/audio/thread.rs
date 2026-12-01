@@ -300,6 +300,17 @@ impl State {
                     patch_app(last, &app_id, |v| v.volume = volume);
                 });
             }
+            Command::AdjustProcessVolume(pid, delta, reply) => {
+                // 发声的常常是另一个进程（如浏览器的子进程），按应用标识找，不按进程找。
+                let app_id = app_info::app_id_of(pid);
+                let result = self.for_app_sessions(&app_id, |s| {
+                    let volume = (s.volume()?.volume + delta).clamp(0.0, 1.0);
+                    s.set_volume(volume)
+                });
+                // 不同步基准状态：变化由下一次差异推送给前端。
+                self.mark_dirty(false);
+                let _ = reply.send(result);
+            }
             Command::SetGroupVolume(apps, volume, reply) => {
                 // 组内应用可能刚好退出，只要有一个成功就算成功。
                 let scaled = aggregate::scaled_volumes(&apps, volume);

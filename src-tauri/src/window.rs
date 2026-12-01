@@ -29,12 +29,6 @@ pub const MAIN: &str = "main";
 /// 窗口与任务栏之间的间距（物理像素，按 DPI 缩放前为 12 px）。
 const MARGIN: f64 = 12.0;
 
-/// 窗口最小高度（逻辑像素）。
-const MIN_HEIGHT: f64 = 160.0;
-
-/// 窗口最大高度占屏幕高度的比例。
-const MAX_SCREEN_RATIO: f64 = 0.8;
-
 /// 点击托盘图标时，窗口会先因失焦而隐藏，紧接着收到点击事件。
 /// 在这个时间窗口内的点击视为“关闭”，不再重新打开。
 const REOPEN_GUARD: Duration = Duration::from_millis(250);
@@ -427,10 +421,16 @@ fn monitor_rects(monitor: &tauri::Monitor) -> (Rect, Rect) {
         height: size.height.into(),
     };
     let area = monitor.work_area();
-    (
-        to_rect(*monitor.position(), *monitor.size()),
-        to_rect(area.position, area.size),
-    )
+    let screen = to_rect(*monitor.position(), *monitor.size());
+    #[allow(unused_mut)]
+    let mut work_area = to_rect(area.position, area.size);
+    // 仅开发版：`VOLUME_MIXER_TASKBAR=top` 时当作任务栏在上方（把工作区移到屏幕底部），
+    // 用来在不移动任务栏的情况下查看面板从上往下展开的样子。
+    #[cfg(debug_assertions)]
+    if std::env::var("VOLUME_MIXER_TASKBAR").as_deref() == Ok("top") {
+        work_area.y = screen.bottom() - work_area.height;
+    }
+    (screen, work_area)
 }
 
 /// 计算窗口左上角位置：贴近任务栏，水平（或垂直）方向对齐托盘图标，并限制在工作区内。
@@ -572,7 +572,11 @@ fn initial_state_script<R: Runtime>(app: &AppHandle<R>) -> String {
         })
         .and_then(|result| result.ok()?.ok())
         // 没有设备的快照（如程序刚启动、音频线程还没打开设备）不注入，免得先显示“没有设备”。
-        .filter(|snapshot| snapshot.device.is_some());
+        .filter(|snapshot| snapshot.device.is_some())
+        .map(|snapshot| {
+            app.state::<crate::debug_virtual::Virtual>()
+                .decorate(snapshot)
+        });
     let state = InitialState {
         snapshot,
         settings: app.state::<Config>().get(),
@@ -966,11 +970,32 @@ fn finish_hide<R: Runtime>(window: &tauri::Window<R>) -> bool {
     }
 }
 
-/// 根据内容高度计算窗口高度（物理像素）：不低于最小高度，
-/// 不超过屏幕高度的 4/5，也不超出工作区（留出与任务栏的间距）。
-pub fn fitted_height(content: f64, scale: f64, screen_height: f64, work_area_height: f64) -> u32 {
-    let max = (screen_height * MAX_SCREEN_RATIO).min(work_area_height - 2.0 * MARGIN * scale);
-    let min = (MIN_HEIGHT * scale).min(max);
+/// 窗口最小高度的下限（逻辑像素）：再矮就放不下标题栏和总音量。
+const MIN_HEIGHT: f64 = 160.0;
+
+/// 设置中的窗口最小高度、最大高度（都是占屏幕高度的百分比）。
+fn height_limits<R: Runtime, M: Manager<R>>(manager: &M) -> (u32, u32) {
+    manager
+        .state::<Config>()
+        .read(|s| (s.window_min_height_percent, s.window_max_height_percent))
+}
+
+/// 根据内容高度计算窗口高度（物理像素）：不低于最小高度，不超过最大高度，也不超出工作区
+/// （留出与任务栏的间距）。`limits` 为设置中的最小高度、最大高度（占屏幕高度的百分比）；
+/// 最小高度另有 `MIN_HEIGHT` 的下限，比最大高度还高时以最大高度为准。
+pub fn fitted_height(
+    content: f64,
+    scale: f64,
+    screen_height: f64,
+    work_area_height: f64,
+    limits: (u32, u32),
+) -> u32 {
+    let (min_percent, max_percent) = limits;
+    let max = (screen_height * f64::from(max_percent) / 100.0)
+        .min(work_area_height - 2.0 * MARGIN * scale);
+    let min = (screen_height * f64::from(min_percent) / 100.0)
+        .max(MIN_HEIGHT * scale)
+        .min(max);
     // 向上取整：窗口哪怕比内容矮不到 1 px，滚动区也会出现滚动条。
     (content * scale).clamp(min, max).ceil() as u32
 }
@@ -997,8 +1022,12 @@ fn current_anchor(tray: Option<Rect>, monitor: &tauri::Monitor) -> PanelAnchor {
     panel_anchor(taskbar_edge(screen, work_area), tray, work_area)
 }
 
-/// 打开窗口前调用：任务栏移到另一边后，按新的位置重新调整面板并通知前端。
-/// 内容高度没变时前端不会再报告高度，不这样做面板会一直贴着原来的边。
+/// 打开窗口前、显示器的缩放变化后调用：按上次的内容高度重新调整面板、窗口和可见区域，面板改贴
+/// 另一条边时通知前端。
+///
+/// 内容高度没变时前端不会再报告高度，而窗口高度和可见区域是按当时的显示器大小、缩放换算成物理像素的：
+/// 分辨率、缩放变了，或托盘到了另一台显示器上，旧的像素值就不对了。缩放变大时页面跟着放大，可见区域
+/// 还是原来的像素数，面板下半截会被裁掉（直角、没有滚动条）。任务栏移到另一边后面板也要改贴另一条边。
 fn refit<R: Runtime>(window: &WebviewWindow<R>, tray: Option<Rect>) {
     let state = state_of(window);
     let before = state.panel.lock().map(|p| p.anchor).unwrap_or_default();
@@ -1007,14 +1036,13 @@ fn refit<R: Runtime>(window: &WebviewWindow<R>, tray: Option<Rect>) {
     if before == PanelAnchor::Fill || content <= 0.0 {
         return;
     }
-    let Ok(Some(monitor)) = window.current_monitor() else {
-        return;
-    };
-    if current_anchor(tray, &monitor) == before {
-        return;
+    if let Some(tray) = tray {
+        remember_tray(window, Some(tray));
     }
     let fit = fit_height(window, content);
-    if let Err(e) = (PanelAnchorEvent { anchor: fit.anchor }).emit_to(window.app_handle(), MAIN) {
+    if fit.anchor != before
+        && let Err(e) = (PanelAnchorEvent { anchor: fit.anchor }).emit_to(window.app_handle(), MAIN)
+    {
         eprintln!("[window] 通知面板位置失败：{e}");
     }
 }
@@ -1050,17 +1078,30 @@ fn try_fit_height<R: Runtime>(window: &WebviewWindow<R>, content: f64) -> tauri:
     if let Ok(mut last) = state.content.lock() {
         *last = content;
     }
-    let Some(monitor) = window.current_monitor()?.or(window.primary_monitor()?) else {
+    // 按窗口将要显示在的显示器（托盘所在的那台）计算；隐藏着的窗口可能还留在另一台显示器上，
+    // 那台的大小和缩放可能不同。
+    let tray = state.last_tray.lock().ok().and_then(|t| *t);
+    let monitor = match tray {
+        Some(tray) => tray_monitor(window, tray)?,
+        None => window.current_monitor()?.or(window.primary_monitor()?),
+    };
+    let Some(monitor) = monitor else {
         return Ok(unchanged);
     };
     let scale = monitor.scale_factor();
     let (screen, work_area) = monitor_rects(&monitor);
-    let panel_height = fitted_height(content, scale, screen.height, work_area.height);
-    let tray = state.last_tray.lock().ok().and_then(|t| *t);
+    let limits = height_limits(window);
+    let panel_height = fitted_height(content, scale, screen.height, work_area.height, limits);
     let anchor = current_anchor(tray, &monitor);
     let fit = WindowFit { anchor };
     // 窗口固定为面板的最大高度。
-    let height = fitted_height(f64::INFINITY, scale, screen.height, work_area.height);
+    let height = fitted_height(
+        f64::INFINITY,
+        scale,
+        screen.height,
+        work_area.height,
+        limits,
+    );
     // `set_size` 设置的是内容区尺寸，而 `outer_size` 含边框。若用读回的外框宽度去设置，
     // 每次调整都会多出边框宽度，窗口越来越宽。因此宽度始终使用配置中的固定值。
     let width = (logical_width(window) * scale).round() as u32;
@@ -1196,6 +1237,19 @@ fn visible_part<R: Runtime, M: Manager<R>>(manager: &M, size: PhysicalSize<u32>)
             width,
             height: panel_height,
         },
+    }
+}
+
+/// 设置中的最小、最大高度变化后，按上次的内容高度重新调整面板和窗口。
+pub fn apply_height<R: Runtime>(window: &WebviewWindow<R>) {
+    let content = state_of(window)
+        .content
+        .lock()
+        .map(|c| *c)
+        .unwrap_or_default();
+    // 还没调整过（窗口刚创建）时由前端第一次报告高度负责。
+    if content > 0.0 {
+        fit_height(window, content);
     }
 }
 
@@ -1448,6 +1502,15 @@ pub fn open_settings<R: Runtime>(app: &AppHandle<R>, tray: Option<Rect>) {
     crate::settings_window::open_requested(app);
 }
 
+/// 主窗口的面板是否贴着窗口底边（任务栏在底部时）；还没调整过时为 `None`。
+pub fn panel_at_bottom<R: Runtime>(window: &WebviewWindow<R>) -> Option<bool> {
+    match state_of(window).panel.lock().ok()?.anchor {
+        PanelAnchor::Bottom => Some(true),
+        PanelAnchor::Top => Some(false),
+        PanelAnchor::Fill => None,
+    }
+}
+
 /// 主窗口最终所在的外框矩形（物理像素）：有托盘位置时按贴近托盘计算，不受滑入动画影响。
 pub fn final_rect<R: Runtime>(window: &WebviewWindow<R>) -> Option<Rect> {
     let size = window.outer_size().ok()?;
@@ -1478,6 +1541,16 @@ pub fn handle_event<R: Runtime>(window: &tauri::Window<R>, event: &WindowEvent) 
         WindowEvent::Focused(false) if !foreground_is_ours(window) => {
             crate::details::hide(window);
             hide_on_blur(window.app_handle());
+        }
+        // 缩放变了（改了显示设置，或窗口到了缩放不同的显示器上）：按新的缩放重算窗口高度和可见区域。
+        WindowEvent::ScaleFactorChanged { .. } if label == MAIN => {
+            if let Some(main) = main_window(window.app_handle()) {
+                refit(&main, None);
+            }
+        }
+        // 设置窗口被用户拖动后，不再跟着主窗口自动移动。
+        WindowEvent::Moved(position) if label == crate::settings_window::LABEL => {
+            crate::settings_window::moved(*position);
         }
         WindowEvent::CloseRequested { api, .. } => {
             api.prevent_close();
@@ -1569,12 +1642,36 @@ mod tests {
         assert_eq!(browser_args(false), format!("{default} --disable-gpu"));
     }
 
+    /// 默认的高度设置：最小只受 160 px 的下限限制，最大为屏幕高度的 80%。
+    const DEFAULT_LIMITS: (u32, u32) = (0, 80);
+
+    #[test]
+    fn 高度按设置中的最小和最大限制() {
+        // 1080p、100% 缩放、工作区高 1032；最小为屏幕的 30%（324），最大为 50%（540）。
+        assert_eq!(fitted_height(50.0, 1.0, 1080.0, 1032.0, (30, 50)), 324);
+        assert_eq!(fitted_height(400.0, 1.0, 1080.0, 1032.0, (30, 50)), 400);
+        assert_eq!(fitted_height(5000.0, 1.0, 1080.0, 1032.0, (30, 50)), 540);
+        // 都按屏幕的物理像素算，不随缩放变化。
+        assert_eq!(fitted_height(50.0, 1.5, 1080.0, 1032.0, (30, 50)), 324);
+        assert_eq!(fitted_height(5000.0, 1.5, 1080.0, 1032.0, (30, 50)), 540);
+        // 最小高度设得很小时，仍不低于 160 逻辑像素。
+        assert_eq!(fitted_height(50.0, 1.0, 1080.0, 1032.0, (5, 50)), 160);
+        assert_eq!(fitted_height(50.0, 1.5, 1080.0, 1032.0, (5, 50)), 240);
+        // 100% 也不超出工作区（留出与任务栏的间距）。
+        assert_eq!(fitted_height(5000.0, 1.0, 1080.0, 1032.0, (30, 100)), 1008);
+        // 最小高度比最大高度还高时以最大高度为准。
+        assert_eq!(fitted_height(50.0, 1.0, 1080.0, 1032.0, (80, 20)), 216);
+    }
+
     #[test]
     fn 高度随内容变化并有下限() {
         // 1080p、100% 缩放、工作区高 1032
-        assert_eq!(fitted_height(300.0, 1.0, 1080.0, 1032.0), 300);
         assert_eq!(
-            fitted_height(50.0, 1.0, 1080.0, 1032.0),
+            fitted_height(300.0, 1.0, 1080.0, 1032.0, DEFAULT_LIMITS),
+            300
+        );
+        assert_eq!(
+            fitted_height(50.0, 1.0, 1080.0, 1032.0, DEFAULT_LIMITS),
             160,
             "不低于最小高度"
         );
@@ -1582,20 +1679,32 @@ mod tests {
 
     #[test]
     fn 高度不超过屏幕的五分之四() {
-        assert_eq!(fitted_height(5000.0, 1.0, 1080.0, 1032.0), 864);
+        assert_eq!(
+            fitted_height(5000.0, 1.0, 1080.0, 1032.0, DEFAULT_LIMITS),
+            864
+        );
     }
 
     #[test]
     fn 高度按缩放比例换算为物理像素() {
         // 4K、200% 缩放：逻辑 300 → 物理 600
-        assert_eq!(fitted_height(300.0, 2.0, 2160.0, 2064.0), 600);
-        assert_eq!(fitted_height(5000.0, 2.0, 2160.0, 2064.0), 1728);
+        assert_eq!(
+            fitted_height(300.0, 2.0, 2160.0, 2064.0, DEFAULT_LIMITS),
+            600
+        );
+        assert_eq!(
+            fitted_height(5000.0, 2.0, 2160.0, 2064.0, DEFAULT_LIMITS),
+            1728
+        );
     }
 
     #[test]
     fn 工作区很矮时高度不超出工作区() {
         // 任务栏很高，工作区只剩 700：上限为 700 - 2×12
-        assert_eq!(fitted_height(5000.0, 1.0, 1080.0, 700.0), 676);
+        assert_eq!(
+            fitted_height(5000.0, 1.0, 1080.0, 700.0, DEFAULT_LIMITS),
+            676
+        );
     }
 
     #[test]
@@ -1759,7 +1868,13 @@ mod tests {
         let monitor = rect(0.0, 0.0, 1920.0, 1080.0);
         let work_area = rect(48.0, 0.0, 1872.0, 1080.0);
         let tray = rect(0.0, 1030.0, 48.0, 40.0);
-        let max = fitted_height(f64::INFINITY, 1.0, monitor.height, work_area.height) as f64;
+        let max = fitted_height(
+            f64::INFINITY,
+            1.0,
+            monitor.height,
+            work_area.height,
+            DEFAULT_LIMITS,
+        ) as f64;
         // 原来：窗口高度等于面板高度。现在：窗口固定为最大高度，面板贴着底边。
         for panel in [200.0, 500.0, max] {
             let (_, old_y) = position_near_tray(tray, 400.0, panel, monitor, work_area, 1.0);
@@ -1770,7 +1885,10 @@ mod tests {
 
     #[test]
     fn 面板模式下窗口固定为最大高度() {
-        assert_eq!(fitted_height(f64::INFINITY, 1.0, 1080.0, 1032.0), 864);
+        assert_eq!(
+            fitted_height(f64::INFINITY, 1.0, 1080.0, 1032.0, DEFAULT_LIMITS),
+            864
+        );
     }
 
     #[test]

@@ -8,6 +8,7 @@ mod osd;
 mod promoted;
 mod theme;
 mod wheel;
+mod wheel_block;
 
 use std::sync::Mutex;
 
@@ -210,6 +211,7 @@ pub fn create(app: &App) -> tauri::Result<()> {
         app.handle(),
         app.state::<Config>().read(|s| s.prewarm_on_hover),
     );
+    set_wheel_modifiers(app.handle());
     Ok(())
 }
 
@@ -217,6 +219,20 @@ pub fn create(app: &App) -> tauri::Result<()> {
 pub fn set_taskbar_wheel(app: &AppHandle, enabled: bool) {
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || wheel::set_taskbar(&handle, enabled));
+}
+
+/// 设置中“按住键 + 滚轮”的组合键变化后调用。可在任意线程调用。
+pub fn set_wheel_modifiers(app: &AppHandle) {
+    let (master, foreground) = app.state::<Config>().read(|s| {
+        (
+            s.wheel_modifier_master.clone(),
+            s.wheel_modifier_app.clone(),
+        )
+    });
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        wheel::set_modifiers(&handle, master.as_deref(), foreground.as_deref());
+    });
 }
 
 /// 设置中的“悬停任务栏时预加载窗口”变化后调用。可在任意线程调用。
@@ -228,6 +244,7 @@ pub fn set_prewarm(app: &AppHandle, enabled: bool) {
 /// 音量快捷键：按“每格音量”调节系统音量 / 切换静音，浮层和提示音与托盘滚轮相同。
 pub use promoted::is_promoted;
 pub use wheel::{adjust_master, toggle_mute};
+pub use wheel_block::{is_valid as wheel_keys_valid, same as wheel_keys_same};
 
 /// 托盘图标的位置（物理像素），取不到时为 `None`。
 pub fn rect(app: &AppHandle) -> Option<Rect> {

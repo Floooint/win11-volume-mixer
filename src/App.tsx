@@ -36,7 +36,8 @@ export default function App() {
   return (
     <WindowShell>
       {/* 设置在主窗口旁边的单独窗口中打开，调设置时能同时看到主界面。 */}
-      <MainPage onOpenSettings={() => void commands.openSettingsWindow()} />
+      {/* 设置按钮：没打开时打开，已打开时关闭。 */}
+      <MainPage onOpenSettings={() => void commands.toggleSettingsWindow()} />
     </WindowShell>
   );
 }
@@ -78,5 +79,7 @@ declare global {
   interface Window {
     /** 设置窗口先显示快速入门（src-tauri/src/settings_window.rs 创建窗口时注入）。 */
     __QUICKSTART__?: boolean;
+    /** 设置窗口先显示哪一页（如主界面右键“打开设备列表”时为 `outputs`），同上注入。 */
+    __SETTINGS_PAGE__?: string | null;
   }
 }

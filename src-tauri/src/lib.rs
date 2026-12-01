@@ -7,6 +7,7 @@ mod clipboard;
 mod commands;
 mod config;
 mod context_menu;
+mod debug_virtual;
 mod details;
 mod error;
 mod events;
@@ -18,6 +19,7 @@ mod shortcuts;
 mod strings;
 mod timing;
 mod tray;
+mod update;
 mod window;
 
 use tauri::{Manager, RunEvent};
@@ -64,6 +66,7 @@ fn specta_builder() -> Builder<tauri::Wry> {
             commands::get_shortcut_errors,
             commands::pause_shortcuts,
             commands::open_settings_window,
+            commands::toggle_settings_window,
             commands::close_settings_window,
             commands::is_settings_window_open,
             commands::settings_ready,
@@ -73,6 +76,10 @@ fn specta_builder() -> Builder<tauri::Wry> {
             commands::open_system_settings,
             commands::is_tray_icon_promoted,
             commands::open_devtools,
+            commands::get_virtual_audio,
+            commands::set_virtual_audio,
+            commands::get_update_status,
+            commands::check_update,
         ])
         .events(collect_events![
             events::AudioSnapshotEvent,
@@ -84,6 +91,7 @@ fn specta_builder() -> Builder<tauri::Wry> {
             details::AppDetailsEvent,
             events::SettingsChangedEvent,
             events::SettingsWindowEvent,
+            events::SettingsPageEvent,
             window::PanelAnchorEvent,
         ])
 }
@@ -139,6 +147,8 @@ pub fn run() {
         .manage(tray::TrayState::default())
         .manage(accent::AccentWatcher::default())
         .manage(feedback::Feedback::default())
+        // 必须在音频服务启动前注册：推送快照时会读取。
+        .manage(debug_virtual::Virtual::default())
         .manage(icon::IconService::start())
         .register_asynchronous_uri_scheme_protocol(icon::SCHEME, |ctx, request, responder| {
             ctx.app_handle()
@@ -167,6 +177,7 @@ pub fn run() {
             accent::watch(app.handle());
             tray::create(app)?;
             shortcuts::apply(app.handle());
+            update::start(app.handle());
             // 设置中没有记下看过快速入门（新装、删掉了设置文件、从旧版本升级上来）时打开窗口和
             // 快速入门；需要询问是否开机自启时打开窗口，在主界面询问。平时启动只在托盘。
             let config = app.state::<config::Config>();

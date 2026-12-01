@@ -2,10 +2,11 @@
 
 use serde::{Deserialize, Serialize};
 use specta::Type;
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 use tauri_specta::Event;
 
 use crate::audio::{AppAudio, AudioSnapshot, OutputDevice, Update, VolumeState};
+use crate::debug_virtual::Virtual;
 
 /// 设备切换或需要整体重建时推送完整状态。
 #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
@@ -48,11 +49,20 @@ pub struct SettingsWindowEvent {
     pub open: bool,
 }
 
+/// 让已经打开的设置窗口切换到指定的一页（如主界面右键“打开设备列表”）。
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+#[tauri_specta(event_name = "settings://page")]
+pub struct SettingsPageEvent {
+    pub page: String,
+}
+
 pub fn emit(app: &AppHandle, update: Update) {
+    // 调试用的虚拟应用、虚拟设备只加在发给前端的数据里（见 `debug_virtual.rs`）。
+    let debug = app.state::<Virtual>();
     let result = match update {
-        Update::Snapshot(snapshot) => AudioSnapshotEvent(snapshot).emit(app),
+        Update::Snapshot(snapshot) => AudioSnapshotEvent(debug.decorate(snapshot)).emit(app),
         Update::Master(master) => MasterChangedEvent(master).emit(app),
-        Update::Outputs(outputs) => OutputsChangedEvent(outputs).emit(app),
+        Update::Outputs(outputs) => OutputsChangedEvent(debug.decorate_outputs(outputs)).emit(app),
         Update::AppUpsert(audio) => AppUpsertEvent(audio).emit(app),
         Update::AppRemove(app_id) => AppRemoveEvent { app_id }.emit(app),
         // 只用于托盘，由 lib.rs 转给 tray 模块，不推送给前端。

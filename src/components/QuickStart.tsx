@@ -38,9 +38,10 @@ import {
   THEMES,
   TitleBarButtons,
   TRAY_STYLES,
+  UpdateCheckSetting,
   WidthSetting,
 } from "@/components/SettingsPage";
-import { ShortcutSettings } from "@/components/ShortcutSettings";
+import { ShortcutSettings, WheelModifierSettings } from "@/components/ShortcutSettings";
 import { cn } from "@/lib/utils";
 import { t } from "@/lib/strings";
 import { useSettingsStore } from "@/stores/settings";
@@ -66,8 +67,14 @@ export function QuickStart({ onClose }: { onClose: () => void }) {
 
   return (
     <div className="flex h-full flex-col">
-      <header className="flex shrink-0 items-center justify-between gap-1 pt-3 pr-2 pb-1 pl-4">
-        <h1 className="text-sm font-semibold">{t.quickstart.title}</h1>
+      {/* 按住标题栏空白处可以拖动窗口（子元素要各自标上才算）。 */}
+      <header
+        data-tauri-drag-region
+        className="flex shrink-0 items-center justify-between gap-1 pt-3 pr-2 pb-1 pl-4"
+      >
+        <h1 data-tauri-drag-region className="text-sm font-semibold">
+          {t.quickstart.title}
+        </h1>
         <IconButton label={t.quickstart.close} onClick={onClose}>
           <X size={16} />
         </IconButton>
@@ -387,6 +394,9 @@ function StepContent({ step }: { step: Step }) {
           <SettingsGroup>
             <ShortcutSettings hideNextOutput />
           </SettingsGroup>
+          <SettingsGroup label={t.settings.groups.wheelModifier}>
+            <WheelModifierSettings />
+          </SettingsGroup>
         </>
       );
     case "done":
@@ -395,6 +405,7 @@ function StepContent({ step }: { step: Step }) {
           <Heading2 title={t.quickstart.doneTitle} lead={t.quickstart.doneLead} />
           <SettingsGroup>
             <AutostartSetting />
+            <UpdateCheckSetting />
           </SettingsGroup>
         </>
       );

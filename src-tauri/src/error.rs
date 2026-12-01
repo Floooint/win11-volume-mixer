@@ -17,6 +17,8 @@ pub enum ErrorCode {
     ConfigFailure,
     /// 调用资源管理器等系统界面失败（如打开文件所在的文件夹）。
     ShellFailure,
+    /// 联网失败（检测新版本）。
+    NetworkFailure,
 }
 
 #[derive(Debug, Clone, Serialize, Type, thiserror::Error)]

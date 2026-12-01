@@ -88,6 +88,7 @@ pub struct Errors {
     pub unsupported_link: String,
     pub shortcut_invalid: String,
     pub shortcut_taken: String,
+    pub update_check: String,
 }
 
 #[cfg(test)]

@@ -55,6 +55,23 @@ pub fn resolve(control: &IAudioSessionControl2) -> AppInfo {
     from_process(pid, display_name)
 }
 
+/// 进程所属应用的 AppId，规则与 `from_process` 相同：打包应用为包系列名，否则为小写的 exe 路径，
+/// 打不开进程时按 PID。
+pub fn app_id_of(pid: u32) -> String {
+    let unknown = || format!("pid:{pid}");
+    let Ok(process) = (unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) })
+    else {
+        return unknown();
+    };
+    let path = image_path(process);
+    let family_name = package_family_name(process);
+    let _ = unsafe { CloseHandle(process) };
+    match path {
+        Some(path) => family_name.unwrap_or_else(|| path.to_lowercase()),
+        None => unknown(),
+    }
+}
+
 fn from_process(pid: u32, display_name: Option<String>) -> AppInfo {
     // 打不开进程时（受保护进程，如带反作弊的游戏）按 PID 区分，名称依次回退为
     // 会话显示名、进程快照中的 exe 名、“未知应用”。
