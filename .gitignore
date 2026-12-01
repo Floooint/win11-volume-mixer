@@ -14,6 +14,7 @@ src-tauri/gen/schemas/
 
 # 宣传视频工程只在本地保留，不上传
 /promo/
+/promo-v2/
 
 # 日志与本地文件
 *.log
