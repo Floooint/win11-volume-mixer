@@ -1,6 +1,7 @@
 import * as SliderPrimitive from "@radix-ui/react-slider";
 import { type PointerEvent, type RefObject, useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
+import { reducedMotion } from "@/lib/motion";
 
 /** 拖动时向后端发送的最小间隔，见 docs/architecture.md“Commands”。 */
 const SEND_INTERVAL_MS = 30;
@@ -87,7 +88,7 @@ export function VolumeSlider({
     if (adjusting.current) return;
     cancelAnimationFrame(glide.current);
     const from = localRef.current;
-    const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const reduced = reducedMotion();
     // 外部值一次变化较大时（切换输出设备，新设备音量不同）滑过去，不直接跳到新位置。
     // 小的变化（外部逐格调节、同步）直接设置，免得滑块总是落后。
     if (Math.abs(value - from) < GLIDE_MIN || reduced) {

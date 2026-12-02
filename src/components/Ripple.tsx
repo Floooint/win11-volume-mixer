@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { reducedMotion } from "@/lib/motion";
 
 /** 按住时波纹铺满所需时间；松开时补满剩余部分的最长时间；淡出时间（毫秒）。 */
 const GROW_MS = 450;
@@ -114,7 +115,7 @@ function press(layer: HTMLElement, x: number | null, y: number | null): () => vo
   });
   layer.append(wave);
 
-  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const reduced = reducedMotion();
   const grow = wave.animate([{ transform: "scale(0.15)" }, { transform: "scale(1)" }], {
     duration: reduced ? 0 : GROW_MS,
     easing: "cubic-bezier(0.2, 0, 0, 1)",

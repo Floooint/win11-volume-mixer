@@ -362,7 +362,7 @@ function MasterSection({
                 aria-label={fmt(t.main.outputTrigger, { name: deviceName })}
                 onClick={() => setOpen(!open)}
                 className={cn(
-                  "-mx-1 flex max-w-full items-center gap-1 rounded px-1 text-xs text-muted-foreground",
+                  "-mx-1 flex max-w-full items-center gap-1 rounded-sm px-1 text-xs text-muted-foreground",
                   "hover:text-foreground disabled:pointer-events-none",
                   "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
                 )}
@@ -581,7 +581,7 @@ function QuickSwitchBar({
           onClick={onToggleList}
           // 只有图标、没有边框，不抢常用设备按钮的注意力；当前设备不在常用设备中时用强调色标出。
           className={cn(
-            "relative isolate flex size-7 shrink-0 items-center justify-center rounded-full transition-colors",
+            "relative isolate flex size-7 shrink-0 items-center justify-center rounded-pill transition-colors",
             !compact && "ml-auto",
             "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-40",
             currentIsFavorite
@@ -1099,7 +1099,7 @@ function ScenesBar({
                 { label: t.main.deleteScene, action: `scene-delete:${scene.id}` },
               ])}
               className={cn(
-                "relative isolate h-7 max-w-40 truncate rounded-full border px-3 text-xs transition-colors",
+                "relative isolate h-7 max-w-40 truncate rounded-pill border px-3 text-xs transition-colors",
                 "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
                 current
                   ? "border-primary bg-primary text-primary-foreground"
@@ -1429,7 +1429,7 @@ export function MainPage({ onOpenSettings }: { onOpenSettings: () => void }) {
         style={{
           minHeight: `min(max(160px, ${(window.screen.height * minHeightPercent) / 100}px), 100%)`,
         }}
-        className="relative flex h-full max-h-full flex-col overflow-hidden rounded-lg border border-border bg-background"
+        className="relative flex h-full max-h-full flex-col overflow-hidden rounded-panel border border-border bg-background"
       >
         {/* 标题和按钮都隐藏时不显示标题栏，只留出上边距。 */}
         {showTitle || hasHeaderButtons ? (

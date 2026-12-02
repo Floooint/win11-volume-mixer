@@ -90,7 +90,7 @@ function VolumeValue({
           }
         }}
         className={cn(
-          "h-5 w-10 rounded border border-primary/60 bg-background px-1 text-right text-xs tabular-nums",
+          "h-5 w-10 rounded-sm border border-primary/60 bg-background px-1 text-right text-xs tabular-nums",
           "text-foreground outline-none select-text focus-visible:ring-2 focus-visible:ring-ring",
         )}
       />
@@ -108,7 +108,7 @@ function VolumeValue({
       }}
       className={cn(
         // 不换行、不被压缩：放在滑块后面时（紧凑图标样式），“静音”会被挤成竖排两行。
-        "shrink-0 rounded px-1 text-xs whitespace-nowrap tabular-nums text-muted-foreground transition-opacity",
+        "shrink-0 rounded-sm px-1 text-xs whitespace-nowrap tabular-nums text-muted-foreground transition-opacity",
         "hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
         // 静音提示始终可见；数字只在悬停或焦点在行内时显示（仍占位，显示时不跳动）。
         !volume.muted &&

@@ -307,7 +307,7 @@ function WheelKeysInput({
           shown.map((name) => (
             <kbd
               key={name}
-              className="rounded border border-border bg-muted px-1 font-sans text-[11px] leading-4 text-foreground"
+              className="rounded border border-border bg-muted px-1 font-sans text-11 leading-4 text-foreground"
             >
               {wheelKeyLabel(name)}
             </kbd>
@@ -319,7 +319,7 @@ function WheelKeysInput({
         )}
       </button>
       {recording && (
-        <span className="mt-0.5 text-[11px] text-muted-foreground">{hint ?? t.controls.shortcutKeys}</span>
+        <span className="mt-0.5 text-11 text-muted-foreground">{hint ?? t.controls.shortcutKeys}</span>
       )}
     </span>
   );

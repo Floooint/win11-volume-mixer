@@ -39,6 +39,9 @@ pub const MIN_HEIGHT_PERCENT_RANGE: std::ops::RangeInclusive<u32> = 0..=100;
 pub const MAX_HEIGHT_PERCENT_RANGE: std::ops::RangeInclusive<u32> = 20..=100;
 const DEFAULT_MAX_HEIGHT_PERCENT: u32 = 80;
 
+/// 主面板的字号缩放（百分比），只缩放文字，不缩放间距。
+pub const FONT_SCALE_RANGE: std::ops::RangeInclusive<u32> = 90..=120;
+
 /// 窗口隐藏后的运行模式。实测数据见 docs/architecture.md“决策记录”。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -74,6 +77,31 @@ pub enum FontMode {
     Bundled,
     /// Windows 的系统字体（Segoe UI、微软雅黑）。
     System,
+}
+
+/// 主面板的圆角风格。每一档里面板、卡片、应用行、按钮的圆角分别设定（见 src/index.css），
+/// 不让用户自由调数值：套在一起的控件内外圆角要对得上，任意数值很难都好看。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum CornerStyle {
+    Square,
+    Slight,
+    #[default]
+    Standard,
+    Round,
+}
+
+/// 界面动效的强度（不含窗口弹出动画，它有单独的设置）。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum MotionLevel {
+    /// 播放全部动效；系统开启“减少动画”时按“减弱”处理。
+    #[default]
+    Full,
+    /// 去掉位移、缩放和回弹，只保留淡入淡出。
+    Reduced,
+    /// 不播放动效，变化直接完成。
+    Off,
 }
 
 /// 窗口弹出（滑入 / 滑出）的方向。
@@ -342,6 +370,10 @@ pub struct Settings {
     /// 强调色 `#RRGGBB`；`None` 表示跟随 Windows 强调色。
     pub accent: Option<String>,
     pub font: FontMode,
+    pub corners: CornerStyle,
+    /// 主面板的字号缩放（百分比）。
+    pub font_scale: u32,
+    pub motion: MotionLevel,
     /// 置顶的应用，按显示顺序排列（可拖拽调整）。
     pub pinned_apps: Vec<SavedApp>,
     /// 隐藏的应用。
@@ -444,6 +476,9 @@ impl Default for Settings {
             theme: ThemeMode::System,
             accent: None,
             font: FontMode::Bundled,
+            corners: CornerStyle::Standard,
+            font_scale: 100,
+            motion: MotionLevel::Full,
             pinned_apps: Vec::new(),
             hidden_apps: Vec::new(),
             groups: Vec::new(),
@@ -551,6 +586,9 @@ impl Settings {
         self.wheel_step = self
             .wheel_step
             .clamp(*WHEEL_STEP_RANGE.start(), *WHEEL_STEP_RANGE.end());
+        self.font_scale = self
+            .font_scale
+            .clamp(*FONT_SCALE_RANGE.start(), *FONT_SCALE_RANGE.end());
         let mut seen = std::collections::HashSet::new();
         self.seen_apps
             .retain(|app| !app.app_id.starts_with("pid:") && seen.insert(app.app_id.clone()));
@@ -991,6 +1029,9 @@ mod tests {
             theme: ThemeMode::Dark,
             accent: Some("#744DA9".into()),
             font: FontMode::System,
+            corners: CornerStyle::Round,
+            font_scale: 110,
+            motion: MotionLevel::Reduced,
             pinned_apps: Vec::new(),
             hidden_apps: Vec::new(),
             groups: Vec::new(),
@@ -1035,7 +1076,7 @@ mod tests {
         };
         assert_eq!(
             serde_json::to_string(&settings).unwrap(),
-            r##"{"windowPolicy":"smart","smartReleaseSeconds":60,"prewarmOnHover":false,"volumeFeedback":false,"animationFps":120,"popupDirection":"fromTop","popupStyle":"slideFromEdge","popupSpeed":"slow","windowWidth":400,"windowMinHeightPercent":30,"windowMaxHeightPercent":60,"masterAtBottom":true,"appsReversed":true,"showTitle":true,"showPinButton":true,"showGroupButton":false,"showSceneButton":true,"showSettingsButton":false,"hardwareAcceleration":true,"theme":"dark","accent":"#744DA9","font":"system","pinnedApps":[],"hiddenApps":[],"groups":[],"appAliases":[],"scenes":[],"hiddenOutputs":[],"outputAliases":[],"trayStyle":"number","taskbarWheel":true,"wheelStep":4,"wheelFeedback":false,"wheelFeedbackQuietWhenPlaying":true,"wheelOsd":true,"trayColor":"#FFFFFF","autostartPrompt":false,"autostart":true,"quickstartDone":true,"outputQuickSwitch":true,"favoriteOutputs":[{"id":"dev","name":"耳机","icon":"headset"}],"outputButtonStyle":"compact","outputButtonName":true,"outputButtonIcon":false,"outputMoreButton":true,"shortcutToggleWindow":"Ctrl+Alt+V","shortcutOpenSettings":null,"shortcutNextOutput":null,"shortcutVolumeUp":null,"shortcutVolumeDown":null,"shortcutToggleMute":"Ctrl+Alt+M","wheelModifierMaster":"LCtrl+LAlt","wheelModifierApp":null,"updateCheck":false,"updateLastCheck":1700000000000.0,"updateLatest":"0.6.0","recordAppHistory":false,"seenApps":[],"seenOutputs":[]}"##
+            r##"{"windowPolicy":"smart","smartReleaseSeconds":60,"prewarmOnHover":false,"volumeFeedback":false,"animationFps":120,"popupDirection":"fromTop","popupStyle":"slideFromEdge","popupSpeed":"slow","windowWidth":400,"windowMinHeightPercent":30,"windowMaxHeightPercent":60,"masterAtBottom":true,"appsReversed":true,"showTitle":true,"showPinButton":true,"showGroupButton":false,"showSceneButton":true,"showSettingsButton":false,"hardwareAcceleration":true,"theme":"dark","accent":"#744DA9","font":"system","corners":"round","fontScale":110,"motion":"reduced","pinnedApps":[],"hiddenApps":[],"groups":[],"appAliases":[],"scenes":[],"hiddenOutputs":[],"outputAliases":[],"trayStyle":"number","taskbarWheel":true,"wheelStep":4,"wheelFeedback":false,"wheelFeedbackQuietWhenPlaying":true,"wheelOsd":true,"trayColor":"#FFFFFF","autostartPrompt":false,"autostart":true,"quickstartDone":true,"outputQuickSwitch":true,"favoriteOutputs":[{"id":"dev","name":"耳机","icon":"headset"}],"outputButtonStyle":"compact","outputButtonName":true,"outputButtonIcon":false,"outputMoreButton":true,"shortcutToggleWindow":"Ctrl+Alt+V","shortcutOpenSettings":null,"shortcutNextOutput":null,"shortcutVolumeUp":null,"shortcutVolumeDown":null,"shortcutToggleMute":"Ctrl+Alt+M","wheelModifierMaster":"LCtrl+LAlt","wheelModifierApp":null,"updateCheck":false,"updateLastCheck":1700000000000.0,"updateLatest":"0.6.0","recordAppHistory":false,"seenApps":[],"seenOutputs":[]}"##
         );
     }
 
@@ -1252,6 +1293,19 @@ mod tests {
         assert_eq!(settings(100).normalized().window_width, 200);
         assert_eq!(settings(9999).normalized().window_width, 800);
         assert_eq!(settings(450).normalized().window_width, 450);
+    }
+
+    #[test]
+    fn 字号缩放被限制在范围内() {
+        let scale = |font_scale| {
+            Settings {
+                font_scale,
+                ..Settings::default()
+            }
+            .normalized()
+            .font_scale
+        };
+        assert_eq!((scale(0), scale(999), scale(110)), (90, 120, 110));
     }
 
     #[test]

@@ -220,6 +220,12 @@ export type AudioSnapshot = {
 /**  设备切换或需要整体重建时推送完整状态。 */
 export type AudioSnapshotEvent = AudioSnapshot;
 
+/**
+ *  主面板的圆角风格。每一档里面板、卡片、应用行、按钮的圆角分别设定（见 src/index.css），
+ *  不让用户自由调数值：套在一起的控件内外圆角要对得上，任意数值很难都好看。
+ */
+export type CornerStyle = "square" | "slight" | "standard" | "round";
+
 /**  常用输出设备按钮上的图标。 */
 export type DeviceIcon = "speaker" | "headphones" | "headset" | "monitor" | "tv" | "laptop";
 
@@ -277,6 +283,15 @@ export type GroupMember = {
 
 /**  系统总音量被外部修改。 */
 export type MasterChangedEvent = VolumeState;
+
+/**  界面动效的强度（不含窗口弹出动画，它有单独的设置）。 */
+export type MotionLevel = 
+/**  播放全部动效；系统开启“减少动画”时按“减弱”处理。 */
+"full" | 
+/**  去掉位移、缩放和回弹，只保留淡入淡出。 */
+"reduced" | 
+/**  不播放动效，变化直接完成。 */
+"off";
 
 /**  重命名的输出设备。`name` 为设备原来的名称，设备断开时设置页也能显示。 */
 export type OutputAlias = {
@@ -495,6 +510,10 @@ export type Settings_Deserialize = {
 	/**  强调色 `#RRGGBB`；`None` 表示跟随 Windows 强调色。 */
 	accent?: string | null,
 	font?: FontMode,
+	corners?: CornerStyle,
+	/**  主面板的字号缩放（百分比）。 */
+	fontScale?: number,
+	motion?: MotionLevel,
 	/**  置顶的应用，按显示顺序排列（可拖拽调整）。 */
 	pinnedApps?: SavedApp[],
 	/**  隐藏的应用。 */
@@ -630,6 +649,10 @@ export type Settings_Serialize = {
 	/**  强调色 `#RRGGBB`；`None` 表示跟随 Windows 强调色。 */
 	accent: string | null,
 	font: FontMode,
+	corners: CornerStyle,
+	/**  主面板的字号缩放（百分比）。 */
+	fontScale: number,
+	motion: MotionLevel,
 	/**  置顶的应用，按显示顺序排列（可拖拽调整）。 */
 	pinnedApps: SavedApp[],
 	/**  隐藏的应用。 */

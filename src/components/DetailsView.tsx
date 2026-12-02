@@ -16,7 +16,7 @@ function Field({ label, children, mono }: { label: string; children: ReactNode; 
       <dd
         className={cn(
           "min-w-0 break-all text-foreground select-text",
-          mono && "font-mono text-[11px]",
+          mono && "font-mono text-11",
         )}
       >
         {children}

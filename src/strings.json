@@ -231,6 +231,7 @@
     "nav": "设置分类",
     "pages": {
       "general": "常规",
+      "appearance": "外观",
       "main": "主窗口",
       "apps": "应用",
       "tray": "托盘与任务栏",
@@ -239,6 +240,8 @@
       "about": "关于"
     },
     "groups": {
+      "colors": "颜色与字体",
+      "shape": "形状与动效",
       "layout": "布局",
       "popup": "弹出动画",
       "sound": "声音",
@@ -257,6 +260,14 @@
     "accent": "强调色",
     "font": "英文字体",
     "fonts": { "bundled": "内置字体", "system": "系统字体" },
+    "corners": "圆角",
+    "cornersHelp": "主面板的面板外框、卡片、应用行和按钮的圆角。音量滑块保持圆形，设置窗口不受影响",
+    "cornerStyles": { "square": "直角", "slight": "轻度", "standard": "标准", "round": "圆润" },
+    "fontScale": "字号",
+    "fontScaleHelp": "只放大或缩小主面板的文字，间距不变。设置窗口不受影响",
+    "motion": "界面动效",
+    "motionHelp": "滚动数字、选中块、开关等界面里的动效。[b]减弱[/]只保留淡入淡出，[b]关闭[/]后变化直接完成。在 Windows 里关闭“动画效果”后，[b]完整[/]按减弱处理。窗口弹出动画在“主窗口”页单独设置",
+    "motions": { "off": "关闭", "reduced": "减弱", "full": "完整" },
 
     "windowWidth": "窗口宽度",
     "sizeInput": "{title}（{min}–{max} {unit}）",

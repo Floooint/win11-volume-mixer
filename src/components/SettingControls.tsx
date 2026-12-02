@@ -16,11 +16,13 @@ import { Expand } from "@/components/Expand";
 import { IconButton } from "@/components/IconButton";
 import { rich } from "@/components/RichText";
 import { Ripple } from "@/components/Ripple";
+import { RollingNumber } from "@/components/RollingNumber";
 import { Tooltip } from "@/components/Tooltip";
 import { ignoreNonPrimary } from "@/components/VolumeSlider";
 import { plain } from "@/lib/rich-text";
 import { cn } from "@/lib/utils";
 import { fmt, t } from "@/lib/strings";
+import { reducedMotion } from "@/lib/motion";
 
 /** 标题右上角的问号，悬停或聚焦时显示说明。 */
 function Help({ label, children }: { label: string; children: ReactNode }) {
@@ -32,7 +34,7 @@ function Help({ label, children }: { label: string; children: ReactNode }) {
         className={cn(
           // 上标样式的问号，颜色较浅，不抢标题的注意力；悬停时加深。
           "-mt-1 inline-flex size-3.5 items-center justify-center rounded-sm",
-          "text-[11px] leading-none font-semibold text-muted-foreground/50",
+          "text-11 leading-none font-semibold text-muted-foreground/50",
           "transition-colors hover:text-muted-foreground",
           "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
         )}
@@ -268,7 +270,7 @@ export function ShortcutInput({
           value.split("+").map((part) => (
             <kbd
               key={part}
-              className="rounded border border-border bg-muted px-1 font-sans text-[11px] leading-4"
+              className="rounded border border-border bg-muted px-1 font-sans text-11 leading-4"
             >
               {part}
             </kbd>
@@ -278,7 +280,7 @@ export function ShortcutInput({
         )}
       </button>
       {recording && (
-        <span className="mt-0.5 text-[11px] text-muted-foreground">
+        <span className="mt-0.5 text-11 text-muted-foreground">
           {hint ?? t.controls.shortcutKeys}
         </span>
       )}
@@ -346,7 +348,7 @@ export function Switch({
     onChange(next);
     running.current.forEach((a) => a.cancel());
     running.current = [];
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (reducedMotion()) return;
     const play = (el: Element | null, frames: Keyframe[], opts: KeyframeAnimationOptions) => {
       if (el) running.current.push(el.animate(frames, opts));
     };
@@ -425,6 +427,7 @@ export function Switch({
 /**
  * 整数输入框。输入过程中允许临时的非法值，失焦或回车时再修正到范围内并保存。
  * `optional` 时允许清空：清空表示使用默认值（`placeholder` 显示默认值）。
+ * 没在输入时数字用 RollingNumber 显示，拖动旁边的滑块时和主面板的音量数字一样滚动。
  */
 export function NumberInput({
   value,
@@ -448,6 +451,8 @@ export function NumberInput({
   const text = (v: number | null) => (v === null ? "" : String(v));
   const [draft, setDraft] = useState(text(value));
   useEffect(() => setDraft(text(value)), [value]);
+  const [focused, setFocused] = useState(false);
+  const rolling = !focused && draft !== "";
 
   // 输入时滚轮按 `step` 增减（代替去掉的上下箭头），松手确认仍靠回车或失焦；未聚焦时滚轮照常滚动页面。
   // React 的 onWheel 是被动监听，无法阻止页面滚动，所以直接挂原生监听。
@@ -482,27 +487,43 @@ export function NumberInput({
   };
 
   return (
-    <input
-      type="number"
-      inputMode="numeric"
-      aria-label={plain(label)}
-      min={min}
-      max={max}
-      step={step}
-      value={draft}
-      placeholder={placeholder}
-      onChange={(e) => setDraft(e.target.value)}
-      onBlur={commit}
-      ref={input}
-      onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-      // 平时不显示边框和底色，看起来是普通数字；悬停时提示可编辑，获得焦点后才是完整的输入框。
-      className={cn(
-        "w-20 rounded-md border border-transparent bg-transparent px-2 py-1 text-right text-foreground placeholder:text-muted-foreground",
-        "transition-colors hover:border-input focus:border-input focus:bg-background",
-        // 去掉右侧的上下箭头。
-        "[appearance:textfield] [&::-webkit-inner-spin-button]:m-0 [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none",
+    <span className="relative inline-flex">
+      <input
+        type="number"
+        inputMode="numeric"
+        aria-label={plain(label)}
+        min={min}
+        max={max}
+        step={step}
+        value={draft}
+        placeholder={placeholder}
+        onChange={(e) => setDraft(e.target.value)}
+        onFocus={() => setFocused(true)}
+        onBlur={() => {
+          setFocused(false);
+          commit();
+        }}
+        ref={input}
+        onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+        // 平时不显示边框和底色，看起来是普通数字；悬停时提示可编辑，获得焦点后才是完整的输入框。
+        className={cn(
+          "w-20 rounded-md border border-transparent bg-transparent px-2 py-1 text-right text-foreground placeholder:text-muted-foreground",
+          "transition-colors hover:border-input focus:border-input focus:bg-background",
+          // 滚动数字盖在上面时隐藏输入框自己的文字，位置与之对齐（同样的边框和右内边距）。
+          rolling && "text-transparent",
+          // 去掉右侧的上下箭头。
+          "[appearance:textfield] [&::-webkit-inner-spin-button]:m-0 [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none",
+        )}
+      />
+      {rolling && (
+        <span
+          aria-hidden
+          className="pointer-events-none absolute inset-y-0 right-0 flex items-center border border-transparent px-2 text-foreground"
+        >
+          <RollingNumber value={Number(draft)} />
+        </span>
       )}
-    />
+    </span>
   );
 }
 

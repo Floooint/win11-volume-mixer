@@ -8,6 +8,7 @@ import {
   ArrowUp,
   ArrowUpDown,
   ArrowUpFromLine,
+  ALargeSmall,
   Bell,
   BookmarkPlus,
   ChevronsUp,
@@ -45,6 +46,7 @@ import {
   Shapes,
   SlidersHorizontal,
   SlidersVertical,
+  SquareRoundCorner,
   Sparkles,
   Speaker,
   Sun,
@@ -61,7 +63,9 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
   commands,
   events,
+  type CornerStyle,
   type FontMode,
+  type MotionLevel,
   type PopupDirection,
   type PopupSpeed,
   type PopupStyle,
@@ -102,6 +106,7 @@ import { ACCENT_PRESETS, isCustomAccent, useSystemAccent } from "@/lib/accent";
 import { cn } from "@/lib/utils";
 import { useSettingsStore } from "@/stores/settings";
 import { fmt, t } from "@/lib/strings";
+import { reducedMotion } from "@/lib/motion";
 
 const MODES: (SelectOption<WindowPolicy> & { hint: string })[] = [
   { value: "smart", label: t.settings.modes.smart, hint: t.settings.modes.smartHint, icon: Sparkles },
@@ -197,7 +202,7 @@ export function AccentSetting({
                 )}
               >
                 {/* “跟随系统”用字母 A 标出（Auto），与预设色区分。 */}
-                <span className="absolute inset-0 flex items-center justify-center text-[10px] font-semibold text-white">
+                <span className="absolute inset-0 flex items-center justify-center text-2xs font-semibold text-white">
                   A
                 </span>
               </button>
@@ -273,7 +278,7 @@ function HueOrbit({
 
   // 换色时中心圆轻弹一下。
   useEffect(() => {
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (reducedMotion()) return;
     coreRef.current?.animate([{ scale: "1" }, { scale: "1.12" }, { scale: "1" }], {
       duration: 320,
       easing: "cubic-bezier(.3,1.5,.5,1)",
@@ -486,6 +491,24 @@ const POPUP_SPEEDS: SelectOption<PopupSpeed>[] = [
   { value: "fast", label: t.settings.popupSpeeds.fast },
 ];
 
+/** 档位滑块从左到右由少到多。 */
+const MOTIONS: SelectOption<MotionLevel>[] = [
+  { value: "off", label: t.settings.motions.off },
+  { value: "reduced", label: t.settings.motions.reduced },
+  { value: "full", label: t.settings.motions.full },
+];
+
+/** 档位滑块从左到右由方到圆。 */
+const CORNERS: SelectOption<CornerStyle>[] = [
+  { value: "square", label: t.settings.cornerStyles.square },
+  { value: "slight", label: t.settings.cornerStyles.slight },
+  { value: "standard", label: t.settings.cornerStyles.standard },
+  { value: "round", label: t.settings.cornerStyles.round },
+];
+
+/** 与后端 `config::FONT_SCALE_RANGE` 保持一致。 */
+const FONT_SCALE_RANGE = [90, 120] as const;
+
 /** 与后端 `config::WHEEL_STEP_RANGE` 保持一致。 */
 export const MIN_WHEEL_STEP = 1;
 export const MAX_WHEEL_STEP = 100;
@@ -535,6 +558,7 @@ function SizeSetting({
   step = SIZE_STEP,
   unit = "px",
   onCommit,
+  onPreview,
 }: {
   icon: LucideIcon;
   title: string;
@@ -546,6 +570,8 @@ function SizeSetting({
   step?: number;
   unit?: string;
   onCommit: (value: number) => void;
+  /** 拖动中预览（不保存），松手后仍由 `onCommit` 保存。 */
+  onPreview?: (value: number) => void;
 }) {
   const [draft, setDraft] = useState(value);
   useEffect(() => setDraft(value), [value]);
@@ -568,7 +594,10 @@ function SizeSetting({
           min={min}
           max={max}
           step={step}
-          onChange={setDraft}
+          onChange={(next) => {
+            setDraft(next);
+            onPreview?.(next);
+          }}
           onCommit={commit}
         />
       }
@@ -808,7 +837,7 @@ function SystemSoundLinks() {
           </button>
         ))}
       </span>
-      {error && <span className="text-[11px] text-destructive">{error}</span>}
+      {error && <span className="text-11 text-destructive">{error}</span>}
     </nav>
   );
 }
@@ -818,7 +847,8 @@ function SystemSoundLinks() {
  * 设备记录这些用户数据；开机自启以系统中的注册为准，也不在其中。“应用”“关于”页没有可以恢复的设置。
  */
 const PAGE_DEFAULTS: Partial<Record<PageKey, { keys: (keyof Settings)[]; note?: string }>> = {
-  general: { keys: ["theme", "font", "accent", "updateCheck"], note: t.settings.resetPageNotes.general },
+  general: { keys: ["updateCheck"], note: t.settings.resetPageNotes.general },
+  appearance: { keys: ["theme", "font", "accent", "corners", "fontScale", "motion"] },
   main: {
     keys: [
       "windowWidth",
@@ -965,11 +995,21 @@ function ResetPageButton({
   );
 }
 
-type PageKey = "general" | "main" | "outputs" | "apps" | "tray" | "shortcuts" | "advanced" | "about";
+type PageKey =
+  | "general"
+  | "appearance"
+  | "main"
+  | "outputs"
+  | "apps"
+  | "tray"
+  | "shortcuts"
+  | "advanced"
+  | "about";
 
 /** 左侧目录，顺序即显示顺序。按设置的对象分组：想改什么就去哪一页。 */
 const PAGES: { key: PageKey; label: string; icon: LucideIcon }[] = [
   { key: "general", label: t.settings.pages.general, icon: SlidersHorizontal },
+  { key: "appearance", label: t.settings.pages.appearance, icon: Palette },
   { key: "main", label: t.settings.pages.main, icon: AppWindow },
   { key: "outputs", label: t.common.outputDevices, icon: Speaker },
   { key: "apps", label: t.settings.pages.apps, icon: LayoutGrid },
@@ -1044,41 +1084,91 @@ export function SettingsPage({
         return (
           <SettingsGroup>
             <AutostartSetting />
-            <SettingRow
-              icon={SunMoon}
-              title={t.settings.theme}
-              isDefault={isDefault("theme")}
-              onReset={() => reset("theme")}
-            >
-              <Select
-                label={t.settings.theme}
-                value={s.theme}
-                options={THEMES}
-                onChange={(theme) => save({ theme })}
-              />
-            </SettingRow>
-            <SettingRow
-              icon={Type}
-              title={t.settings.font}
-              isDefault={isDefault("font")}
-              onReset={() => reset("font")}
-            >
-              <Select
-                label={t.settings.font}
-                value={s.font}
-                options={FONTS}
-                onChange={(font) => save({ font })}
-              />
-            </SettingRow>
-            <AccentSetting
-              value={s.accent}
-              isDefault={isDefault("accent")}
-              onReset={() => reset("accent")}
-              onChange={(accent) => save({ accent })}
-              onPreview={(accent) => preview({ accent })}
-            />
             <UpdateCheckSetting />
           </SettingsGroup>
+        );
+      case "appearance":
+        return (
+          <>
+            <SettingsGroup label={t.settings.groups.colors}>
+              <SettingRow
+                icon={SunMoon}
+                title={t.settings.theme}
+                isDefault={isDefault("theme")}
+                onReset={() => reset("theme")}
+              >
+                <Select
+                  label={t.settings.theme}
+                  value={s.theme}
+                  options={THEMES}
+                  onChange={(theme) => save({ theme })}
+                />
+              </SettingRow>
+              <SettingRow
+                icon={Type}
+                title={t.settings.font}
+                isDefault={isDefault("font")}
+                onReset={() => reset("font")}
+              >
+                <Select
+                  label={t.settings.font}
+                  value={s.font}
+                  options={FONTS}
+                  onChange={(font) => save({ font })}
+                />
+              </SettingRow>
+              <AccentSetting
+                value={s.accent}
+                isDefault={isDefault("accent")}
+                onReset={() => reset("accent")}
+                onChange={(accent) => save({ accent })}
+                onPreview={(accent) => preview({ accent })}
+              />
+            </SettingsGroup>
+            <SettingsGroup label={t.settings.groups.shape}>
+              <SettingRow
+                icon={SquareRoundCorner}
+                title={t.settings.corners}
+                help={t.settings.cornersHelp}
+                isDefault={isDefault("corners")}
+                onReset={() => reset("corners")}
+              >
+                <NotchSlider
+                  label={t.settings.corners}
+                  value={s.corners}
+                  options={CORNERS}
+                  onChange={(corners) => save({ corners })}
+                />
+              </SettingRow>
+              <SizeSetting
+                icon={ALargeSmall}
+                title={t.settings.fontScale}
+                help={t.settings.fontScaleHelp}
+                value={s.fontScale}
+                defaultValue={defaults?.fontScale}
+                min={FONT_SCALE_RANGE[0]}
+                max={FONT_SCALE_RANGE[1]}
+                step={PERCENT_STEP}
+                unit="%"
+                onCommit={(fontScale) => save({ fontScale })}
+                onPreview={(fontScale) => preview({ fontScale })}
+              />
+              <SettingRow
+                icon={WandSparkles}
+                title={t.settings.motion}
+                help={t.settings.motionHelp}
+                isDefault={isDefault("motion")}
+                onReset={() => reset("motion")}
+              >
+                <NotchSlider
+                  label={t.settings.motion}
+                  value={s.motion}
+                  options={MOTIONS}
+                  onChange={(motion) => save({ motion })}
+                />
+              </SettingRow>
+            </SettingsGroup>
+          </>
         );
       case "main":
         return (
@@ -1598,7 +1688,7 @@ export function SettingsPage({
                 />
                 <span className="truncate">{item.label}</span>
                 {item.key === "about" && updateNotice && (
-                  <span className="ml-auto shrink-0 rounded-full bg-primary px-1.5 text-[10px] leading-4 font-normal text-primary-foreground">
+                  <span className="ml-auto shrink-0 rounded-full bg-primary px-1.5 text-2xs leading-4 font-normal text-primary-foreground">
                     {t.about.updateBadge}
                   </span>
                 )}

@@ -46,6 +46,7 @@ import { ShortcutSettings, WheelModifierSettings } from "@/components/ShortcutSe
 import { cn } from "@/lib/utils";
 import { t } from "@/lib/strings";
 import { useSettingsStore } from "@/stores/settings";
+import { reducedMotion } from "@/lib/motion";
 
 const STEPS = ["welcome", "main", "wheel", "shortcuts", "done"] as const;
 type Step = (typeof STEPS)[number];
@@ -125,7 +126,7 @@ function StepBar({ index, onSelect }: { index: number; onSelect: (index: number)
   // 要在下面更新 `previous` 之前执行。
   useEffect(() => {
     if (index === previous.current) return;
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (reducedMotion()) return;
     labels.current[index]?.animate([{}, { transform: "scale(1.18)" }, {}], {
       duration: 450,
       delay: delay(index) + FILL_MS / 2,

@@ -39,25 +39,25 @@ export const BUTTON_STYLES: Record<
   // 分段控件：合在一条浅灰底里，选中的一段为卡片色加轻微阴影，像 Win11 设置里的切换控件。
   // 深色主题下底条比卡片更暗、选中段更亮，否则选中段比底条还暗，像凹下去的洞。
   segmented: {
-    group: "relative flex min-w-0 flex-1 gap-0.5 rounded-full bg-muted p-0.5 dark:bg-background",
-    button: "h-6 rounded-full",
-    pill: "rounded-full bg-card shadow-sm dark:bg-accent",
+    group: "relative flex min-w-0 flex-1 gap-0.5 rounded-pill bg-muted p-0.5 dark:bg-background",
+    button: "h-6 rounded-pill",
+    pill: "rounded-pill bg-card shadow-sm dark:bg-accent",
     on: "font-medium text-foreground [&>svg]:text-primary",
     off: "text-muted-foreground hover:text-foreground",
   },
   // 浅色按钮：选中的为浅色强调底，其余没有边框和底色，悬停才出现底色。
   light: {
     group: "relative flex min-w-0 flex-1 gap-0.5",
-    button: "h-7 rounded-full",
-    pill: "rounded-full bg-primary/12",
+    button: "h-7 rounded-pill",
+    pill: "rounded-pill bg-primary/12",
     on: "font-semibold text-primary",
     off: "text-muted-foreground hover:bg-accent hover:text-foreground",
   },
   // 紧凑图标：只有图标，放在“总音量”标题行右侧。
   compact: {
     group: "relative flex items-center gap-0.5",
-    button: "size-7 rounded-full",
-    pill: "rounded-full bg-primary/14",
+    button: "size-7 rounded-pill",
+    pill: "rounded-pill bg-primary/14",
     on: "text-primary",
     off: "text-muted-foreground hover:bg-accent hover:text-foreground",
   },
@@ -224,7 +224,7 @@ export function OutputPicker({
                   <span className="truncate">{name}</span>
                 </Tooltip>
                 {splitRoles && output.isCommunications && (
-                  <span className="shrink-0 rounded bg-muted px-1 text-[11px] text-muted-foreground">
+                  <span className="shrink-0 rounded-sm bg-muted px-1 text-11 text-muted-foreground">
                     {t.outputPicker.call}
                   </span>
                 )}

@@ -10,7 +10,7 @@ import { markOpen } from "@/lib/open-timing";
 import { useAudioStore } from "@/stores/audio";
 import { useSettingsStore, useSettingsSync } from "@/stores/settings";
 
-/** 主窗口和设置窗口共用：订阅音频状态、读取并同步设置、应用强调色和字体。 */
+/** 主窗口和设置窗口共用：订阅音频状态、读取并同步设置、应用强调色、字体和外观设置。 */
 function WindowShell({ children }: { children: ReactNode }) {
   const connect = useAudioStore((s) => s.connect);
   const loadSettings = useSettingsStore((s) => s.load);
@@ -23,13 +23,31 @@ function WindowShell({ children }: { children: ReactNode }) {
     if (font === "system") document.documentElement.dataset.font = "system";
     else delete document.documentElement.dataset.font;
   }, [font]);
+  // 圆角、字号、界面动效（见 src/index.css）。在绘制前应用，打开窗口时不闪默认外观。
+  // 圆角和字号只改主面板（CSS 里圆角按 data-window 区分；字号只在主窗口设置）。
+  const corners = useSettingsStore((s) => s.settings?.corners ?? "standard");
+  const fontScale = useSettingsStore((s) => s.settings?.fontScale ?? 100);
+  const motion = useSettingsStore((s) => s.settings?.motion ?? "full");
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    if (corners === "standard") delete root.dataset.corners;
+    else root.dataset.corners = corners;
+    if (root.dataset.window === "main") {
+      root.style.setProperty("--font-scale", String(fontScale / 100));
+    }
+    if (motion === "full") delete root.dataset.motion;
+    else root.dataset.motion = motion;
+  }, [corners, fontScale, motion]);
   useSettingsSync();
   useEffect(() => connect(), [connect]);
   useEffect(() => void loadSettings(), [loadSettings]);
 
   return (
-    // 系统开启“减少动画”时，Motion 动画（列表等）只保留透明度变化。
-    <MotionConfig reducedMotion="user">
+    // 系统开启“减少动画”或界面动效设为减弱时，Motion 动画（列表等）只保留透明度变化；关闭时直接完成。
+    <MotionConfig
+      reducedMotion={motion === "full" ? "user" : "always"}
+      skipAnimations={motion === "off"}
+    >
       <TooltipPrimitive.Provider delayDuration={300}>
         <main className="h-screen overflow-hidden text-sm">{children}</main>
       </TooltipPrimitive.Provider>

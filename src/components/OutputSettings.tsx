@@ -410,7 +410,7 @@ function DeviceList() {
               </Tooltip>
             )}
             {!r.connected && renaming !== r.id && (
-              <span className="shrink-0 text-[11px] text-muted-foreground">
+              <span className="shrink-0 text-11 text-muted-foreground">
                 {r.lastSeen === undefined
                   ? t.common.notConnected
                   : fmt(t.common.lastConnected, { time: formatLastSeen(r.lastSeen) })}

@@ -1,6 +1,18 @@
 @import "tailwindcss";
 
 /*
+ * 设置“界面动效”为减弱或关闭时 html 带 data-motion（见 src/App.tsx）：motion-safe: 的动效和
+ * 系统开启“减少动画”时一样不播放。
+ */
+@custom-variant motion-safe {
+  @media (prefers-reduced-motion: no-preference) {
+    &:where(:root:not([data-motion]) *) {
+      @slot;
+    }
+  }
+}
+
+/*
  * 自带字体（设置“字体”，默认）：英文 Allo（SIL OFL 1.1，许可证在 src/assets/fonts/），中文仍用系统字体。
  * 字体从本地读取，用 block 免得每次打开窗口先闪一下系统字体。
  */
@@ -17,7 +29,8 @@
  * 数值参考 Fluent 2 / Windows 11 的中性色与圆角。
  */
 :root {
-  --radius: 0.5rem;
+  /* 主面板的字号缩放，由 src/App.tsx 按设置覆盖（只在主窗口），这里是默认值。 */
+  --font-scale: 1;
 
   /* 界面字体：默认自带字体，设置为系统字体时 html 带 data-font="system"（见 src/App.tsx）。 */
   --font-system: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", sans-serif;
@@ -103,13 +116,60 @@ html:not([data-font="system"]) {
   initial-value: 0;
 }
 
+/*
+ * 圆角。不放进 inline：工具类引用这些变量，主窗口按“圆角”设置整组替换（见下方 data-corners）。
+ * panel 只用于主面板外框。
+ */
+@theme {
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+  --radius-panel: 8px;
+  /* 胶囊形控件（常用设备按钮、“⋯”、场景按钮）：标准、圆润时为全圆。 */
+  --radius-pill: calc(infinity * 1px);
+}
+
+/*
+ * 主面板的圆角风格（设置“圆角”，html 带 data-corners，见 src/App.tsx）；标准即上面的默认值。
+ * 每档分别设定，不按比例推算：按钮（md）、应用行和图标（lg）、卡片（xl）、面板外框各自取合适的值。
+ */
+html[data-window="main"][data-corners="square"] {
+  --radius-sm: 0px;
+  --radius-md: 0px;
+  --radius-lg: 0px;
+  --radius-xl: 0px;
+  --radius-panel: 0px;
+  --radius-pill: 0px;
+}
+
+html[data-window="main"][data-corners="slight"] {
+  --radius-sm: 2px;
+  --radius-md: 2px;
+  --radius-lg: 2px;
+  --radius-xl: 2px;
+  --radius-panel: 2px;
+  --radius-pill: 2px;
+}
+
+html[data-window="main"][data-corners="round"] {
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --radius-panel: 18px;
+}
+
 @theme inline {
   --font-sans: var(--font-ui);
 
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
+  /* 字号随设置缩放，行高是相对字号的比例，跟着变。 */
+  --text-2xs: calc(10px * var(--font-scale));
+  --text-11: calc(11px * var(--font-scale));
+  --text-xs: calc(0.75rem * var(--font-scale));
+  --text-sm: calc(0.875rem * var(--font-scale));
+  --text-base: calc(1rem * var(--font-scale));
+  --text-lg: calc(1.125rem * var(--font-scale));
 
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -173,6 +233,14 @@ html:not([data-font="system"]) {
   html[data-window="main"] body {
     background: transparent;
   }
+
+  /* 界面动效“关闭”：所有过渡和 CSS 动画直接完成。 */
+  html[data-motion="off"] *,
+  html[data-motion="off"] *::before,
+  html[data-motion="off"] *::after {
+    transition: none !important;
+    animation: none !important;
+  }
 }
 
 @layer components {
@@ -230,6 +298,11 @@ html:not([data-font="system"]) {
     .rich-rainbow {
       animation: none;
     }
+  }
+
+  html[data-motion] .rich-wave-char,
+  html[data-motion] .rich-rainbow {
+    animation: none;
   }
 
   /* 按压波纹（见 src/components/Ripple.tsx）：在所在元素的背景之上、内容之下（元素需要 isolate），
@@ -345,6 +418,10 @@ html:not([data-font="system"]) {
   .qs-demo * {
     animation: none !important;
   }
+}
+
+html[data-motion] .qs-demo * {
+  animation: none !important;
 }
 
 @keyframes qs-demo-cursor {

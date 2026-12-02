@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
+import { reducedMotion } from "@/lib/motion";
 
 /** 滚动时长与曲线：略微越过目标再回弹，像里程表的数字轮。 */
 const ROLL = "transform 420ms cubic-bezier(0.25, 1.35, 0.45, 1)";
@@ -15,6 +16,10 @@ function Reel({ digit, rising }: { digit: number; rising: boolean }) {
   const position = useRef(digit);
   /** 上次变化的时间；首次显示为 0，直接放到位置上。 */
   const last = useRef(0);
+  // 方向只在数字变化时读取：数值变小后外层再渲染一次（值不变）时 rising 会变回 true，
+  // 若作为依赖会让正在往下滚的数字被当成又一次变化，直接跳到终点。
+  const risingRef = useRef(rising);
+  risingRef.current = rising;
 
   // 直接改样式，不经过 React 状态：每次变化只按与上次的间隔决定滚动还是直接跳。
   useLayoutEffect(() => {
@@ -25,7 +30,7 @@ function Reel({ digit, rising }: { digit: number; rising: boolean }) {
       el.style.transform = `translateY(${-p * 5}%)`;
     };
     const now = performance.now();
-    const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const reduced = reducedMotion();
     const instant = last.current === 0 || now - last.current < FAST_MS || reduced;
     last.current = now;
     let from = position.current;
@@ -35,8 +40,8 @@ function Reel({ digit, rising }: { digit: number; rising: boolean }) {
     }
     if (digit === from % 10) return;
     let to = from - (from % 10) + digit;
-    if (rising && to < from) to += 10;
-    if (!rising && to > from) to -= 10;
+    if (risingRef.current && to < from) to += 10;
+    if (!risingRef.current && to > from) to -= 10;
     // 超出两轮的范围：先挪回相差 10 格的等价位置，强制重排后再滚。
     if (to > 19 || to < 0) {
       const shift = to > 19 ? -10 : 10;
@@ -47,7 +52,7 @@ function Reel({ digit, rising }: { digit: number; rising: boolean }) {
     }
     position.current = to;
     place(to, ROLL);
-  }, [digit, rising]);
+  }, [digit]);
 
   return (
     <span className="inline-block h-[1lh] overflow-hidden">

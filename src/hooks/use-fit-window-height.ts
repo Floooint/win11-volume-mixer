@@ -1,5 +1,6 @@
 import { type RefObject, useEffect } from "react";
 import { commands, events, type PanelAnchor } from "@/bindings";
+import { reducedMotion } from "@/lib/motion";
 
 /** 面板高度的过渡，与列表动画（MainPage 的 `LIST_TRANSITION`）、`Expand` 的展开动画一致。 */
 const PANEL_TRANSITION_MS = 180;
@@ -58,7 +59,7 @@ export function useFitWindowHeight(
     };
     /** 面板模式下设置面板高度；`animate` 为 false 时直接设置（第一次调整、切换方式时）。 */
     const setPanelHeight = (height: number, animate: boolean) => {
-      const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const reduced = reducedMotion();
       root.style.transition = animate && !reduced ? PANEL_TRANSITION : "";
       root.style.height = `${height}px`;
     };
