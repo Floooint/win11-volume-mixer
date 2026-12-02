@@ -59,7 +59,7 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
   commands,
   events,
@@ -98,7 +98,6 @@ import {
 } from "@/components/SettingControls";
 import { ACCENT_PRESETS, isCustomAccent, useSystemAccent } from "@/lib/accent";
 import { cn } from "@/lib/utils";
-import { useAudioStore } from "@/stores/audio";
 import { useSettingsStore } from "@/stores/settings";
 import { fmt, t } from "@/lib/strings";
 
@@ -131,69 +130,240 @@ export const THEMES: SelectOption<ThemeMode>[] = [
 ];
 
 /**
- * 强调色：第一个色块为“跟随系统”，其余为预设色，最后是自定义颜色。
+ * 强调色设置行：右侧为色环（预设色、“跟随系统”、自定义颜色），自定义取色器展开在下方。
  * 预设色按深浅主题调整亮度；自定义颜色原样使用（见 src/lib/accent.ts）。
  */
-export function AccentPicker({
+export function AccentSetting({
   value,
   onChange,
   onPreview,
+  isDefault,
+  onReset,
 }: {
   value: string | null;
+  isDefault?: boolean;
+  onReset?: () => void;
   onChange: (accent: string | null) => void;
   /** 拖动取色器时预览，不保存。 */
   onPreview: (accent: string) => void;
 }) {
   const system = useSystemAccent();
-  const swatches = [
-    { value: null, label: t.common.followSystem, color: system?.light ?? "#005FB8" },
-    ...ACCENT_PRESETS.map((preset) => ({ ...preset, color: preset.value })),
-  ];
+  const systemColor = system?.light ?? "#005FB8";
   const custom = isCustomAccent(value);
   const [open, setOpen] = useState(false);
   return (
-    <>
-      <div role="radiogroup" aria-label={t.settings.accent} className="mt-1.5 flex flex-wrap gap-1.5">
-        {swatches.map((swatch) => {
-          const selected = value === swatch.value;
-          return (
-            <Tooltip key={swatch.label} content={swatch.label}>
+    <SettingRow
+      icon={Palette}
+      title={t.settings.accent}
+      isDefault={isDefault}
+      onReset={onReset}
+      below={open && <ColorPicker value={value ?? systemColor} onPreview={onPreview} onChange={onChange} />}
+    >
+      <div role="radiogroup" aria-label={t.settings.accent}>
+        <HueOrbit
+          presets={ACCENT_PRESETS}
+          slots={ACCENT_SLOTS}
+          value={value}
+          current={value ?? systemColor}
+          glow={value ?? systemColor}
+          onPreview={onPreview}
+          onChange={(accent) => {
+            setOpen(false);
+            onChange(accent);
+          }}
+          system={
+            <Tooltip content={t.common.followSystem}>
               <button
                 type="button"
                 role="radio"
-                aria-checked={selected}
-                aria-label={swatch.label}
+                aria-checked={value === null}
+                aria-label={t.common.followSystem}
                 onClick={() => {
                   setOpen(false);
-                  onChange(swatch.value);
+                  onChange(null);
                 }}
-                style={{ backgroundColor: swatch.color }}
+                style={{ backgroundColor: systemColor }}
                 className={cn(
                   "relative size-5.5 rounded-full ring-offset-2 ring-offset-card transition-shadow",
                   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                  selected ? "ring-2 ring-foreground/70" : "hover:ring-2 hover:ring-foreground/25",
+                  value === null ? "ring-2 ring-foreground/70" : "hover:ring-2 hover:ring-foreground/25",
                 )}
               >
                 {/* “跟随系统”用字母 A 标出（Auto），与预设色区分。 */}
-                {swatch.value === null && (
-                  <span className="absolute inset-0 flex items-center justify-center text-[10px] font-semibold text-white">
-                    A
-                  </span>
-                )}
+                <span className="absolute inset-0 flex items-center justify-center text-[10px] font-semibold text-white">
+                  A
+                </span>
               </button>
             </Tooltip>
-          );
-        })}
-        <CustomSwatch selected={custom} open={open} color={value} onClick={() => setOpen(!open)} />
-      </div>
-      {open && (
-        <ColorPicker
-          value={value ?? system?.light ?? "#005FB8"}
-          onPreview={onPreview}
-          onChange={onChange}
+          }
+          custom={<CustomSwatch selected={custom} open={open} color={value} onClick={() => setOpen(!open)} />}
         />
-      )}
-    </>
+      </div>
+    </SettingRow>
+  );
+}
+
+// ---- 色环（强调色、托盘图标颜色）的外观参数（px），可直接调整 ----
+/** 色环整体直径。 */
+const ORBIT_SIZE = 128;
+/** 色点中心到圆心的距离。 */
+const ORBIT_RADIUS = 52;
+/** 中心圆直径。 */
+const ORBIT_CORE = 42;
+/** 预设色色点直径。 */
+const ORBIT_DOT = 16;
+/** 选中色点的放大倍数。 */
+const ORBIT_SELECTED_SCALE = 1.35;
+
+/**
+ * 色环上每个位置放什么：数字为预设色列表的下标，`"system"` 为“跟随系统”，`"custom"` 为“自定义”。
+ * 从正上方开始顺时针等分排列，数组长度就是位置数。
+ */
+type OrbitSlot = number | "system" | "custom";
+
+/** 强调色：12 个位置，下标 6 在正下方，“跟随系统”在右下，“自定义”在正下方。 */
+const ACCENT_SLOTS: OrbitSlot[] = [0, 1, 2, 3, 4, "system", "custom", 5, 6, 7, 8, 9];
+
+/** 第 `slot` 个位置（共 `count` 个）的 transform：转到对应角度、沿半径推出去，再转回来让内容保持正立。 */
+function orbitAt(slot: number, count: number, scale = 1): string {
+  const deg = (slot * 360) / count;
+  return `rotate(${deg}deg) translateY(-${ORBIT_RADIUS}px) rotate(${-deg}deg) scale(${scale})`;
+}
+
+/**
+ * 色环：预设色、“跟随系统”和“自定义”排成一圈，中心圆显示当前颜色。
+ * 预设色可点击或沿环拖动选择，拖动时只预览，松开才保存。
+ */
+function HueOrbit({
+  presets,
+  slots,
+  value,
+  current,
+  glow,
+  outlined = false,
+  onPreview,
+  onChange,
+  system,
+  custom,
+}: {
+  presets: { value: string; label: string }[];
+  slots: OrbitSlot[];
+  value: string | null;
+  /** 中心圆的背景（含跟随系统、自定义），可以是渐变。 */
+  current: string;
+  /** 中心圆光晕的颜色；不传则没有光晕。 */
+  glow?: string;
+  /** 色点、中心圆加细边框，白色等浅色在浅色背景上也能看清。 */
+  outlined?: boolean;
+  onPreview: (accent: string) => void;
+  onChange: (accent: string) => void;
+  system: ReactNode;
+  custom: ReactNode;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const coreRef = useRef<HTMLSpanElement>(null);
+  const dragging = useRef<string | null>(null);
+
+  // 换色时中心圆轻弹一下。
+  useEffect(() => {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    coreRef.current?.animate([{ scale: "1" }, { scale: "1.12" }, { scale: "1" }], {
+      duration: 320,
+      easing: "cubic-bezier(.3,1.5,.5,1)",
+    });
+  }, [current]);
+
+  // 按指针所在角度选最近的位置；落在“跟随系统”“自定义”的位置上时保持上一个预设色。
+  const pick = (e: React.PointerEvent) => {
+    const box = ref.current!.getBoundingClientRect();
+    const deg = (Math.atan2(e.clientX - box.left - box.width / 2, box.top + box.height / 2 - e.clientY) * 180) / Math.PI;
+    const n = slots.length;
+    const item = slots[((Math.round((deg * n) / 360) % n) + n) % n];
+    if (typeof item !== "number") return;
+    const next = presets[item].value;
+    if (next !== dragging.current) onPreview(next);
+    dragging.current = next;
+  };
+
+  return (
+    <div
+      ref={ref}
+      className="relative shrink-0 cursor-grab touch-none rounded-full active:cursor-grabbing"
+      style={{ width: ORBIT_SIZE, height: ORBIT_SIZE }}
+      onPointerDown={(e) => {
+        e.currentTarget.setPointerCapture(e.pointerId);
+        dragging.current = value;
+        pick(e);
+      }}
+      onPointerMove={(e) => dragging.current !== null && e.buttons === 1 && pick(e)}
+      onPointerUp={() => {
+        if (dragging.current) onChange(dragging.current);
+        dragging.current = null;
+      }}
+    >
+      <span
+        ref={coreRef}
+        aria-hidden
+        className={cn(
+          "absolute top-1/2 left-1/2 rounded-full transition-[background,box-shadow] duration-250",
+          outlined && "border border-border",
+        )}
+        style={{
+          width: ORBIT_CORE,
+          height: ORBIT_CORE,
+          margin: -ORBIT_CORE / 2,
+          // 背景只铺到边框内侧，免得浅色从半透明边框透出来形成毛边。
+          background: `${current} padding-box`,
+          boxShadow: glow ? `0 6px 18px -4px color-mix(in srgb, ${glow} 70%, transparent)` : undefined,
+        }}
+      />
+      {slots.map((item, slot) => {
+        if (typeof item !== "number") {
+          // “跟随系统”“自定义”自己处理点击，不参与拖动选色。
+          return (
+            <span
+              key={item}
+              className="absolute top-1/2 left-1/2 -m-[11px] flex"
+              style={{ transform: orbitAt(slot, slots.length) }}
+              onPointerDown={(e) => e.stopPropagation()}
+            >
+              {item === "system" ? system : custom}
+            </span>
+          );
+        }
+        const preset = presets[item];
+        const selected = value === preset.value;
+        return (
+          <Tooltip key={preset.value} content={preset.label}>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={selected}
+              aria-label={preset.label}
+              // 鼠标选色由外层的指针事件处理；这里只响应键盘（Enter / 空格）。
+              onClick={(e) => e.detail === 0 && onChange(preset.value)}
+              className={cn(
+                "absolute top-1/2 left-1/2 rounded-full",
+                outlined && "border border-border bg-clip-padding",
+                "transition-[transform,box-shadow] duration-350 ease-[cubic-bezier(.3,1.5,.5,1)]",
+                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              )}
+              style={{
+                width: ORBIT_DOT,
+                height: ORBIT_DOT,
+                margin: -ORBIT_DOT / 2,
+                backgroundColor: preset.value,
+                transform: orbitAt(slot, slots.length, selected ? ORBIT_SELECTED_SCALE : 1),
+                // 选中环用前景色，白色、黑色预设在任意背景上也看得见。
+                boxShadow: selected
+                  ? `0 0 0 2px var(--card), 0 0 0 3.5px ${outlined ? "var(--foreground)" : preset.value}`
+                  : undefined,
+              }}
+            />
+          </Tooltip>
+        );
+      })}
+    </div>
   );
 }
 
@@ -205,8 +375,7 @@ export const TRAY_STYLES: SelectOption<TrayStyle>[] = [
 ];
 
 /** 托盘图标颜色：`null` 跟随任务栏（深色任务栏为白色，浅色为黑色）。偏亮的颜色在深色任务栏上更清楚。 */
-const TRAY_COLORS: { value: string | null; label: string }[] = [
-  { value: null, label: t.settings.trayColorAuto },
+const TRAY_COLORS: { value: string; label: string }[] = [
   { value: "#FFFFFF", label: t.colors.white },
   { value: "#000000", label: t.colors.black },
   { value: "#60CDFF", label: t.colors.blue },
@@ -217,106 +386,75 @@ const TRAY_COLORS: { value: string | null; label: string }[] = [
   { value: "#C8A2FF", label: t.colors.purple },
 ];
 
-/** 与 `tray/glyph.rs` 中的字符一致。 */
-function trayGlyph(style: TrayStyle, volume: number, muted: boolean): string {
-  if (muted && (style === "speaker" || style === "number")) return "\uE74F";
-  switch (style) {
-    case "headphones":
-      return "\uE7F6";
-    case "note":
-      return "\uEC4F";
-    case "number":
-      return String(Math.round(volume * 100));
-    default: {
-      const percent = Math.round(volume * 100);
-      if (percent === 0) return "\uE992";
-      return percent <= 33 ? "\uE993" : percent <= 66 ? "\uE994" : "\uE995";
-    }
-  }
-}
+/** “跟随任务栏”的色块：左上白、右下黑。分界留 2% 过渡，避免斜线锯齿。 */
+const TRAY_AUTO_BACKGROUND = "linear-gradient(135deg, #FFFFFF 0 49%, #1C1C1C 51% 100%)";
 
-/** 在深色、浅色两种任务栏背景上预览托盘图标。 */
-function TrayPreview({ style, color }: { style: TrayStyle; color: string | null }) {
-  const master = useAudioStore((s) => s.snapshot?.device?.master);
-  const volume = master?.volume ?? 0.5;
-  const muted = master?.muted ?? false;
-  const text = trayGlyph(style, volume, muted);
-  const dim = muted && (style === "headphones" || style === "note");
-  return (
-    <div aria-hidden className="flex gap-1.5">
-      {[
-        { bg: "#1C1C1C", auto: "#FFFFFF" },
-        { bg: "#EEEEEE", auto: "#000000" },
-      ].map((bar) => (
-        <span
-          key={bar.bg}
-          style={{ backgroundColor: bar.bg, color: color ?? bar.auto }}
-          className="flex h-7 w-9 items-center justify-center rounded-md border border-border"
-        >
-          <span
-            style={{
-              fontFamily:
-                style === "number" && !muted
-                  ? '"Segoe UI", sans-serif'
-                  : '"Segoe Fluent Icons", "Segoe MDL2 Assets"',
-              opacity: dim ? 0.35 : 1,
-            }}
-            className={style === "number" && !muted ? "text-[11px] font-semibold" : "text-base"}
-          >
-            {text}
-          </span>
-        </span>
-      ))}
-    </div>
-  );
-}
+/** 托盘图标颜色：按白 → 蓝 → 紫 → 红 →（跟随任务栏、自定义）→ 橙 → 黄 → 绿 → 黑排成一圈，共 10 个位置。 */
+const TRAY_SLOTS: OrbitSlot[] = [0, 2, 7, 6, "system", "custom", 5, 4, 3, 1];
 
-/** 托盘图标颜色色块，第一个（A）跟随任务栏。 */
-function TrayColorPicker({
+/**
+ * 托盘图标颜色设置行：右侧为色环（预设色、跟随任务栏、自定义颜色），自定义取色器展开在下方。
+ */
+function TrayColorSetting({
   value,
+  isDefault,
+  onReset,
   onChange,
   onPreview,
 }: {
   value: string | null;
+  isDefault: boolean;
+  onReset: () => void;
   onChange: (color: string | null) => void;
   onPreview: (color: string) => void;
 }) {
   const custom = value !== null && !TRAY_COLORS.some((s) => s.value === value);
   const [open, setOpen] = useState(false);
   return (
-    <>
-      <div role="radiogroup" aria-label={t.settings.trayColorLabel} className="mt-1.5 flex flex-wrap gap-1.5">
-        {TRAY_COLORS.map((swatch) => {
-          const selected = value === swatch.value;
-          return (
-            <Tooltip key={swatch.label} content={swatch.label}>
+    <SettingRow
+      icon={Paintbrush}
+      title={t.settings.trayColor}
+      isDefault={isDefault}
+      onReset={onReset}
+      // 托盘图标在保存后才重绘；拖动期间只更新色环中心的颜色。
+      below={open && <ColorPicker value={value ?? "#FFFFFF"} onPreview={onPreview} onChange={onChange} />}
+    >
+      <div role="radiogroup" aria-label={t.settings.trayColorLabel}>
+        <HueOrbit
+          presets={TRAY_COLORS}
+          slots={TRAY_SLOTS}
+          value={value}
+          current={value ?? TRAY_AUTO_BACKGROUND}
+          outlined
+          onPreview={onPreview}
+          onChange={(color) => {
+            setOpen(false);
+            onChange(color);
+          }}
+          system={
+            <Tooltip content={t.settings.trayColorAuto}>
               <button
                 type="button"
                 role="radio"
-                aria-checked={selected}
-                aria-label={swatch.label}
+                aria-checked={value === null}
+                aria-label={t.settings.trayColorAuto}
                 onClick={() => {
                   setOpen(false);
-                  onChange(swatch.value);
+                  onChange(null);
                 }}
-                style={{
-                  background:
-                    swatch.value ?? "linear-gradient(135deg, #FFFFFF 0 50%, #1C1C1C 50% 100%)",
-                }}
+                style={{ background: `${TRAY_AUTO_BACKGROUND} padding-box` }}
                 className={cn(
                   "relative size-5.5 rounded-full border border-border ring-offset-2 ring-offset-card transition-shadow",
                   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                  selected ? "ring-2 ring-foreground/70" : "hover:ring-2 hover:ring-foreground/25",
+                  value === null ? "ring-2 ring-foreground/70" : "hover:ring-2 hover:ring-foreground/25",
                 )}
               />
             </Tooltip>
-          );
-        })}
-        <CustomSwatch selected={custom} open={open} color={value} onClick={() => setOpen(!open)} />
+          }
+          custom={<CustomSwatch selected={custom} open={open} color={value} onClick={() => setOpen(!open)} />}
+        />
       </div>
-      {/* 托盘图标在保存后才重绘；拖动期间只更新下方的预览。 */}
-      {open && <ColorPicker value={value ?? "#FFFFFF"} onPreview={onPreview} onChange={onChange} />}
-    </>
+    </SettingRow>
   );
 }
 
@@ -971,18 +1109,12 @@ export function SettingsPage({
                 onChange={(theme) => save({ theme })}
               />
             </SettingRow>
-            <SettingRow
-              icon={Palette}
-              title={t.settings.accent}
+            <AccentSetting
+              value={s.accent}
               isDefault={isDefault("accent")}
               onReset={() => reset("accent")}
-              below={
-                <AccentPicker
-                  value={s.accent}
-                  onChange={(accent) => save({ accent })}
-                  onPreview={(accent) => preview({ accent })}
-                />
-              }
+              onChange={(accent) => save({ accent })}
+              onPreview={(accent) => preview({ accent })}
             />
             <UpdateCheckSetting />
           </SettingsGroup>
@@ -1209,24 +1341,12 @@ export function SettingsPage({
                   onChange={(trayStyle) => save({ trayStyle })}
                 />
               </SettingRow>
-              <SettingRow
-                icon={Paintbrush}
-                title={t.settings.trayColor}
+              <TrayColorSetting
+                value={s.trayColor}
                 isDefault={isDefault("trayColor")}
                 onReset={() => reset("trayColor")}
-                below={
-                  <>
-                    <TrayColorPicker
-                      value={s.trayColor}
-                      onChange={(trayColor) => save({ trayColor })}
-                      onPreview={(trayColor) => preview({ trayColor })}
-                    />
-                    <div className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
-                      <TrayPreview style={s.trayStyle} color={s.trayColor} />
-                      {t.settings.trayPreview}
-                    </div>
-                  </>
-                }
+                onChange={(trayColor) => save({ trayColor })}
+                onPreview={(trayColor) => preview({ trayColor })}
               />
             </SettingsGroup>
             <SettingsGroup label={t.settings.groups.wheel}>

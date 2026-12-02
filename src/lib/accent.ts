@@ -2,15 +2,17 @@ import { useEffect, useState } from "react";
 import { type AccentColors, commands, events } from "@/bindings";
 import { t } from "@/lib/strings";
 
-/** 可手动选择的强调色（Windows 个性化设置中的常用色）。 */
+/** 可手动选择的强调色（Windows 个性化设置中的常用色），按色相排成一圈。 */
 export const ACCENT_PRESETS: { value: string; label: string }[] = [
   { value: "#0063B1", label: t.colors.blue },
+  { value: "#6B69D6", label: t.colors.indigo },
   { value: "#744DA9", label: t.colors.purple },
   { value: "#C239B3", label: t.colors.pink },
+  { value: "#EA005E", label: t.colors.rose },
   { value: "#E81123", label: t.colors.red },
-  { value: "#CA5010", label: t.colors.orange },
   { value: "#107C10", label: t.colors.green },
   { value: "#038387", label: t.colors.teal },
+  { value: "#0099BC", label: t.colors.sky },
   { value: "#515C6B", label: t.colors.gray },
 ];
 

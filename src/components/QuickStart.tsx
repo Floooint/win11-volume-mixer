@@ -9,7 +9,6 @@ import {
   PanelTop,
   Monitor,
   Mouse,
-  Palette,
   Shapes,
   SlidersVertical,
   SunMoon,
@@ -31,7 +30,7 @@ import {
   Switch,
 } from "@/components/SettingControls";
 import {
-  AccentPicker,
+  AccentSetting,
   AutostartSetting,
   MAX_WHEEL_STEP,
   MIN_WHEEL_STEP,
@@ -256,16 +255,10 @@ function StepContent({ step }: { step: Step }) {
                 onChange={(theme) => save({ theme })}
               />
             </SettingRow>
-            <SettingRow
-              icon={Palette}
-              title={t.settings.accent}
-              below={
-                <AccentPicker
-                  value={s.accent}
-                  onChange={(accent) => save({ accent })}
-                  onPreview={(accent) => preview({ accent })}
-                />
-              }
+            <AccentSetting
+              value={s.accent}
+              onChange={(accent) => save({ accent })}
+              onPreview={(accent) => preview({ accent })}
             />
           </SettingsGroup>
         </>

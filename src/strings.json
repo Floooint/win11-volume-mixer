@@ -52,7 +52,10 @@
     "purple": "紫",
     "pink": "粉",
     "teal": "青",
-    "gray": "灰"
+    "gray": "灰",
+    "indigo": "靛蓝",
+    "rose": "玫红",
+    "sky": "天蓝"
   },
 
   "names": {
@@ -317,7 +320,6 @@
     "trayColor": "图标颜色",
     "trayColorLabel": "托盘图标颜色",
     "trayColorAuto": "跟随任务栏",
-    "trayPreview": "预览：深色 / 浅色任务栏",
     "taskbarWheel": "[b]任务栏滚轮调节音量（推荐开启）[/]",
     "taskbarWheelHelp": "开启时能在任务栏上用鼠标滚轮调节音量\n[danger][b]部分应用和游戏在前台时需点击任务栏[/][/]",
     "wheelStep": "每格音量",
