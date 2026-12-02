@@ -308,12 +308,14 @@ function HueOrbit({
       className="relative shrink-0 cursor-grab touch-none rounded-full active:cursor-grabbing"
       style={{ width: ORBIT_SIZE, height: ORBIT_SIZE }}
       onPointerDown={(e) => {
+        if (e.button !== 0) return;
         e.currentTarget.setPointerCapture(e.pointerId);
         dragging.current = value;
         pick(e);
       }}
       onPointerMove={(e) => dragging.current !== null && e.buttons === 1 && pick(e)}
-      onPointerUp={() => {
+      // 松手释放捕获和意外丢失捕获（如拖动中窗口失焦）都在这里结束，保证预览的颜色会被保存（同 ColorPicker）。
+      onLostPointerCapture={() => {
         if (dragging.current) onChange(dragging.current);
         dragging.current = null;
       }}

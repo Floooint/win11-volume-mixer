@@ -136,7 +136,13 @@ pub fn run() {
     let app = tauri::Builder::default()
         // 必须第一个注册：重复启动时唤起已有窗口，新进程随即退出。
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
-            window::show(app, tray::rect(app));
+            // 回调在插件窗口过程（WM_COPYDATA）中执行，不能在这里创建 WebView（见 `tray/wheel.rs`），
+            // 先转到异步任务，再投递回事件循环。
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move {
+                let handle = app.clone();
+                let _ = app.run_on_main_thread(move || window::show(&handle, tray::rect(&handle)));
+            });
         }))
         .plugin(tauri_plugin_autostart::Builder::new().build())
         .manage(window::WindowState::default())

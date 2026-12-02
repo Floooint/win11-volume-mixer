@@ -91,6 +91,8 @@ export function ColorPicker({
 }) {
   const [hsv, setHsv] = useState(() => hexToHsv(value));
   const [text, setText] = useState(value);
+  /** 输入框里输入过有效颜色（已预览），还没保存。 */
+  const textPreviewed = useRef(false);
   const color = hsvToHex(hsv);
   // 外部值变化（如恢复默认、点了预设色）时同步；拖动产生的变化与当前颜色相同，不会重置色相。
   useEffect(() => {
@@ -157,11 +159,21 @@ export function ColorPicker({
             const next = e.target.value.startsWith("#") ? e.target.value : `#${e.target.value}`;
             setText(next.toUpperCase());
             if (HEX.test(next)) {
+              textPreviewed.current = true;
               setHsv(hexToHsv(next));
               onPreview?.(next.toUpperCase());
             }
           }}
-          onBlur={() => (HEX.test(text) ? onChange(text) : setText(color))}
+          onBlur={() => {
+            const previewed = textPreviewed.current;
+            textPreviewed.current = false;
+            if (HEX.test(text)) return onChange(text);
+            setText(color);
+            // 先输入过有效颜色（已预览）再改成无效值时，保存最后预览的颜色，与拖动松手一致；
+            // 否则预览值只留在界面上，之后保存其他设置时会被顺带写入。
+            // 不能和 `value` 比较：预览已经改了设置，`value` 就是预览的颜色。
+            if (previewed) onChange(color);
+          }}
           onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
           className={cn(
             "h-7 w-24 rounded-md border border-input bg-background px-2 font-mono text-xs select-text",

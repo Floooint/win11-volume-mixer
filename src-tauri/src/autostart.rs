@@ -152,7 +152,8 @@ fn command_path(command: &str) -> Option<PathBuf> {
     let path = if let Some(rest) = command.strip_prefix('"') {
         rest.split('"').next()?
     } else {
-        match command.to_lowercase().find(".exe") {
+        // 只把 ASCII 转小写：完整的 `to_lowercase` 会改变部分字符（如 `İ`）的字节长度，位置对不上原字符串。
+        match command.to_ascii_lowercase().find(".exe") {
             Some(end) => &command[..end + 4],
             None => command,
         }
@@ -254,6 +255,11 @@ mod tests {
             Some(PathBuf::from(r"D:\tools\app.exe"))
         );
         assert_eq!(command_path("  "), None);
+        assert_eq!(
+            command_path(r"C:\Users\İsmail\app.EXE "),
+            Some(PathBuf::from(r"C:\Users\İsmail\app.EXE")),
+            "İ 转小写后字节数会变"
+        );
     }
 
     #[test]

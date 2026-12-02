@@ -55,7 +55,46 @@ function sortApps(apps: AppAudio[]): AppAudio[] {
   );
 }
 
+/** 系统音量在“正在写入”记录中的键；应用用 AppId。 */
+const MASTER = "\0master";
+
 export const useAudioStore = create<AudioState>((set, get) => {
+  /**
+   * 正在写入（命令还没返回）的字段，按“目标 + 字段”计数。
+   * 这期间后端可能因为其他变化（如应用开始播放）推来读取于写入之前的旧值，
+   * 而写入成功后后端不再推送，旧值会一直留在界面上；所以这些字段保留本地值。
+   */
+  const inFlight = new Map<string, number>();
+  const flightKey = (target: string, field: keyof VolumeState) => `${target}\n${field}`;
+  const keepPending = (target: string, incoming: VolumeState, local?: VolumeState) => {
+    if (!local) return incoming;
+    const keep = (field: keyof VolumeState) => inFlight.has(flightKey(target, field));
+    if (!keep("volume") && !keep("muted")) return incoming;
+    return {
+      volume: keep("volume") ? local.volume : incoming.volume,
+      muted: keep("muted") ? local.muted : incoming.muted,
+    };
+  };
+  /** 用后端的新快照替换本地快照，正在写入的字段保留本地值。 */
+  const mergeSnapshot = (incoming: AudioSnapshot, local: AudioSnapshot | null): AudioSnapshot => {
+    if (!local || inFlight.size === 0) return incoming;
+    const device =
+      incoming.device && local.device?.id === incoming.device.id
+        ? {
+            ...incoming.device,
+            master: keepPending(MASTER, incoming.device.master, local.device.master),
+          }
+        : incoming.device;
+    const localApps = new Map(local.apps.map((a) => [a.appId, a.volume]));
+    const apps = incoming.apps.map((a) => {
+      const volume = keepPending(a.appId, a.volume, localApps.get(a.appId));
+      return volume === a.volume ? a : { ...a, volume };
+    });
+    return { ...incoming, device, apps };
+  };
+  const setSnapshot = (snapshot: AudioSnapshot) =>
+    set((state) => ({ snapshot: mergeSnapshot(snapshot, state.snapshot) }));
+
   const update = (fn: (s: AudioSnapshot) => AudioSnapshot) =>
     set((state) => (state.snapshot ? { snapshot: fn(state.snapshot) } : state));
 
@@ -73,32 +112,55 @@ export const useAudioStore = create<AudioState>((set, get) => {
     }));
 
   const applyUpsert = (app: AppAudio) =>
-    update((s) => ({
-      ...s,
-      apps: sortApps([...s.apps.filter((a) => a.appId !== app.appId), app]),
-    }));
+    update((s) => {
+      const local = s.apps.find((a) => a.appId === app.appId);
+      const volume = keepPending(app.appId, app.volume, local?.volume);
+      if (volume !== app.volume) app = { ...app, volume };
+      return { ...s, apps: sortApps([...s.apps.filter((a) => a.appId !== app.appId), app]) };
+    });
 
   const applyRemove = (appId: string) =>
     update((s) => ({ ...s, apps: s.apps.filter((a) => a.appId !== appId) }));
 
   const refresh = async () => {
     const result = await commands.getSnapshot();
-    if (result.status === "ok") set({ snapshot: result.data, loadError: null });
+    if (result.status === "ok") {
+      setSnapshot(result.data);
+      set({ loadError: null });
+    }
   };
 
   const load = async () => {
     const result = await commands.getSnapshot();
-    if (result.status === "ok") set({ snapshot: result.data, error: null, loadError: null });
-    else set({ loadError: result.error.message });
+    if (result.status === "ok") {
+      setSnapshot(result.data);
+      set({ error: null, loadError: null });
+    } else set({ loadError: result.error.message });
   };
 
   /**
    * 乐观更新：先改本地状态让界面立即响应，再调用后端。
    * 后端自身修改不推送事件（防回跳），所以失败时需要重新获取快照恢复真实状态。
    */
-  const run = async (optimistic: () => void, call: () => Promise<CommandResult>) => {
+  const run = async (
+    targets: string[],
+    field: keyof VolumeState,
+    optimistic: () => void,
+    call: () => Promise<CommandResult>,
+  ) => {
+    const keys = targets.map((t) => flightKey(t, field));
+    keys.forEach((k) => inFlight.set(k, (inFlight.get(k) ?? 0) + 1));
     optimistic();
-    const result = await call();
+    let result: CommandResult;
+    try {
+      result = await call();
+    } finally {
+      keys.forEach((k) => {
+        const n = (inFlight.get(k) ?? 1) - 1;
+        if (n > 0) inFlight.set(k, n);
+        else inFlight.delete(k);
+      });
+    }
     if (result.status === "error") {
       set({ error: result.error.message });
       await refresh();
@@ -114,8 +176,20 @@ export const useAudioStore = create<AudioState>((set, get) => {
     connect: () => {
       // 先订阅再获取快照，避免两者之间的变化丢失。
       const listeners = Promise.all([
-        events.audioSnapshot.listen((e) => set({ snapshot: e.payload })),
-        events.audioMaster.listen((e) => applyMaster(e.payload)),
+        events.audioSnapshot.listen((e) => setSnapshot(e.payload)),
+        events.audioMaster.listen((e) =>
+          update((s) =>
+            s.device
+              ? {
+                  ...s,
+                  device: {
+                    ...s.device,
+                    master: keepPending(MASTER, e.payload, s.device.master),
+                  },
+                }
+              : s,
+          ),
+        ),
         events.audioOutputs.listen((e) => update((s) => ({ ...s, outputs: e.payload }))),
         events.audioAppUpsert.listen((e) => applyUpsert(e.payload)),
         events.audioAppRemove.listen((e) => applyRemove(e.payload.appId)),
@@ -133,31 +207,43 @@ export const useAudioStore = create<AudioState>((set, get) => {
     },
     setMasterVolume: (volume) =>
       run(
+        [MASTER],
+        "volume",
         () => applyMaster({ volume }),
         () => commands.setMasterVolume(volume),
       ),
     setMasterMute: (muted) =>
       run(
+        [MASTER],
+        "muted",
         () => applyMaster({ muted }),
         () => commands.setMasterMute(muted),
       ),
     setAppVolume: (appId, volume) =>
       run(
+        [appId],
+        "volume",
         () => applyApp(appId, { volume }),
         () => commands.setAppVolume(appId, volume),
       ),
     setAppMute: (appId, muted) =>
       run(
+        [appId],
+        "muted",
         () => applyApp(appId, { muted }),
         () => commands.setAppMute(appId, muted),
       ),
     setGroupVolume: (apps, volume) =>
       run(
+        apps.map(([appId]) => appId),
+        "volume",
         () => apps.forEach(([appId, full]) => applyApp(appId, { volume: full * volume })),
         () => commands.setGroupVolume(apps, volume),
       ),
     setGroupMute: (appIds, muted) =>
       run(
+        appIds,
+        "muted",
         () => appIds.forEach((appId) => applyApp(appId, { muted })),
         () => commands.setGroupMute(appIds, muted),
       ),

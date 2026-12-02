@@ -736,6 +736,8 @@ pub struct Config {
     write: Mutex<()>,
     /// 启动时设置文件还不存在，即首次运行。
     first_run: bool,
+    /// 启动时设置文件存在但读不出来（见 `read_settings`）。这时不保存，以免用默认值覆盖它。
+    read_only: bool,
 }
 
 impl Config {
@@ -763,23 +765,16 @@ impl Config {
             _ => path.clone(),
         };
         eprintln!("[config] 设置文件：{:?}", path);
-        let mut settings: Settings = source
-            .as_ref()
-            .and_then(|p| fs::read_to_string(p).ok().map(|text| (p, text)))
-            .and_then(|(p, text)| {
-                let parsed = parse_lenient(&text);
-                if parsed.is_none() {
-                    // 保留原文件，之后保存设置时不会把用户的数据悄悄覆盖掉。
-                    let backup = p.with_extension("json.bad");
-                    eprintln!(
-                        "[config] 设置文件无法解析，使用默认值，原文件备份为 {}",
-                        backup.display()
-                    );
-                    let _ = fs::copy(p, backup);
-                }
-                parsed
-            })
-            .unwrap_or_default();
+        let (settings, read_only) = match source.as_deref().map(read_settings) {
+            Some(Ok(settings)) => (settings, false),
+            Some(Err(e)) => {
+                // 文件在却读不出来时用默认值启动，但不写回，免得把用户的设置覆盖掉。
+                eprintln!("[config] 无法读取设置文件，本次运行不保存设置：{e}");
+                (None, true)
+            }
+            None => (None, false),
+        };
+        let mut settings = settings.unwrap_or_default();
         settings = settings.normalized();
 
         // 仅用于对比测量，不写回文件。
@@ -795,6 +790,7 @@ impl Config {
             settings: Mutex::new(settings),
             write: Mutex::new(()),
             first_run,
+            read_only,
         }
     }
 
@@ -826,7 +822,11 @@ impl Config {
         let mut settings = self.get();
         f(&mut settings);
         let settings = settings.normalized();
-        let path = self.path.as_ref().ok_or_else(save_failed)?;
+        let path = self
+            .path
+            .as_ref()
+            .filter(|_| !self.read_only)
+            .ok_or_else(save_failed)?;
         let text = serde_json::to_string_pretty(&settings).map_err(|_| save_failed())?;
         if let Some(dir) = path.parent() {
             fs::create_dir_all(dir).map_err(|e| log_io(&e))?;
@@ -876,6 +876,46 @@ fn is_writable(dir: &Path) -> bool {
         let _ = fs::remove_file(&probe);
     }
     created
+}
+
+/// 读取并解析设置文件。文件不存在或无法解析时返回 `Ok(None)`（无法解析的原文件备份为 `.json.bad`）；
+/// 文件存在但读不出来时返回 `Err`。启动时文件可能正被杀毒软件或同步盘占用，所以失败后稍等重试几次。
+fn read_settings(p: &Path) -> std::io::Result<Option<Settings>> {
+    let mut attempt = 0;
+    let bytes = loop {
+        match fs::read(p) {
+            Ok(bytes) => break bytes,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) if attempt >= 4 => return Err(e),
+            Err(_) => {
+                attempt += 1;
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+        }
+    };
+    let backup = || {
+        // 保留原文件，之后保存设置时不会把用户的数据悄悄覆盖掉。
+        let backup = p.with_extension("json.bad");
+        eprintln!("[config] 原设置文件备份为 {}", backup.display());
+        let _ = fs::copy(p, backup);
+    };
+    // 旧版记事本保存时会加上 BOM，serde_json 不接受。
+    let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&bytes);
+    let text = match std::str::from_utf8(bytes) {
+        Ok(text) => std::borrow::Cow::Borrowed(text),
+        Err(_) => {
+            // 用其他编码（如 GBK）保存过：非 UTF-8 的部分（通常是中文别名）会变成乱码，其余设置保留。
+            eprintln!("[config] 设置文件不是 UTF-8 编码");
+            backup();
+            String::from_utf8_lossy(bytes)
+        }
+    };
+    let parsed = parse_lenient(&text);
+    if parsed.is_none() {
+        eprintln!("[config] 设置文件无法解析，使用默认值");
+        backup();
+    }
+    Ok(parsed)
 }
 
 /// 先写入同目录的临时文件并刷到磁盘，再替换原文件：中途崩溃或断电时原文件保持完整。
@@ -941,6 +981,55 @@ mod tests {
     }
 
     #[test]
+    fn 读取带bom或非utf8编码的设置文件() {
+        let dir = std::env::temp_dir().join(format!("volume-mixer-read-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(FILE_NAME);
+
+        fs::write(&path, b"\xEF\xBB\xBF{\"fontScale\":110}").unwrap();
+        let settings = read_settings(&path).unwrap().unwrap();
+        assert_eq!(settings.font_scale, 110);
+
+        // GBK 编码的“中”，其余设置仍然保留。
+        fs::write(&path, b"{\"fontScale\":110,\"x\":\"\xD6\xD0\"}").unwrap();
+        let settings = read_settings(&path).unwrap().unwrap();
+        assert_eq!(settings.font_scale, 110);
+        assert!(path.with_extension("json.bad").exists(), "原文件应当备份");
+
+        assert!(read_settings(&dir.join("missing.json")).unwrap().is_none());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn 设置文件被占用时不覆盖它() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = std::env::temp_dir().join(format!("volume-mixer-locked-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(FILE_NAME);
+        fs::write(&path, b"{\"fontScale\":110}").unwrap();
+
+        // 不允许共享读取，模拟杀毒软件或同步盘独占打开。
+        let lock = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&path)
+            .unwrap();
+        assert!(read_settings(&path).is_err());
+        drop(lock);
+
+        let config = Config {
+            path: Some(path.clone()),
+            settings: Mutex::new(Settings::default()),
+            write: Mutex::new(()),
+            first_run: false,
+            read_only: true,
+        };
+        assert!(config.update(|s| s.font_scale = 100).is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"{\"fontScale\":110}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn 多个线程同时保存时改动都不丢() {
         // 音频线程记录应用和设备、主线程保存界面上的修改，两边同时保存。设置文件写在临时目录。
         let dir = std::env::temp_dir().join(format!("volume-mixer-config-{}", std::process::id()));
@@ -951,6 +1040,7 @@ mod tests {
             settings: Mutex::new(Settings::default()),
             write: Mutex::new(()),
             first_run: false,
+            read_only: false,
         };
         const N: usize = 40;
         std::thread::scope(|scope| {

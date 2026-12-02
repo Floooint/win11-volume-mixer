@@ -246,6 +246,8 @@ impl State {
                 self.rebuild_device();
             }
             Msg::DefaultDeviceChanged => self.rebuild_device(),
+            // 之前打开设备失败（如开机时音频服务还没就绪），设备变化时重试。
+            Msg::OutputsChanged if self.device.is_none() => self.rebuild_device(),
             Msg::OutputsChanged | Msg::DeviceRenamed { .. } => {
                 self.refresh_outputs();
                 self.mark_dirty(false);
@@ -256,11 +258,9 @@ impl State {
 
     fn handle_command(&mut self, command: Command) {
         match command {
+            // 不改基准、不清待推送的变化：其他窗口和应用记录（`app_history`）还要靠下一次推送得知。
             Command::Snapshot(reply) => {
-                let snapshot = self.snapshot();
-                self.last = snapshot.clone();
-                self.pending.full = false;
-                let _ = reply.send(Ok(snapshot));
+                let _ = reply.send(Ok(self.snapshot()));
             }
             Command::SetMasterVolume(volume, reply) => {
                 let result = self.device().and_then(|d| Ok(d.set_master_volume(volume)?));
