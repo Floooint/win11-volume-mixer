@@ -259,7 +259,6 @@
     "fonts": { "bundled": "内置字体", "system": "系统字体" },
 
     "windowWidth": "窗口宽度",
-    "sizeValue": "{title} {value} {unit}，点击输入",
     "sizeInput": "{title}（{min}–{max} {unit}）",
     "windowMinHeight": "最小高度",
     "windowMinHeightHelp": "占屏幕高度的百分比，应用少时窗口也不低于这个高度",

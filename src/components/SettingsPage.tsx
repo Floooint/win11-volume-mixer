@@ -522,8 +522,7 @@ const PERCENT_STEP = 5;
 
 /**
  * 窗口尺寸设置（窗口宽度为像素，最小高度、最大高度为屏幕高度的百分比）：拖动时只更新显示的数字，松手后
- * 保存并调整窗口（键盘调节时 Radix 在按键松开时触发 `onValueCommit`）。点击数字可直接输入，回车或失焦
- * 确认，Esc 取消，↑ / ↓ 每次调 1。
+ * 保存并调整窗口（键盘调节时 Radix 在按键松开时触发 `onValueCommit`）。点击数字可直接输入，回车或失焦确认。
  */
 function SizeSetting({
   icon,
@@ -574,7 +573,17 @@ function SizeSetting({
         />
       }
     >
-      <SizeValue title={title} value={draft} min={min} max={max} unit={unit} onCommit={commit} />
+      <span className="flex items-center gap-1.5">
+        <NumberInput
+          label={fmt(t.settings.sizeInput, { title, min, max, unit })}
+          value={draft}
+          min={min}
+          max={max}
+          step={step}
+          onCommit={(next) => next !== null && commit(next)}
+        />
+        {unit}
+      </span>
     </SettingRow>
   );
 }
@@ -598,85 +607,6 @@ export function WidthSetting({
       max={MAX_WIDTH}
       onCommit={onCommit}
     />
-  );
-}
-
-/** 尺寸数字，点击后变为输入框（做法同主界面的音量数字）。 */
-function SizeValue({
-  title,
-  value,
-  min,
-  max,
-  unit,
-  onCommit,
-}: {
-  title: string;
-  value: number;
-  min: number;
-  max: number;
-  unit: string;
-  onCommit: (value: number) => void;
-}) {
-  const [draft, setDraft] = useState<string | null>(null);
-  // Esc 后让输入框失焦，由失焦统一结束；此标记让失焦时按“取消”处理。
-  const cancelled = useRef(false);
-  const clamp = (v: number) => Math.min(max, Math.max(min, v));
-
-  const finish = () => {
-    const parsed = Number.parseInt(draft ?? "", 10);
-    setDraft(null);
-    if (cancelled.current || Number.isNaN(parsed)) return;
-    onCommit(clamp(parsed));
-  };
-
-  if (draft !== null) {
-    return (
-      <span className="flex items-center gap-1 text-xs text-muted-foreground">
-        <input
-          autoFocus
-          aria-label={fmt(t.settings.sizeInput, { title, min, max, unit })}
-          inputMode="numeric"
-          maxLength={4}
-          value={draft}
-          onChange={(e) => setDraft(e.target.value.replace(/\D/g, ""))}
-          onFocus={(e) => e.currentTarget.select()}
-          onBlur={finish}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") e.currentTarget.blur();
-            if (e.key === "Escape") {
-              cancelled.current = true;
-              e.currentTarget.blur();
-            }
-            if (e.key === "ArrowUp" || e.key === "ArrowDown") {
-              e.preventDefault();
-              const current = Number.parseInt(draft, 10) || value;
-              setDraft(String(clamp(current + (e.key === "ArrowUp" ? 1 : -1))));
-            }
-          }}
-          className={cn(
-            "h-5 w-11 rounded border border-primary/60 bg-background px-1 text-right tabular-nums",
-            "text-foreground outline-none select-text focus-visible:ring-2 focus-visible:ring-ring",
-          )}
-        />
-        {unit}
-      </span>
-    );
-  }
-  return (
-    <button
-      type="button"
-      aria-label={fmt(t.settings.sizeValue, { title, value, unit })}
-      onClick={() => {
-        cancelled.current = false;
-        setDraft(String(value));
-      }}
-      className={cn(
-        "rounded px-1 text-xs whitespace-nowrap tabular-nums text-muted-foreground",
-        "hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-      )}
-    >
-      {value} {unit}
-    </button>
   );
 }
 

@@ -449,6 +449,25 @@ export function NumberInput({
   const [draft, setDraft] = useState(text(value));
   useEffect(() => setDraft(text(value)), [value]);
 
+  // 输入时滚轮按 `step` 增减（代替去掉的上下箭头），松手确认仍靠回车或失焦；未聚焦时滚轮照常滚动页面。
+  // React 的 onWheel 是被动监听，无法阻止页面滚动，所以直接挂原生监听。
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const el = input.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (document.activeElement !== el || e.deltaY === 0) return;
+      e.preventDefault();
+      setDraft((d) => {
+        const current = d.trim() === "" ? (value ?? min) : Number(d);
+        const base = Number.isFinite(current) ? current : (value ?? min);
+        return String(Math.min(max, Math.max(min, Math.round(base) + (e.deltaY < 0 ? step : -step))));
+      });
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [value, min, max, step]);
+
   const commit = () => {
     let next: number | null;
     if (draft.trim() === "") {
@@ -474,11 +493,15 @@ export function NumberInput({
       placeholder={placeholder}
       onChange={(e) => setDraft(e.target.value)}
       onBlur={commit}
+      ref={input}
       onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-      // 输入框有焦点时，滚动设置页的滚轮会被浏览器用来增减数值（悄悄改掉设置）。滚动时先失焦，
-      // 滚轮只用来滚动页面。
-      onWheel={(e) => e.currentTarget.blur()}
-      className="w-20 rounded-md border border-input bg-background px-2 py-1 text-right text-foreground placeholder:text-muted-foreground"
+      // 平时不显示边框和底色，看起来是普通数字；悬停时提示可编辑，获得焦点后才是完整的输入框。
+      className={cn(
+        "w-20 rounded-md border border-transparent bg-transparent px-2 py-1 text-right text-foreground placeholder:text-muted-foreground",
+        "transition-colors hover:border-input focus:border-input focus:bg-background",
+        // 去掉右侧的上下箭头。
+        "[appearance:textfield] [&::-webkit-inner-spin-button]:m-0 [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none",
+      )}
     />
   );
 }
