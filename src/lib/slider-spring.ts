@@ -89,7 +89,14 @@ export function useSliderSpring(
     motion.current = kind;
   };
 
-  useEffect(() => () => cancelAnimationFrame(frame.current), []);
+  // 卸载时停下并清掉状态：StrictMode 会卸载再挂载一次，状态留着的话 start 以为还在动画中，不再请求帧。
+  useEffect(
+    () => () => {
+      cancelAnimationFrame(frame.current);
+      motion.current = null;
+    },
+    [],
+  );
 
   return {
     /**
@@ -98,7 +105,9 @@ export function useSliderSpring(
      */
     to: (p: number, kind: SpringKind | null) => {
       target.current = p;
-      if (kind && on && !reducedMotion()) start(kind);
+      // 已经在目标上（如第一次显示）：直接画，不等下一帧。
+      if (p === shown.current && !motion.current) paint(p);
+      else if (kind && on && !reducedMotion()) start(kind);
       else if (motion.current) start("catchUp");
       else {
         shown.current = p;

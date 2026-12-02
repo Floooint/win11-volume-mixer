@@ -82,7 +82,14 @@ export function useElasticEdge(target: RefObject<HTMLElement | null>) {
     spring();
   };
 
-  useEffect(() => () => cancelAnimationFrame(frame.current), []);
+  // 卸载时清掉帧号：StrictMode 会卸载再挂载一次，帧号留着的话 spring 以为还在动画中，不再请求帧。
+  useEffect(
+    () => () => {
+      cancelAnimationFrame(frame.current);
+      frame.current = 0;
+    },
+    [],
+  );
 
   return {
     kick,
