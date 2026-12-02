@@ -203,7 +203,7 @@ export function VolumeRow({
         <div
           data-no-details
           className={cn(
-            "mt-1 flex items-center gap-1 transition-opacity",
+            "mt-row-inner flex items-center gap-1 transition-opacity",
             inactive && "opacity-60",
           )}
         >

@@ -23,21 +23,30 @@ function WindowShell({ children }: { children: ReactNode }) {
     if (font === "system") document.documentElement.dataset.font = "system";
     else delete document.documentElement.dataset.font;
   }, [font]);
-  // 圆角、字号、界面动效（见 src/index.css）。在绘制前应用，打开窗口时不闪默认外观。
-  // 圆角和字号只改主面板（CSS 里圆角按 data-window 区分；字号只在主窗口设置）。
+  // 圆角、字号、界面密度、滑块样式、界面动效（见 src/index.css）。在绘制前应用，打开窗口时不闪默认外观。
+  // 圆角、字号、密度、滑块样式只改主面板（CSS 按 data-window 区分；字号只在主窗口设置）。
   const corners = useSettingsStore((s) => s.settings?.corners ?? "standard");
   const fontScale = useSettingsStore((s) => s.settings?.fontScale ?? 100);
+  const density = useSettingsStore((s) => s.settings?.density ?? "standard");
+  const sliderStyle = useSettingsStore((s) => s.settings?.sliderStyle ?? "classic");
+  const sliderTrack = useSettingsStore((s) => s.settings?.sliderTrack ?? "standard");
   const motion = useSettingsStore((s) => s.settings?.motion ?? "full");
   useLayoutEffect(() => {
     const root = document.documentElement;
     if (corners === "standard") delete root.dataset.corners;
     else root.dataset.corners = corners;
+    if (density === "standard") delete root.dataset.density;
+    else root.dataset.density = density;
+    if (sliderStyle === "classic") delete root.dataset.slider;
+    else root.dataset.slider = sliderStyle;
+    if (sliderTrack === "standard") delete root.dataset.track;
+    else root.dataset.track = sliderTrack;
     if (root.dataset.window === "main") {
       root.style.setProperty("--font-scale", String(fontScale / 100));
     }
     if (motion === "full") delete root.dataset.motion;
     else root.dataset.motion = motion;
-  }, [corners, fontScale, motion]);
+  }, [corners, fontScale, density, sliderStyle, sliderTrack, motion]);
   useSettingsSync();
   useEffect(() => connect(), [connect]);
   useEffect(() => void loadSettings(), [loadSettings]);

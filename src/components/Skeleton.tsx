@@ -26,9 +26,9 @@ function VolumeRowSkeleton({ avatar, detail }: { avatar?: boolean; detail?: bool
             <Skeleton className="h-3 w-40" />
           </div>
         )}
-        <div className="mt-1 flex h-7 items-center gap-2.5">
+        <div className="mt-row-inner flex h-7 items-center gap-2.5">
           <Skeleton className="size-4 shrink-0 rounded-full" />
-          <Skeleton className="h-1 flex-1 rounded-full" />
+          <Skeleton className="h-(--volume-track) flex-1 rounded-full" />
         </div>
       </div>
     </div>
@@ -41,16 +41,16 @@ function VolumeRowSkeleton({ avatar, detail }: { avatar?: boolean; detail?: bool
  */
 export function MainPageSkeleton({ masterAtBottom }: { masterAtBottom: boolean }) {
   const master = (
-    <div className="mr-1 ml-3 rounded-xl border border-border bg-card px-3 py-3">
+    <div className="mr-1 ml-3 rounded-xl border border-border bg-card px-3 py-card">
       <VolumeRowSkeleton detail />
     </div>
   );
   return (
     <div role="status" aria-label={t.main.loading}>
       {!masterAtBottom && master}
-      <ul className={cn("flex flex-col gap-1 pr-1 pl-3", !masterAtBottom && "mt-2")}>
+      <ul className={cn("flex flex-col gap-row-gap pr-1 pl-3", !masterAtBottom && "mt-2")}>
         {[0, 1, 2].map((i) => (
-          <li key={i} className="px-2 py-2">
+          <li key={i} className="px-2 py-row">
             <VolumeRowSkeleton avatar />
           </li>
         ))}

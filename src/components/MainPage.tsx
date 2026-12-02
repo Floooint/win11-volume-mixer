@@ -328,7 +328,7 @@ function MasterSection({
           setOpen(!open);
         }}
         className={cn(
-          "relative isolate rounded-xl border border-border bg-card px-3 py-3 transition-colors",
+          "relative isolate rounded-xl border border-border bg-card px-3 py-card transition-colors",
           canPick && !quick && "cursor-pointer hover:border-primary/40",
         )}
       >
@@ -726,7 +726,7 @@ function AppItem({
         remember && alias && { label: t.common.resetName, action: `reset-name:${app.appId}` },
       ])}
       className={cn(
-        "group/app relative isolate rounded-lg px-2 py-2 transition-colors",
+        "group/app relative isolate rounded-lg px-2 py-row transition-colors",
         // 正在发声：浅色底，一眼就能找到。
         app.active ? "bg-primary/7 hover:bg-primary/11" : "hover:bg-accent/60",
       )}
@@ -874,7 +874,7 @@ function GroupItem({
         { label: t.main.dissolveGroup, action: `delete-group:${group.id}` },
       ])}
       className={cn(
-        "relative rounded-lg border border-border/70 px-2 py-2",
+        "relative rounded-lg border border-border/70 px-2 py-row",
         active && "bg-primary/5",
       )}
     >
@@ -960,7 +960,7 @@ function GroupItem({
             }}
             className="overflow-hidden"
           >
-            <ul className="flex flex-col gap-1 border-l border-border/70 pt-1 pl-2">
+            <ul className="flex flex-col gap-row-gap border-l border-border/70 pt-row-gap pl-2">
               <AnimatePresence initial={false} mode="popLayout">
                 {apps.map((app) => (
                   <AppItem
@@ -1536,7 +1536,7 @@ export function MainPage({ onOpenSettings }: { onOpenSettings: () => void }) {
                 // 切换输出设备时以设备为 key 重建，新设备的应用整体淡入（见下方注释）。
                 key={device?.id}
                 data-drop="list"
-                className="relative flex flex-col gap-1 pr-1 pl-3 motion-safe:animate-page-in"
+                className="relative flex flex-col gap-row-gap pr-1 pl-3 motion-safe:animate-page-in"
               >
                 {/* 拖动时在列表开头（倒序时在末尾）显示置顶区。 */}
                 {drag && !appsReversed && <PinnedDropZone drag={drag} />}

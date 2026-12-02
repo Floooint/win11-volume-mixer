@@ -1,7 +1,18 @@
 import * as SliderPrimitive from "@radix-ui/react-slider";
-import { type PointerEvent, type RefObject, useEffect, useRef, useState } from "react";
+import {
+  type PointerEvent,
+  type RefObject,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import { PILL_THUMB_LOOK } from "@/components/SettingControls";
+import { STRETCH_CLASS, useElasticEdge } from "@/lib/elastic";
+import { useSliderSpring } from "@/lib/slider-spring";
 import { cn } from "@/lib/utils";
 import { reducedMotion } from "@/lib/motion";
+import { useSettingsStore } from "@/stores/settings";
 
 /** 拖动时向后端发送的最小间隔，见 docs/architecture.md“Commands”。 */
 const SEND_INTERVAL_MS = 30;
@@ -11,6 +22,33 @@ const WHEEL_STEP = 0.02;
 
 /** 滚轮停止多久后视为一次调节结束。 */
 const WHEEL_END_MS = 250;
+
+/**
+ * 看得见的拖柄和填充所在的位置（0–1），由弹簧（src/lib/slider-spring.ts）逐帧写到滑块根元素的
+ * --vol-p 上。回弹越界的部分截掉，拖柄贴住轨道停下，越过的距离改由弹性边界把整条轨道往外带。
+ */
+const SHOWN_P = "clamp(0, var(--vol-p), 1)";
+
+/** 拖柄中心的横坐标：拖柄宽 `w`，不超出轨道，与 Radix 对拖柄的定位一致（同设置页的 `pillAt`）。 */
+const thumbX = (w: string) => `calc(${w} / 2 + ${SHOWN_P} * (100% - ${w}))`;
+
+/** 经典样式的拖柄直径（size-4），改动时同步修改。 */
+const CLASSIC_THUMB = "16px";
+
+/** 胶囊样式的拖柄宽度，随轨道粗细变化，见 src/index.css。 */
+const CAPSULE_THUMB = "var(--capsule-thumb)";
+
+/**
+ * 按住拖柄的手感（设置“按住变形”，开着时根元素才带 data-drag）：按下时很快缩小一点，
+ * 松手时按回弹曲线放大，略微越过原大小再落回，像按下又松开一颗按钮。只缩放，不变宽，不会越出轨道。
+ */
+const PRESS_LOOK = cn(
+  "motion-safe:transition-[scale] motion-safe:duration-[400ms] ease-[cubic-bezier(0.3,1.6,0.5,1)]",
+  "group-data-drag:scale-86 group-data-drag:duration-100 group-data-drag:ease-out",
+);
+
+/** 按下后指针移动超过这个距离（px）算拖动：拖柄改为紧跟指针，不再回弹。 */
+const DRAG_SLOP = 3;
 
 /** 外部值变化超过这个量（0–1）时滑过去，见 `VolumeSlider` 中的同步。 */
 const GLIDE_MIN = 0.05;
@@ -73,6 +111,31 @@ export function VolumeSlider({
   const [dragging, setDragging] = useState(false);
   const wheelEnd = useRef<ReturnType<typeof setTimeout> | null>(null);
   const rootRef = useRef<HTMLSpanElement>(null);
+  /** 设置“滑块样式”为胶囊：画法和设置页滑块一样，见下方。 */
+  const capsule = useSettingsStore((s) => s.settings?.sliderStyle === "capsule");
+  /** 设置“按住变形”：拖动时拖柄变形，见下方 group-data-drag。 */
+  const morph = useSettingsStore((s) => s.settings?.sliderPressMorph ?? true);
+  /** 设置“跟随圆角”：胶囊的圆角随“圆角”设置（--radius-pill），关闭时始终为圆形。 */
+  const round = useSettingsStore((s) => s.settings?.sliderFollowCorners ?? true) ? "rounded-pill" : "rounded-full";
+  const downX = useRef(0);
+
+  /** 到头后还往外调时轨道往外带一下，见 src/lib/elastic.ts。 */
+  const edge = useElasticEdge(rootRef);
+  /** 看得见的拖柄位置：点击轨道、滚轮调节时带回弹，见 src/lib/slider-spring.ts。 */
+  const spring = useSliderSpring(rootRef, "--vol-p", value, edge);
+  /** 本次按下后还没拖动：值变化时回弹。 */
+  const pressBounce = useRef(false);
+  /** 这次值变化来自滚轮。 */
+  const wheelBounce = useRef(false);
+
+  // 在绘制前更新，第一次显示时拖柄就在正确位置。
+  useLayoutEffect(() => {
+    const wheel = wheelBounce.current;
+    wheelBounce.current = false;
+    spring.to(local, pressBounce.current ? "bounce" : wheel ? "wheel" : null);
+    // spring 只读 ref。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [local]);
 
   // 回调放进 ref，滚轮监听只注册一次也能拿到最新的回调。
   const onChangeRef = useRef(onChange);
@@ -160,6 +223,8 @@ export function VolumeSlider({
     }
     if (pending.current !== null) emit(pending.current);
     adjusting.current = false;
+    pressBounce.current = false;
+    edge.release();
     setDragging(false);
     setSync((n) => n + 1);
     if (dirty.current) {
@@ -180,20 +245,23 @@ export function VolumeSlider({
       e.preventDefault();
       cancelAnimationFrame(glide.current);
       adjusting.current = true;
-      update(localRef.current + (e.deltaY < 0 ? WHEEL_STEP : -WHEEL_STEP));
+      wheelBounce.current = true;
+      const up = e.deltaY < 0;
+      if (localRef.current === (up ? 1 : 0)) edge.kick(up ? 1 : -1);
+      update(localRef.current + (up ? WHEEL_STEP : -WHEEL_STEP));
       if (wheelEnd.current) clearTimeout(wheelEnd.current);
       wheelEnd.current = setTimeout(finish, WHEEL_END_MS);
     };
     root.addEventListener("wheel", onWheel, { passive: false });
     return () => root.removeEventListener("wheel", onWheel);
-    // update、finish 只读 ref，无需作为依赖。
+    // update、finish、edge 只读 ref，无需作为依赖。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wheelAreaRef, scrollAreaRef]);
 
   return (
     <SliderPrimitive.Root
       ref={rootRef}
-      data-drag={dragging || undefined}
+      data-drag={(dragging && morph) || undefined}
       className={cn(
         // 高度即可点击范围：比轨道高得多，便于点中；与旁边的静音按钮等高。
         "group relative flex h-7 w-full cursor-pointer touch-none items-center select-none",
@@ -213,7 +281,19 @@ export function VolumeSlider({
         cancelAnimationFrame(glide.current);
         adjusting.current = true;
         setDragging(true);
+        pressBounce.current = true;
+        edge.press(e);
+        downX.current = e.clientX;
       }}
+      onPointerMove={(e) => {
+        if (pressBounce.current && Math.abs(e.clientX - downX.current) > DRAG_SLOP) {
+          pressBounce.current = false;
+          spring.follow();
+        }
+        // Radix 拖动时捕获了指针，拖到滑块外面也会收到。
+        edge.move(e);
+      }}
+      onKeyDown={(e) => edge.keyDown(e, localRef.current === 0, localRef.current === 1)}
       // Radix 只在数值变化时调用 onValueCommit：按下后没拖动、拖回原值，或拖动中窗口失焦
       // 丢失指针捕获时都不会调用，因此松开和丢失捕获时也要结束调节，否则之后一直忽略外部音量。
       onPointerUp={finish}
@@ -221,21 +301,76 @@ export function VolumeSlider({
       onValueChange={([v]) => update(v / 100)}
       onValueCommit={finish}
     >
-      <SliderPrimitive.Track className="relative h-1 grow overflow-hidden rounded-full bg-muted-foreground/25">
-        <SliderPrimitive.Range className="absolute h-full rounded-full bg-primary" />
-      </SliderPrimitive.Track>
+      {/*
+        看得见的轨道填充和拖柄都按 --vol-p 自己画（见上方弹簧），不用 Radix 的 Range 和拖柄位置，
+        点击时才能回弹；Radix 的拖柄不可见，只负责焦点、键盘和读屏。
+        弹性边界只平移看得见的部分（STRETCH_CLASS），根元素是点击区域，不动。
+      */}
+      {capsule ? (
+        // 胶囊：白色拖柄嵌在粗轨道里，浅色填充包住拖柄，左右缩进 6px、上下 3px。按住时见 PRESS_LOOK。
+        // 圆角见上方 `round`：拖柄与轨道同一个值，
+        // 直角、轻度时差别看不出来，标准、圆润时都是全圆。
+        <SliderPrimitive.Track
+          className={cn(
+            "relative h-(--volume-track) grow overflow-hidden bg-(--slider-rail)",
+            round,
+            STRETCH_CLASS,
+          )}
+        >
+          <span
+            style={{ width: `calc(${thumbX(CAPSULE_THUMB)} + ${CAPSULE_THUMB} / 2 - 3px)` }}
+            className={cn("absolute inset-y-0 left-0 bg-(--slider-fill)", round)}
+          />
+          <span
+            style={{ left: `calc(${thumbX(CAPSULE_THUMB)} - ${CAPSULE_THUMB} / 2)` }}
+            className="absolute inset-y-0 w-(--capsule-thumb)"
+          >
+            <span
+              className={cn(
+                "absolute inset-x-1.5 inset-y-[3px]",
+                round,
+                PILL_THUMB_LOOK,
+                PRESS_LOOK,
+              )}
+            />
+          </span>
+        </SliderPrimitive.Track>
+      ) : (
+        // 粗细随设置“轨道粗细”变化，见 src/index.css 的 --volume-track。填充只画到拖柄中心，
+        // 在最左边时被拖柄盖住，不会在拖柄左边露出一截。
+        <SliderPrimitive.Track
+          className={cn(
+            "relative h-(--volume-track) grow overflow-hidden rounded-full bg-muted-foreground/25",
+            STRETCH_CLASS,
+          )}
+        >
+          <span
+            style={{ width: thumbX(CLASSIC_THUMB) }}
+            className="absolute inset-y-0 left-0 rounded-full bg-primary"
+          />
+        </SliderPrimitive.Track>
+      )}
+      {!capsule && (
+        <span
+          aria-hidden
+          style={{ left: `calc(${thumbX(CLASSIC_THUMB)} - ${CLASSIC_THUMB} / 2)` }}
+          className={cn(
+            "pointer-events-none absolute top-1/2 size-4 -translate-y-1/2 rounded-full",
+            STRETCH_CLASS,
+            "before:absolute before:inset-0 before:rounded-full before:border-4 before:border-primary before:bg-background before:shadow-sm before:content-['']",
+            "group-hover:before:border-[3px]",
+            // 按住时的手感同 PRESS_LOOK（作用在伪元素上，所以单独写）；经典拖柄小，缩得多一点。
+            "motion-safe:before:transition-[border-width,scale] motion-safe:before:duration-[400ms] before:ease-[cubic-bezier(0.3,1.6,0.5,1)]",
+            "group-data-drag:before:scale-80 group-data-drag:before:duration-100 group-data-drag:before:ease-out",
+          )}
+        />
+      )}
       <SliderPrimitive.Thumb
         className={cn(
-          "relative block size-4 rounded-full",
-          "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-          // 看得见的拖柄画在 before 上：拖动时向两侧各撑宽 4px 成胶囊形，松手回弹。拖柄本身尺寸不变，
-          // Radix 按它定位，变宽不影响位置。
-          "before:absolute before:inset-0 before:rounded-full before:border-4 before:border-primary before:bg-background before:shadow-sm before:content-['']",
-          "hover:before:border-[3px]",
-          "motion-safe:before:transition-[border-width,inset] motion-safe:before:duration-300 before:ease-[cubic-bezier(0.3,1.45,0.5,1)]",
-          "group-data-drag:before:-inset-x-1 group-data-drag:before:border-[5px]",
-          // 不可见的扩展区域，拖柄实际可抓取范围为 32×32 px。
-          "after:absolute after:-inset-2 after:rounded-full after:content-['']",
+          "block focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+          STRETCH_CLASS,
+          // 与看得见的拖柄同宽，Radix 把它限制在轨道内的方式才和 thumbX 一致。
+          capsule ? cn("h-(--volume-track) w-(--capsule-thumb)", round) : "size-4 rounded-full",
         )}
       />
     </SliderPrimitive.Root>

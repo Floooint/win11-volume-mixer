@@ -18,6 +18,7 @@ import {
   ExternalLink,
   FoldVertical,
   FolderPlus,
+  GitCommitHorizontal,
   Hash,
   Heading,
   History,
@@ -42,6 +43,7 @@ import {
   Power,
   RefreshCw,
   RotateCcw,
+  Rows3,
   Settings as SettingsIcon,
   Shapes,
   SlidersHorizontal,
@@ -64,6 +66,9 @@ import {
   commands,
   events,
   type CornerStyle,
+  type Density,
+  type SliderStyle,
+  type TrackThickness,
   type FontMode,
   type MotionLevel,
   type PopupDirection,
@@ -506,6 +511,26 @@ const CORNERS: SelectOption<CornerStyle>[] = [
   { value: "round", label: t.settings.cornerStyles.round },
 ];
 
+/** 档位滑块从左到右由密到疏。 */
+const DENSITIES: SelectOption<Density>[] = [
+  { value: "compact", label: t.settings.densities.compact },
+  { value: "standard", label: t.settings.densities.standard },
+  { value: "spacious", label: t.settings.densities.spacious },
+  { value: "extraSpacious", label: t.settings.densities.extraSpacious },
+];
+
+const SLIDER_STYLES: SelectOption<SliderStyle>[] = [
+  { value: "classic", label: t.settings.sliderStyles.classic },
+  { value: "capsule", label: t.settings.sliderStyles.capsule },
+];
+
+/** 档位滑块从左到右由细到粗。 */
+const SLIDER_TRACKS: SelectOption<TrackThickness>[] = [
+  { value: "thin", label: t.settings.sliderTracks.thin },
+  { value: "standard", label: t.settings.sliderTracks.standard },
+  { value: "thick", label: t.settings.sliderTracks.thick },
+];
+
 /** 与后端 `config::FONT_SCALE_RANGE` 保持一致。 */
 const FONT_SCALE_RANGE = [90, 120] as const;
 
@@ -517,6 +542,9 @@ export const MAX_WHEEL_STEP = 100;
 const presets = (values: number[]): PresetOption[] =>
   values.map((value) => ({ value, label: String(value) }));
 export const WHEEL_STEP_PRESETS = presets([1, 2, 5, 10, 20]);
+
+/** 字号每 5% 一档，范围内的值都在档位上。 */
+const FONT_SCALE_PRESETS = presets([90, 95, 100, 105, 110, 115, 120]);
 
 /** 与后端 `SMART_SECONDS_RANGE` 保持一致。 */
 const MIN_SECONDS = 10;
@@ -848,7 +876,7 @@ function SystemSoundLinks() {
  */
 const PAGE_DEFAULTS: Partial<Record<PageKey, { keys: (keyof Settings)[]; note?: string }>> = {
   general: { keys: ["updateCheck"], note: t.settings.resetPageNotes.general },
-  appearance: { keys: ["theme", "font", "accent", "corners", "fontScale", "motion"] },
+  appearance: { keys: ["theme", "font", "accent", "corners", "fontScale", "density", "sliderStyle", "sliderTrack", "sliderFollowCorners", "sliderBounce", "sliderPressMorph", "motion"] },
   main: {
     keys: [
       "windowWidth",
@@ -1140,19 +1168,120 @@ export function SettingsPage({
                   onChange={(corners) => save({ corners })}
                 />
               </SettingRow>
-              <SizeSetting
+              <SettingRow
                 icon={ALargeSmall}
                 title={t.settings.fontScale}
                 help={t.settings.fontScaleHelp}
-                value={s.fontScale}
-                defaultValue={defaults?.fontScale}
-                min={FONT_SCALE_RANGE[0]}
-                max={FONT_SCALE_RANGE[1]}
-                step={PERCENT_STEP}
-                unit="%"
-                onCommit={(fontScale) => save({ fontScale })}
-                onPreview={(fontScale) => preview({ fontScale })}
-              />
+                isDefault={isDefault("fontScale")}
+                onReset={() => reset("fontScale")}
+                below={
+                  <PresetSlider
+                    label={t.settings.fontScale}
+                    value={s.fontScale}
+                    presets={FONT_SCALE_PRESETS}
+                    onChange={(fontScale) => fontScale !== null && save({ fontScale })}
+                  />
+                }
+              >
+                <span className="flex items-center gap-1.5">
+                  <NumberInput
+                    label={fmt(t.settings.sizeInput, {
+                      title: t.settings.fontScale,
+                      min: FONT_SCALE_RANGE[0],
+                      max: FONT_SCALE_RANGE[1],
+                      unit: "%",
+                    })}
+                    value={s.fontScale}
+                    min={FONT_SCALE_RANGE[0]}
+                    max={FONT_SCALE_RANGE[1]}
+                    step={PERCENT_STEP}
+                    onCommit={(fontScale) => fontScale !== null && save({ fontScale })}
+                  />
+                  %
+                </span>
+              </SettingRow>
+              <SettingRow
+                icon={Rows3}
+                title={t.settings.density}
+                help={t.settings.densityHelp}
+                isDefault={isDefault("density")}
+                onReset={() => reset("density")}
+              >
+                <NotchSlider
+                  label={t.settings.density}
+                  value={s.density}
+                  options={DENSITIES}
+                  onChange={(density) => save({ density })}
+                />
+              </SettingRow>
+              <SettingRow
+                icon={GitCommitHorizontal}
+                title={t.settings.sliderStyle}
+                help={t.settings.sliderStyleHelp}
+                isDefault={isDefault("sliderStyle")}
+                onReset={() => reset("sliderStyle")}
+                sub={
+                  <SubSettings>
+                    <SettingRow
+                      title={t.settings.sliderTrack}
+                      isDefault={isDefault("sliderTrack")}
+                      onReset={() => reset("sliderTrack")}
+                    >
+                      <NotchSlider
+                        label={t.settings.sliderTrack}
+                        value={s.sliderTrack}
+                        options={SLIDER_TRACKS}
+                        onChange={(sliderTrack) => save({ sliderTrack })}
+                      />
+                    </SettingRow>
+                    {s.sliderStyle === "capsule" && (
+                      <SettingRow
+                        title={t.settings.sliderFollowCorners}
+                        help={t.settings.sliderFollowCornersHelp}
+                        isDefault={isDefault("sliderFollowCorners")}
+                        onReset={() => reset("sliderFollowCorners")}
+                      >
+                        <Switch
+                          label={t.settings.sliderFollowCorners}
+                          checked={s.sliderFollowCorners}
+                          onChange={(sliderFollowCorners) => save({ sliderFollowCorners })}
+                        />
+                      </SettingRow>
+                    )}
+                    <SettingRow
+                      title={t.settings.sliderBounce}
+                      help={t.settings.sliderBounceHelp}
+                      isDefault={isDefault("sliderBounce")}
+                      onReset={() => reset("sliderBounce")}
+                    >
+                      <Switch
+                        label={t.settings.sliderBounce}
+                        checked={s.sliderBounce}
+                        onChange={(sliderBounce) => save({ sliderBounce })}
+                      />
+                    </SettingRow>
+                    <SettingRow
+                      title={t.settings.sliderPressMorph}
+                      help={t.settings.sliderPressMorphHelp}
+                      isDefault={isDefault("sliderPressMorph")}
+                      onReset={() => reset("sliderPressMorph")}
+                    >
+                      <Switch
+                        label={t.settings.sliderPressMorph}
+                        checked={s.sliderPressMorph}
+                        onChange={(sliderPressMorph) => save({ sliderPressMorph })}
+                      />
+                    </SettingRow>
+                  </SubSettings>
+                }
+              >
+                <Select
+                  label={t.settings.sliderStyle}
+                  value={s.sliderStyle}
+                  options={SLIDER_STYLES}
+                  onChange={(sliderStyle) => save({ sliderStyle })}
+                />
+              </SettingRow>
               <SettingRow
                 icon={WandSparkles}
                 title={t.settings.motion}

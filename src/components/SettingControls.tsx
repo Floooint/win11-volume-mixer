@@ -3,10 +3,12 @@ import * as SliderPrimitive from "@radix-ui/react-slider";
 import { Check, ChevronDown, type LucideIcon, X } from "lucide-react";
 import {
   createContext,
-  type CSSProperties,
+  type KeyboardEvent,
+  type PointerEvent,
   type ReactNode,
   useContext,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -19,6 +21,8 @@ import { Ripple } from "@/components/Ripple";
 import { RollingNumber } from "@/components/RollingNumber";
 import { Tooltip } from "@/components/Tooltip";
 import { ignoreNonPrimary } from "@/components/VolumeSlider";
+import { STRETCH_CLASS, useElasticEdge } from "@/lib/elastic";
+import { useSliderSpring } from "@/lib/slider-spring";
 import { plain } from "@/lib/rich-text";
 import { cn } from "@/lib/utils";
 import { fmt, t } from "@/lib/strings";
@@ -612,6 +616,28 @@ export function Select<T extends string>({
 /** 档位滑块的回弹曲线：滑块略微越过档位再落定。 */
 export const NOTCH_SPRING = "cubic-bezier(0.3, 1.45, 0.5, 1)";
 
+/** 没改外观的原生 range 拖柄宽度（px），用于弹性边界判断数值是否到头。 */
+const NATIVE_THUMB = 16;
+
+/**
+ * 原生 range 的弹性边界事件。浏览器拖动时自己捕获指针，拖出控件也会收到移动和松开；
+ * 不再另外调用 setPointerCapture，以免抢走它的捕获。`inset` 见 `useElasticEdge` 的 `move`。
+ */
+function nativeRangeEdge(
+  edge: ReturnType<typeof useElasticEdge>,
+  inset: number,
+  atMin: boolean,
+  atMax: boolean,
+) {
+  return {
+    onPointerDown: (e: PointerEvent) => e.button === 0 && edge.press(e),
+    onPointerMove: (e: PointerEvent) => edge.move(e, inset),
+    onPointerUp: edge.release,
+    onPointerCancel: edge.release,
+    onKeyDown: (e: KeyboardEvent) => edge.keyDown(e, atMin, atMax),
+  };
+}
+
 /**
  * 档位滑块：几个有先后顺序的选项（如慢 / 正常 / 快）排成一条，强调色的滑块吸附在选中的档位上。
  * 可点击、拖动或用方向键切换；用透明的原生 range 输入接收操作，键盘和读屏由浏览器处理。
@@ -632,8 +658,18 @@ export function NotchSlider<T extends string>({
     options.findIndex((option) => option.value === value),
   );
   const width = 100 / options.length;
+  const last = options.length - 1;
+  const box = useRef<HTMLSpanElement>(null);
+  const edge = useElasticEdge(box);
   return (
-    <span className="group relative inline-grid h-8 w-48 shrink-0 auto-cols-fr grid-flow-col rounded-md border border-input bg-background p-0.5 has-focus-visible:ring-2 has-focus-visible:ring-ring">
+    <span
+      ref={box}
+      className={cn(
+        "group relative inline-grid h-8 w-48 shrink-0 auto-cols-fr grid-flow-col rounded-md border border-input bg-background p-0.5 has-focus-visible:ring-2 has-focus-visible:ring-ring",
+        // 到头后还往外拖或按方向键时整个控件往外带一下，见 src/lib/elastic.ts。
+        STRETCH_CLASS,
+      )}
+    >
       <span
         aria-hidden
         style={{
@@ -661,12 +697,13 @@ export function NotchSlider<T extends string>({
       <input
         type="range"
         min={0}
-        max={options.length - 1}
+        max={last}
         step={1}
         value={index}
         aria-label={plain(label)}
         aria-valuetext={options[index]?.label}
         onChange={(e) => onChange(options[Number(e.target.value)].value)}
+        {...nativeRangeEdge(edge, NATIVE_THUMB / 2, index === 0, index === last)}
         // 和数字输入框一样：滚动设置页时不让滚轮改掉选项。
         onWheel={(e) => e.currentTarget.blur()}
         className="absolute inset-0 size-full cursor-pointer opacity-0"
@@ -682,8 +719,11 @@ export function NotchSlider<T extends string>({
  */
 const PILL_THUMB = 30;
 
-/** 看得见的白色拖柄：带阴影，像一颗按钮压在轨道上。 */
-const PILL_THUMB_LOOK = "rounded-full bg-(--slider-thumb) shadow-[0_1px_3px_rgb(0_0_0/0.25),0_0_0_0.5px_rgb(0_0_0/0.1)]";
+/**
+ * 看得见的白色拖柄：带阴影，像一颗按钮压在轨道上。不含圆角：设置页用全圆，主面板随“圆角”设置，
+ * 由使用处各自加。
+ */
+export const PILL_THUMB_LOOK = "bg-(--slider-thumb) shadow-[0_1px_3px_rgb(0_0_0/0.25),0_0_0_0.5px_rgb(0_0_0/0.1)]";
 
 /** 胶囊滑块上位置 `p`（0–1，可以是 CSS 表达式）处拖柄中心的横坐标。 */
 const pillAt = (p: number | string) => `calc(${PILL_THUMB / 2}px + ${p} * (100% - ${PILL_THUMB}px))`;
@@ -696,6 +736,37 @@ function PillFill({ p }: { p: number | string }) {
       style={{ width: `calc(${pillAt(p)} + ${PILL_THUMB / 2}px)` }}
       className="absolute inset-y-0 left-0 rounded-full bg-(--slider-fill)"
     />
+  );
+}
+
+/** 胶囊滑块看得见的位置：弹簧写在 --pill-p 上，越过两端的部分截掉（改由弹性边界带出轨道）。 */
+const PILL_SHOWN = "clamp(0, var(--pill-p), 1)";
+
+/** 按下后指针移动超过这个距离（px）算拖动：拖柄改为紧跟指针，不再回弹。同主面板音量滑块。 */
+const DRAG_SLOP = 3;
+
+/**
+ * 胶囊滑块看得见的白色拖柄，比拖柄区域四周各小 3px。按住时很快缩小一点，松手回弹放大（同主面板音量滑块）；
+ * `pressed` 为表示按住的变体前缀，Tailwind 要看到完整类名，所以两种写法都列出来。
+ */
+function PillThumb({ p, pressed }: { p: string; pressed: "group-data-drag:" | "group-active:" }) {
+  return (
+    <span
+      aria-hidden
+      style={{ left: `calc(${pillAt(p)} - ${PILL_THUMB / 2}px)` }}
+      className="absolute inset-y-0 w-[30px]"
+    >
+      <span
+        className={cn(
+          "absolute inset-[3px] rounded-full",
+          PILL_THUMB_LOOK,
+          "motion-safe:transition-[scale] motion-safe:duration-[400ms] ease-[cubic-bezier(0.3,1.6,0.5,1)]",
+          pressed === "group-data-drag:"
+            ? "group-data-drag:scale-86 group-data-drag:duration-100 group-data-drag:ease-out"
+            : "group-active:scale-86 group-active:duration-100 group-active:ease-out",
+        )}
+      />
+    </span>
   );
 }
 
@@ -733,8 +804,27 @@ export function Slider({
   onCommit: (value: number) => void;
 }) {
   const [dragging, setDragging] = useState(false);
+  const root = useRef<HTMLSpanElement>(null);
+  const edge = useElasticEdge(root);
+  const p = (value - min) / (max - min);
+  /** 看得见的拖柄和填充按 --pill-p 画，点击轨道时带回弹，同主面板音量滑块（见 src/lib/slider-spring.ts）。 */
+  const spring = useSliderSpring(root, "--pill-p", p, edge);
+  /** 本次按下后还没拖动：值变化时回弹。 */
+  const pressBounce = useRef(false);
+  const downX = useRef(0);
+  useLayoutEffect(() => {
+    spring.to(p, pressBounce.current ? "bounce" : null);
+    // spring 只读 ref。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [p]);
+  const release = () => {
+    setDragging(false);
+    pressBounce.current = false;
+    edge.release();
+  };
   return (
     <SliderPrimitive.Root
+      ref={root}
       className="group relative flex h-[22px] w-full cursor-pointer touch-none items-center select-none"
       min={min}
       max={max}
@@ -742,24 +832,39 @@ export function Slider({
       value={[value]}
       aria-label={plain(label)}
       data-drag={dragging || undefined}
-      onPointerDown={(e) => !ignoreNonPrimary(e) && setDragging(true)}
-      onPointerUp={() => setDragging(false)}
-      onLostPointerCapture={() => setDragging(false)}
+      onPointerDown={(e) => {
+        if (ignoreNonPrimary(e)) return;
+        setDragging(true);
+        pressBounce.current = true;
+        downX.current = e.clientX;
+        edge.press(e);
+      }}
+      onPointerMove={(e) => {
+        if (pressBounce.current && Math.abs(e.clientX - downX.current) > DRAG_SLOP) {
+          pressBounce.current = false;
+          spring.follow();
+        }
+        // 到头后还往外拖或按方向键时轨道往外带一下，见 src/lib/elastic.ts。
+        edge.move(e);
+      }}
+      onPointerUp={release}
+      onLostPointerCapture={release}
+      onKeyDown={(e) => edge.keyDown(e, value <= min, value >= max)}
       onValueChange={([v]) => onChange(v)}
       onValueCommit={([v]) => onCommit(v)}
     >
-      <SliderPrimitive.Track className="relative h-full grow overflow-hidden rounded-full bg-(--slider-rail)">
-        <PillFill p={(value - min) / (max - min)} />
+      {/* 看得见的部分自己画（PillTrack），Radix 的拖柄不可见，只负责焦点、键盘和读屏。 */}
+      <SliderPrimitive.Track
+        className={cn("relative h-full grow overflow-hidden rounded-full bg-(--slider-rail)", STRETCH_CLASS)}
+      >
+        <PillFill p={PILL_SHOWN} />
+        <PillThumb p={PILL_SHOWN} pressed="group-data-drag:" />
       </SliderPrimitive.Track>
       <SliderPrimitive.Thumb
         className={cn(
-          "relative block h-[22px] w-[30px] rounded-full",
+          "block h-[22px] w-[30px] rounded-full",
+          STRETCH_CLASS,
           "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-          // 看得见的拖柄比拖柄区域四周各小 3px；拖动时左右撑满并略微缩小。
-          "before:absolute before:inset-[3px] before:rounded-full before:bg-(--slider-thumb) before:content-['']",
-          "before:shadow-[0_1px_3px_rgb(0_0_0/0.25),0_0_0_0.5px_rgb(0_0_0/0.1)]",
-          "motion-safe:before:transition-[inset,scale] motion-safe:before:duration-300 before:ease-[cubic-bezier(0.3,1.45,0.5,1)]",
-          "group-data-drag:before:inset-x-0 group-data-drag:before:scale-96",
         )}
       />
     </SliderPrimitive.Root>
@@ -804,11 +909,19 @@ export function PresetSlider({
     if (presets[index].value !== value) onChange(presets[index].value);
   };
   const spring = { transitionTimingFunction: NOTCH_SPRING };
-  // 回弹动画作用在 `--pill-p`（index.css 中注册为数字）上，拖柄和填充读取时限制在 0–1：
-  // 中间的档位照常越过再落定，到两端时贴住轨道停下，不会弹出轨道。
-  const clamped = "clamp(0, var(--pill-p), 1)";
+  const box = useRef<HTMLSpanElement>(null);
+  const edge = useElasticEdge(box);
+  // 拖柄和填充按 --pill-p 画，换档时带回弹，同主面板音量滑块（见 src/lib/slider-spring.ts）：
+  // 中间的档位越过再落定，到两端时拖柄贴住轨道，越过的部分由弹性边界把整条轨道往外带一下。
+  const p = position / last;
+  const pillSpring = useSliderSpring(box, "--pill-p", p, edge);
+  useLayoutEffect(() => {
+    pillSpring.to(p, "bounce");
+    // pillSpring 只读 ref。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [p]);
   return (
-    <span className="group relative block pt-6 select-none">
+    <span ref={box} className="group relative block pt-6 select-none">
       <span aria-hidden className="absolute inset-x-0 top-0 h-5 text-xs text-muted-foreground">
         {presets.map((preset, i) => (
           <span
@@ -826,29 +939,16 @@ export function PresetSlider({
       </span>
       <span
         aria-hidden
-        style={{ "--pill-p": position / last, ...spring } as CSSProperties}
         className={cn(
           "relative block h-[22px] overflow-hidden rounded-full bg-(--slider-rail)",
+          // 到头后还往外拖或按方向键时轨道往外带一下，见 src/lib/elastic.ts。档位标签不动。
+          STRETCH_CLASS,
           "group-has-focus-visible:ring-2 group-has-focus-visible:ring-ring",
-          "motion-safe:transition-[--pill-p] motion-safe:duration-[450ms]",
         )}
       >
-        <PillFill p={clamped} />
+        <PillFill p={PILL_SHOWN} />
         <PillTicks points={presets.map((_, i) => i / last)} />
-        <span
-          style={{ left: `calc(${pillAt(clamped)} - ${PILL_THUMB / 2}px)` }}
-          className="absolute inset-y-0 w-[30px]"
-        >
-          <span
-            style={spring}
-            className={cn(
-              "absolute inset-[3px]",
-              PILL_THUMB_LOOK,
-              "motion-safe:transition-[inset,scale] motion-safe:duration-300",
-              "group-active:inset-x-0 group-active:scale-96",
-            )}
-          />
-        </span>
+        <PillThumb p={PILL_SHOWN} pressed="group-active:" />
       </span>
       <input
         type="range"
@@ -859,8 +959,12 @@ export function PresetSlider({
         aria-label={plain(label)}
         aria-valuetext={active >= 0 ? presets[active].label : String(value)}
         onChange={(e) => pick(Number(e.target.value))}
+        {...nativeRangeEdge(edge, PILL_THUMB / 2, position === 0, position === last)}
         // 值不在档位上时，点最近的那一档不触发 change，松手时补上。
-        onPointerUp={(e) => pick(Number(e.currentTarget.value))}
+        onPointerUp={(e) => {
+          pick(Number(e.currentTarget.value));
+          edge.release();
+        }}
         // 和数字输入框一样：滚动设置页时不让滚轮改掉选项。
         onWheel={(e) => e.currentTarget.blur()}
         className={cn(

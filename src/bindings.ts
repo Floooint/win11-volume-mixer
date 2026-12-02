@@ -226,6 +226,9 @@ export type AudioSnapshotEvent = AudioSnapshot;
  */
 export type CornerStyle = "square" | "slight" | "standard" | "round";
 
+/**  主面板的界面密度：只改应用行、卡片的上下内边距和行间距（见 src/index.css），按钮、图标尺寸不变。 */
+export type Density = "compact" | "standard" | "spacious" | "extraSpacious";
+
 /**  常用输出设备按钮上的图标。 */
 export type DeviceIcon = "speaker" | "headphones" | "headset" | "monitor" | "tv" | "laptop";
 
@@ -513,6 +516,15 @@ export type Settings_Deserialize = {
 	corners?: CornerStyle,
 	/**  主面板的字号缩放（百分比）。 */
 	fontScale?: number,
+	density?: Density,
+	sliderStyle?: SliderStyle,
+	sliderTrack?: TrackThickness,
+	/**  胶囊音量滑块的轨道和拖柄随“圆角”变化；关闭时始终为圆形。 */
+	sliderFollowCorners?: boolean,
+	/**  点击音量滑块或在上面滚动滚轮时，拖柄带回弹滑过去；所有滑块（含设置窗口）调到头后还往外拖、滚或按方向键时，轨道往外带一下再弹回。 */
+	sliderBounce?: boolean,
+	/**  按住音量滑块时拖柄稍微缩小，松手后回弹放大。 */
+	sliderPressMorph?: boolean,
 	motion?: MotionLevel,
 	/**  置顶的应用，按显示顺序排列（可拖拽调整）。 */
 	pinnedApps?: SavedApp[],
@@ -652,6 +664,15 @@ export type Settings_Serialize = {
 	corners: CornerStyle,
 	/**  主面板的字号缩放（百分比）。 */
 	fontScale: number,
+	density: Density,
+	sliderStyle: SliderStyle,
+	sliderTrack: TrackThickness,
+	/**  胶囊音量滑块的轨道和拖柄随“圆角”变化；关闭时始终为圆形。 */
+	sliderFollowCorners: boolean,
+	/**  点击音量滑块或在上面滚动滚轮时，拖柄带回弹滑过去；所有滑块（含设置窗口）调到头后还往外拖、滚或按方向键时，轨道往外带一下再弹回。 */
+	sliderBounce: boolean,
+	/**  按住音量滑块时拖柄稍微缩小，松手后回弹放大。 */
+	sliderPressMorph: boolean,
 	motion: MotionLevel,
 	/**  置顶的应用，按显示顺序排列（可拖拽调整）。 */
 	pinnedApps: SavedApp[],
@@ -749,6 +770,13 @@ export type ShortcutError = {
 	message: string,
 };
 
+/**  主面板音量滑块的样式。 */
+export type SliderStyle = 
+/**  细轨道配圆拖柄。 */
+"classic" | 
+/**  和设置页的滑块一样，白色拖柄嵌在粗轨道里。 */
+"capsule";
+
 /**  可以打开的系统设置。前两项与任务栏音量图标右键菜单中的相同。 */
 export type SystemSettingsPage = 
 /**  Windows 设置：系统 › 声音 › 音量合成器。 */
@@ -771,6 +799,9 @@ export type TimingMark = {
 	/**  系统时间，Unix 毫秒（`performance.timeOrigin + performance.now()`）。 */
 	epochMs: number,
 };
+
+/**  主面板音量滑块的轨道粗细，经典和胶囊样式各按自己的尺寸取三档（见 src/index.css）。 */
+export type TrackThickness = "thin" | "standard" | "thick";
 
 /**  托盘图标样式，见 `tray/glyph.rs`。 */
 export type TrayStyle = 

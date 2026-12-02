@@ -91,6 +91,38 @@ pub enum CornerStyle {
     Round,
 }
 
+/// 主面板的界面密度：只改应用行、卡片的上下内边距和行间距（见 src/index.css），按钮、图标尺寸不变。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum Density {
+    Compact,
+    #[default]
+    Standard,
+    Spacious,
+    ExtraSpacious,
+}
+
+/// 主面板音量滑块的样式。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum SliderStyle {
+    /// 细轨道配圆拖柄。
+    #[default]
+    Classic,
+    /// 和设置页的滑块一样，白色拖柄嵌在粗轨道里。
+    Capsule,
+}
+
+/// 主面板音量滑块的轨道粗细，经典和胶囊样式各按自己的尺寸取三档（见 src/index.css）。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum TrackThickness {
+    Thin,
+    #[default]
+    Standard,
+    Thick,
+}
+
 /// 界面动效的强度（不含窗口弹出动画，它有单独的设置）。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -373,6 +405,15 @@ pub struct Settings {
     pub corners: CornerStyle,
     /// 主面板的字号缩放（百分比）。
     pub font_scale: u32,
+    pub density: Density,
+    pub slider_style: SliderStyle,
+    pub slider_track: TrackThickness,
+    /// 胶囊音量滑块的轨道和拖柄随“圆角”变化；关闭时始终为圆形。
+    pub slider_follow_corners: bool,
+    /// 点击音量滑块或在上面滚动滚轮时，拖柄带回弹滑过去；所有滑块（含设置窗口）调到头后还往外拖、滚或按方向键时，轨道往外带一下再弹回。
+    pub slider_bounce: bool,
+    /// 按住音量滑块时拖柄稍微缩小，松手后回弹放大。
+    pub slider_press_morph: bool,
     pub motion: MotionLevel,
     /// 置顶的应用，按显示顺序排列（可拖拽调整）。
     pub pinned_apps: Vec<SavedApp>,
@@ -478,6 +519,12 @@ impl Default for Settings {
             font: FontMode::Bundled,
             corners: CornerStyle::Standard,
             font_scale: 100,
+            density: Density::Standard,
+            slider_style: SliderStyle::Classic,
+            slider_track: TrackThickness::Standard,
+            slider_follow_corners: true,
+            slider_bounce: true,
+            slider_press_morph: true,
             motion: MotionLevel::Full,
             pinned_apps: Vec::new(),
             hidden_apps: Vec::new(),
@@ -1031,6 +1078,12 @@ mod tests {
             font: FontMode::System,
             corners: CornerStyle::Round,
             font_scale: 110,
+            density: Density::Compact,
+            slider_style: SliderStyle::Capsule,
+            slider_track: TrackThickness::Thick,
+            slider_follow_corners: false,
+            slider_bounce: false,
+            slider_press_morph: false,
             motion: MotionLevel::Reduced,
             pinned_apps: Vec::new(),
             hidden_apps: Vec::new(),
@@ -1076,7 +1129,7 @@ mod tests {
         };
         assert_eq!(
             serde_json::to_string(&settings).unwrap(),
-            r##"{"windowPolicy":"smart","smartReleaseSeconds":60,"prewarmOnHover":false,"volumeFeedback":false,"animationFps":120,"popupDirection":"fromTop","popupStyle":"slideFromEdge","popupSpeed":"slow","windowWidth":400,"windowMinHeightPercent":30,"windowMaxHeightPercent":60,"masterAtBottom":true,"appsReversed":true,"showTitle":true,"showPinButton":true,"showGroupButton":false,"showSceneButton":true,"showSettingsButton":false,"hardwareAcceleration":true,"theme":"dark","accent":"#744DA9","font":"system","corners":"round","fontScale":110,"motion":"reduced","pinnedApps":[],"hiddenApps":[],"groups":[],"appAliases":[],"scenes":[],"hiddenOutputs":[],"outputAliases":[],"trayStyle":"number","taskbarWheel":true,"wheelStep":4,"wheelFeedback":false,"wheelFeedbackQuietWhenPlaying":true,"wheelOsd":true,"trayColor":"#FFFFFF","autostartPrompt":false,"autostart":true,"quickstartDone":true,"outputQuickSwitch":true,"favoriteOutputs":[{"id":"dev","name":"耳机","icon":"headset"}],"outputButtonStyle":"compact","outputButtonName":true,"outputButtonIcon":false,"outputMoreButton":true,"shortcutToggleWindow":"Ctrl+Alt+V","shortcutOpenSettings":null,"shortcutNextOutput":null,"shortcutVolumeUp":null,"shortcutVolumeDown":null,"shortcutToggleMute":"Ctrl+Alt+M","wheelModifierMaster":"LCtrl+LAlt","wheelModifierApp":null,"updateCheck":false,"updateLastCheck":1700000000000.0,"updateLatest":"0.6.0","recordAppHistory":false,"seenApps":[],"seenOutputs":[]}"##
+            r##"{"windowPolicy":"smart","smartReleaseSeconds":60,"prewarmOnHover":false,"volumeFeedback":false,"animationFps":120,"popupDirection":"fromTop","popupStyle":"slideFromEdge","popupSpeed":"slow","windowWidth":400,"windowMinHeightPercent":30,"windowMaxHeightPercent":60,"masterAtBottom":true,"appsReversed":true,"showTitle":true,"showPinButton":true,"showGroupButton":false,"showSceneButton":true,"showSettingsButton":false,"hardwareAcceleration":true,"theme":"dark","accent":"#744DA9","font":"system","corners":"round","fontScale":110,"density":"compact","sliderStyle":"capsule","sliderTrack":"thick","sliderFollowCorners":false,"sliderBounce":false,"sliderPressMorph":false,"motion":"reduced","pinnedApps":[],"hiddenApps":[],"groups":[],"appAliases":[],"scenes":[],"hiddenOutputs":[],"outputAliases":[],"trayStyle":"number","taskbarWheel":true,"wheelStep":4,"wheelFeedback":false,"wheelFeedbackQuietWhenPlaying":true,"wheelOsd":true,"trayColor":"#FFFFFF","autostartPrompt":false,"autostart":true,"quickstartDone":true,"outputQuickSwitch":true,"favoriteOutputs":[{"id":"dev","name":"耳机","icon":"headset"}],"outputButtonStyle":"compact","outputButtonName":true,"outputButtonIcon":false,"outputMoreButton":true,"shortcutToggleWindow":"Ctrl+Alt+V","shortcutOpenSettings":null,"shortcutNextOutput":null,"shortcutVolumeUp":null,"shortcutVolumeDown":null,"shortcutToggleMute":"Ctrl+Alt+M","wheelModifierMaster":"LCtrl+LAlt","wheelModifierApp":null,"updateCheck":false,"updateLastCheck":1700000000000.0,"updateLatest":"0.6.0","recordAppHistory":false,"seenApps":[],"seenOutputs":[]}"##
         );
     }
 
