@@ -68,6 +68,8 @@ export function VolumeSlider({
   const pending = useRef<number | null>(null);
   /** 调节结束时递增，让下面的同步重新执行：调节期间被忽略的外部值此时补上。 */
   const [sync, setSync] = useState(0);
+  /** 正在拖动：拖柄变宽，见下方拖柄样式。 */
+  const [dragging, setDragging] = useState(false);
   const wheelEnd = useRef<ReturnType<typeof setTimeout> | null>(null);
   const rootRef = useRef<HTMLSpanElement>(null);
 
@@ -157,6 +159,7 @@ export function VolumeSlider({
     }
     if (pending.current !== null) emit(pending.current);
     adjusting.current = false;
+    setDragging(false);
     setSync((n) => n + 1);
     if (dirty.current) {
       dirty.current = false;
@@ -189,9 +192,10 @@ export function VolumeSlider({
   return (
     <SliderPrimitive.Root
       ref={rootRef}
+      data-drag={dragging || undefined}
       className={cn(
         // 高度即可点击范围：比轨道高得多，便于点中；与旁边的静音按钮等高。
-        "relative flex h-7 w-full cursor-pointer touch-none items-center select-none",
+        "group relative flex h-7 w-full cursor-pointer touch-none items-center select-none",
         muted && "opacity-50",
         className,
       )}
@@ -207,6 +211,7 @@ export function VolumeSlider({
         // 正在滑向新值时开始拖动：停在当前位置，由拖动接管。
         cancelAnimationFrame(glide.current);
         adjusting.current = true;
+        setDragging(true);
       }}
       // Radix 只在数值变化时调用 onValueCommit：按下后没拖动、拖回原值，或拖动中窗口失焦
       // 丢失指针捕获时都不会调用，因此松开和丢失捕获时也要结束调节，否则之后一直忽略外部音量。
@@ -220,9 +225,14 @@ export function VolumeSlider({
       </SliderPrimitive.Track>
       <SliderPrimitive.Thumb
         className={cn(
-          "relative block size-4 rounded-full border-4 border-primary bg-background shadow-sm",
-          "transition-[border-width] duration-150 hover:border-[3px] active:border-[5px]",
+          "relative block size-4 rounded-full",
           "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+          // 看得见的拖柄画在 before 上：拖动时向两侧各撑宽 4px 成胶囊形，松手回弹。拖柄本身尺寸不变，
+          // Radix 按它定位，变宽不影响位置。
+          "before:absolute before:inset-0 before:rounded-full before:border-4 before:border-primary before:bg-background before:shadow-sm before:content-['']",
+          "hover:before:border-[3px]",
+          "motion-safe:before:transition-[border-width,inset] motion-safe:before:duration-300 before:ease-[cubic-bezier(0.3,1.45,0.5,1)]",
+          "group-data-drag:before:-inset-x-1 group-data-drag:before:border-[5px]",
           // 不可见的扩展区域，拖柄实际可抓取范围为 32×32 px。
           "after:absolute after:-inset-2 after:rounded-full after:content-['']",
         )}

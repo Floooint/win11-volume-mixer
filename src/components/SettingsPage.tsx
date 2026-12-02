@@ -17,7 +17,6 @@ import {
   ExternalLink,
   FoldVertical,
   FolderPlus,
-  Gauge,
   Hash,
   Heading,
   History,
@@ -40,7 +39,6 @@ import {
   Palette,
   Pin,
   Power,
-  Rabbit,
   RefreshCw,
   RotateCcw,
   Settings as SettingsIcon,
@@ -51,7 +49,7 @@ import {
   Speaker,
   Sun,
   SunMoon,
-  Turtle,
+  Type,
   UnfoldVertical,
   Volume2,
   WandSparkles,
@@ -63,6 +61,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
   commands,
   events,
+  type FontMode,
   type PopupDirection,
   type PopupSpeed,
   type PopupStyle,
@@ -86,7 +85,10 @@ import { Ripple } from "@/components/Ripple";
 import { ShortcutSettings, WheelModifierSettings } from "@/components/ShortcutSettings";
 import { Tooltip } from "@/components/Tooltip";
 import {
+  NotchSlider,
   NumberInput,
+  type PresetOption,
+  PresetSlider,
   Select,
   type SelectOption,
   SettingRow,
@@ -122,6 +124,11 @@ function ModesDescription({ current }: { current: WindowPolicy }) {
     </>
   );
 }
+
+const FONTS: SelectOption<FontMode>[] = [
+  { value: "bundled", label: t.settings.fonts.bundled },
+  { value: "system", label: t.settings.fonts.system },
+];
 
 export const THEMES: SelectOption<ThemeMode>[] = [
   { value: "system", label: t.common.followSystem, icon: Contrast },
@@ -472,23 +479,34 @@ const POPUP_STYLES: SelectOption<PopupStyle>[] = [
   { value: "none", label: t.settings.popupStyles.none, icon: CircleOff },
 ];
 
+/** 档位滑块从左到右由慢到快。 */
 const POPUP_SPEEDS: SelectOption<PopupSpeed>[] = [
-  { value: "fast", label: t.settings.popupSpeeds.fast, icon: Rabbit },
-  { value: "normal", label: t.settings.popupSpeeds.normal, icon: Gauge },
-  { value: "slow", label: t.settings.popupSpeeds.slow, icon: Turtle },
+  { value: "slow", label: t.settings.popupSpeeds.slow },
+  { value: "normal", label: t.settings.popupSpeeds.normal },
+  { value: "fast", label: t.settings.popupSpeeds.fast },
 ];
 
 /** 与后端 `config::WHEEL_STEP_RANGE` 保持一致。 */
 export const MIN_WHEEL_STEP = 1;
 export const MAX_WHEEL_STEP = 100;
 
+/** 数值设置的档位，旁边的数字框仍可填范围内的任意值。 */
+const presets = (values: number[]): PresetOption[] =>
+  values.map((value) => ({ value, label: String(value) }));
+export const WHEEL_STEP_PRESETS = presets([1, 2, 5, 10, 20]);
+
 /** 与后端 `SMART_SECONDS_RANGE` 保持一致。 */
 const MIN_SECONDS = 10;
 const MAX_SECONDS = 600;
+const SECONDS_PRESETS = presets([10, 30, 60, 120, 300, 600]);
 
 /** 与后端 `animation::FPS_RANGE` 保持一致。 */
 const MIN_FPS = 30;
 const MAX_FPS = 240;
+const FPS_PRESETS: PresetOption[] = [
+  { value: null, label: t.settings.followScreen },
+  ...presets([30, 60, 120, 144, 240]),
+];
 
 /** 与后端 `config::WIDTH_RANGE` 保持一致。 */
 const MIN_WIDTH = 200;
@@ -870,7 +888,7 @@ function SystemSoundLinks() {
  * 设备记录这些用户数据；开机自启以系统中的注册为准，也不在其中。“应用”“关于”页没有可以恢复的设置。
  */
 const PAGE_DEFAULTS: Partial<Record<PageKey, { keys: (keyof Settings)[]; note?: string }>> = {
-  general: { keys: ["theme", "accent", "updateCheck"], note: t.settings.resetPageNotes.general },
+  general: { keys: ["theme", "font", "accent", "updateCheck"], note: t.settings.resetPageNotes.general },
   main: {
     keys: [
       "windowWidth",
@@ -1109,6 +1127,19 @@ export function SettingsPage({
                 onChange={(theme) => save({ theme })}
               />
             </SettingRow>
+            <SettingRow
+              icon={Type}
+              title={t.settings.font}
+              isDefault={isDefault("font")}
+              onReset={() => reset("font")}
+            >
+              <Select
+                label={t.settings.font}
+                value={s.font}
+                options={FONTS}
+                onChange={(font) => save({ font })}
+              />
+            </SettingRow>
             <AccentSetting
               value={s.accent}
               isDefault={isDefault("accent")}
@@ -1249,7 +1280,7 @@ export function SettingsPage({
                         isDefault={isDefault("popupSpeed")}
                         onReset={() => reset("popupSpeed")}
                       >
-                        <Select
+                        <NotchSlider
                           label={t.settings.popupSpeed}
                           value={s.popupSpeed}
                           options={POPUP_SPEEDS}
@@ -1369,6 +1400,14 @@ export function SettingsPage({
                 help={fmt(t.settings.wheelStepHelp, { min: MIN_WHEEL_STEP, max: MAX_WHEEL_STEP })}
                 isDefault={isDefault("wheelStep")}
                 onReset={() => reset("wheelStep")}
+                below={
+                  <PresetSlider
+                    label={t.settings.wheelStepLabel}
+                    value={s.wheelStep}
+                    presets={WHEEL_STEP_PRESETS}
+                    onChange={(wheelStep) => wheelStep !== null && save({ wheelStep })}
+                  />
+                }
               >
                 <span className="flex items-center gap-1.5">
                   <NumberInput
@@ -1460,6 +1499,16 @@ export function SettingsPage({
                           help={fmt(t.settings.releaseSecondsHelp, { min: MIN_SECONDS, max: MAX_SECONDS })}
                           isDefault={isDefault("smartReleaseSeconds")}
                           onReset={() => reset("smartReleaseSeconds")}
+                          below={
+                            <PresetSlider
+                              label={t.settings.releaseSecondsLabel}
+                              value={s.smartReleaseSeconds}
+                              presets={SECONDS_PRESETS}
+                              onChange={(seconds) =>
+                                seconds !== null && save({ smartReleaseSeconds: seconds })
+                              }
+                            />
+                          }
                         >
                           <span className="flex items-center gap-1.5">
                             <NumberInput
@@ -1510,6 +1559,14 @@ export function SettingsPage({
                 }
                 isDefault={isDefault("animationFps")}
                 onReset={() => reset("animationFps")}
+                below={
+                  <PresetSlider
+                    label={t.settings.animationFpsLabel}
+                    value={s.animationFps}
+                    presets={FPS_PRESETS}
+                    onChange={(animationFps) => save({ animationFps })}
+                  />
+                }
               >
                 <span className="flex items-center gap-1.5">
                   {s.animationFps === null && (

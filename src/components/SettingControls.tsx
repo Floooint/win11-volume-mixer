@@ -1,7 +1,15 @@
 import * as SelectPrimitive from "@radix-ui/react-select";
 import * as SliderPrimitive from "@radix-ui/react-slider";
-import { Check, ChevronDown, type LucideIcon } from "lucide-react";
-import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
+import { Check, ChevronDown, type LucideIcon, X } from "lucide-react";
+import {
+  createContext,
+  type CSSProperties,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { commands } from "@/bindings";
 import { RotateCcw } from "@/components/animate-ui/icons/rotate-ccw";
 import { Expand } from "@/components/Expand";
@@ -55,6 +63,7 @@ export function SettingRow({
   help,
   isDefault = true,
   onReset,
+  resetAsClear = false,
   disabled,
   children,
   below,
@@ -67,6 +76,8 @@ export function SettingRow({
   help?: ReactNode;
   isDefault?: boolean;
   onReset?: () => void;
+  /** 默认值就是“未设置”（如快捷键）：“恢复默认”按钮显示为叉叉，读作“清除”。 */
+  resetAsClear?: boolean;
   /** 依赖的设置没开启：控件置灰不可用，标题下方显示原因（不直接隐藏，免得找不到这一项）。 */
   disabled?: string;
   children?: ReactNode;
@@ -102,11 +113,11 @@ export function SettingRow({
       >
         {!isDefault && onReset && (
           <IconButton
-            label={fmt(t.controls.resetLabel, { title: plain(title) })}
+            label={fmt(resetAsClear ? t.controls.clearLabel : t.controls.resetLabel, { title: plain(title) })}
             onClick={onReset}
             className="size-7"
           >
-            <RotateCcw size={14} />
+            {resetAsClear ? <X size={14} /> : <RotateCcw size={14} />}
           </IconButton>
         )}
         {children}
@@ -310,7 +321,12 @@ export function SubSettings({ children, disabled }: { children: ReactNode; disab
   );
 }
 
-/** Win11 风格开关。 */
+// 墨滴开关几何：40×20 轨道，14px 滑块，关/开时滑块中心分别在 x=10 / x=30。
+const INK_OFF = "circle(0px at 10px 50%)";
+const INK_ON = "circle(40px at 30px 50%)";
+const EASE_OUT = "cubic-bezier(.16, 1, .3, 1)";
+
+/** 墨滴开关：打开时墨水从滑块处晕开并溅出墨点，关闭时收回。 */
 export function Switch({
   checked,
   label,
@@ -320,24 +336,87 @@ export function Switch({
   label: string;
   onChange: (checked: boolean) => void;
 }) {
+  const fill = useRef<HTMLSpanElement>(null);
+  const knob = useRef<HTMLSpanElement>(null);
+  const drops = useRef<(HTMLElement | null)[]>([]);
+  const running = useRef<Animation[]>([]);
+
+  const toggle = () => {
+    const next = !checked;
+    onChange(next);
+    running.current.forEach((a) => a.cancel());
+    running.current = [];
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const play = (el: Element | null, frames: Keyframe[], opts: KeyframeAnimationOptions) => {
+      if (el) running.current.push(el.animate(frames, opts));
+    };
+    play(
+      knob.current,
+      [{ scale: "1 1" }, { scale: "1.12 .92", offset: 0.4 }, { scale: "1 1" }],
+      { duration: 360, easing: "ease-out" },
+    );
+    if (next) {
+      play(
+        fill.current,
+        [{ clipPath: INK_OFF }, { clipPath: "circle(7px at 10px 50%)", offset: 0.18 }, { clipPath: "circle(40px at 10px 50%)" }],
+        { duration: 640, easing: "cubic-bezier(.2,.75,.25,1)" },
+      );
+      drops.current.forEach((el, i) => {
+        const a = ((-60 + i * 60) * Math.PI) / 180;
+        const x = Math.cos(a) * (10 + i * 2);
+        const y = Math.sin(a) * 6;
+        play(
+          el,
+          [
+            { opacity: 1, transform: "translate(0, 0) scale(1)" },
+            { opacity: 1, transform: `translate(${x}px, ${y}px) scale(.9)`, offset: 0.55 },
+            { opacity: 0, transform: `translate(${x * 1.25}px, ${y * 1.25}px) scale(0)` },
+          ],
+          { duration: 460, delay: 40 + i * 30, easing: "cubic-bezier(.2,.8,.3,1)" },
+        );
+      });
+    } else {
+      play(
+        fill.current,
+        [{ clipPath: INK_ON }, { clipPath: "circle(9px at 30px 50%)", offset: 0.7 }, { clipPath: INK_OFF }],
+        { duration: 460, easing: "cubic-bezier(.5,0,.3,1)" },
+      );
+    }
+  };
+
   return (
     <button
       type="button"
       role="switch"
       aria-checked={checked}
       aria-label={plain(label)}
-      onClick={() => onChange(!checked)}
+      onClick={toggle}
       className={cn(
-        "relative inline-flex h-5 w-10 shrink-0 items-center rounded-full border transition-colors",
+        "group relative isolate h-5 w-10 shrink-0 overflow-hidden rounded-full bg-muted-foreground/30",
         "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-        checked ? "border-primary bg-primary" : "border-muted-foreground/60 bg-transparent",
       )}
     >
       <span
-        className={cn(
-          "absolute size-3 rounded-full transition-all duration-150 ease-out",
-          checked ? "left-5.5 bg-primary-foreground" : "left-0.75 bg-muted-foreground",
-        )}
+        ref={fill}
+        aria-hidden
+        className="absolute inset-0 bg-primary"
+        style={{ clipPath: checked ? INK_ON : INK_OFF }}
+      />
+      {[0, 1, 2].map((i) => (
+        <i
+          key={i}
+          ref={(el) => {
+            drops.current[i] = el;
+          }}
+          aria-hidden
+          className="pointer-events-none absolute top-1/2 left-2.5 -m-0.75 size-1.5 rounded-full bg-primary opacity-0"
+        />
+      ))}
+      <span
+        ref={knob}
+        aria-hidden
+        className="absolute top-0.75 left-0.75 size-3.5 rounded-full bg-white shadow-[0_1px_3px_rgb(0_0_0/0.3)] group-hover:shadow-[0_1px_3px_rgb(0_0_0/0.3),0_0_0_3px_color-mix(in_oklab,var(--primary)_25%,transparent)]"
+        style={{ translate: checked ? "20px 0" : "0 0", transition: `translate 360ms ${EASE_OUT}` }}
       />
     </button>
   );
@@ -486,7 +565,112 @@ export function Select<T extends string>({
   );
 }
 
-/** 设置页滑块，外观与音量滑块一致。拖动时 `onChange`，松手（或键盘松开）时 `onCommit`。 */
+/** 档位滑块的回弹曲线：滑块略微越过档位再落定。 */
+export const NOTCH_SPRING = "cubic-bezier(0.3, 1.45, 0.5, 1)";
+
+/**
+ * 档位滑块：几个有先后顺序的选项（如慢 / 正常 / 快）排成一条，强调色的滑块吸附在选中的档位上。
+ * 可点击、拖动或用方向键切换；用透明的原生 range 输入接收操作，键盘和读屏由浏览器处理。
+ */
+export function NotchSlider<T extends string>({
+  value,
+  options,
+  label,
+  onChange,
+}: {
+  value: T;
+  options: SelectOption<T>[];
+  label: string;
+  onChange: (value: T) => void;
+}) {
+  const index = Math.max(
+    0,
+    options.findIndex((option) => option.value === value),
+  );
+  const width = 100 / options.length;
+  return (
+    <span className="group relative inline-grid h-8 w-48 shrink-0 auto-cols-fr grid-flow-col rounded-md border border-input bg-background p-0.5 has-focus-visible:ring-2 has-focus-visible:ring-ring">
+      <span
+        aria-hidden
+        style={{
+          left: `calc(${index * width}% + 2px)`,
+          width: `calc(${width}% - 4px)`,
+          transitionTimingFunction: NOTCH_SPRING,
+        }}
+        className={cn(
+          "absolute inset-y-0.5 rounded bg-primary shadow-sm",
+          "motion-safe:transition-[left,scale] motion-safe:duration-[450ms] group-has-active:scale-95",
+        )}
+      />
+      {options.map((option, i) => (
+        <span
+          key={option.value}
+          aria-hidden
+          className={cn(
+            "relative flex items-center justify-center text-xs whitespace-nowrap motion-safe:transition-colors",
+            i === index ? "font-medium text-primary-foreground" : "text-muted-foreground",
+          )}
+        >
+          {option.label}
+        </span>
+      ))}
+      <input
+        type="range"
+        min={0}
+        max={options.length - 1}
+        step={1}
+        value={index}
+        aria-label={plain(label)}
+        aria-valuetext={options[index]?.label}
+        onChange={(e) => onChange(options[Number(e.target.value)].value)}
+        // 和数字输入框一样：滚动设置页时不让滚轮改掉选项。
+        onWheel={(e) => e.currentTarget.blur()}
+        className="absolute inset-0 size-full cursor-pointer opacity-0"
+      />
+    </span>
+  );
+}
+
+/**
+ * 胶囊滑块（设置页的 `Slider`、`PresetSlider`）的拖柄宽度（px）。拖柄不超出轨道，
+ * 中心落在 15px 到 100% - 15px 之间，与 Radix 和原生 range 对拖柄的定位一致。
+ * 改动时同步修改下面的 `w-[30px]`（轨道高 22px，看得见的拖柄四周各缩进 3px）。
+ */
+const PILL_THUMB = 30;
+
+/** 看得见的白色拖柄：带阴影，像一颗按钮压在轨道上。 */
+const PILL_THUMB_LOOK = "rounded-full bg-(--slider-thumb) shadow-[0_1px_3px_rgb(0_0_0/0.25),0_0_0_0.5px_rgb(0_0_0/0.1)]";
+
+/** 胶囊滑块上位置 `p`（0–1，可以是 CSS 表达式）处拖柄中心的横坐标。 */
+const pillAt = (p: number | string) => `calc(${PILL_THUMB / 2}px + ${p} * (100% - ${PILL_THUMB}px))`;
+
+/** 胶囊滑块的浅色填充：从左端一直包住拖柄右边缘。 */
+function PillFill({ p }: { p: number | string }) {
+  return (
+    <span
+      aria-hidden
+      style={{ width: `calc(${pillAt(p)} + ${PILL_THUMB / 2}px)` }}
+      className="absolute inset-y-0 left-0 rounded-full bg-(--slider-fill)"
+    />
+  );
+}
+
+/** 胶囊滑块轨道上的刻度点，`points` 为各点位置（0–1）。 */
+function PillTicks({ points }: { points: number[] }) {
+  return points.map((p) => (
+    <i
+      key={p}
+      aria-hidden
+      style={{ left: pillAt(p) }}
+      className="absolute top-1/2 size-1 -translate-1/2 rounded-full bg-muted-foreground/50"
+    />
+  ));
+}
+
+/**
+ * 设置页滑块：胶囊形轨道，白色拖柄，拖动时拖柄变宽。数值连续。
+ * 拖动时 `onChange`，松手（或键盘松开）时 `onCommit`。
+ */
 export function Slider({
   value,
   min,
@@ -504,29 +688,143 @@ export function Slider({
   onChange: (value: number) => void;
   onCommit: (value: number) => void;
 }) {
+  const [dragging, setDragging] = useState(false);
   return (
     <SliderPrimitive.Root
-      className="relative flex h-7 w-full cursor-pointer touch-none items-center select-none"
+      className="group relative flex h-[22px] w-full cursor-pointer touch-none items-center select-none"
       min={min}
       max={max}
       step={step}
       value={[value]}
       aria-label={plain(label)}
-      onPointerDown={ignoreNonPrimary}
+      data-drag={dragging || undefined}
+      onPointerDown={(e) => !ignoreNonPrimary(e) && setDragging(true)}
+      onPointerUp={() => setDragging(false)}
+      onLostPointerCapture={() => setDragging(false)}
       onValueChange={([v]) => onChange(v)}
       onValueCommit={([v]) => onCommit(v)}
     >
-      <SliderPrimitive.Track className="relative h-1 grow overflow-hidden rounded-full bg-muted-foreground/25">
-        <SliderPrimitive.Range className="absolute h-full rounded-full bg-primary" />
+      <SliderPrimitive.Track className="relative h-full grow overflow-hidden rounded-full bg-(--slider-rail)">
+        <PillFill p={(value - min) / (max - min)} />
       </SliderPrimitive.Track>
       <SliderPrimitive.Thumb
         className={cn(
-          "relative block size-4 rounded-full border-4 border-primary bg-background shadow-sm",
-          "transition-[border-width] duration-150 hover:border-[3px] active:border-[5px]",
+          "relative block h-[22px] w-[30px] rounded-full",
           "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-          "after:absolute after:-inset-2 after:rounded-full after:content-['']",
+          // 看得见的拖柄比拖柄区域四周各小 3px；拖动时左右撑满并略微缩小。
+          "before:absolute before:inset-[3px] before:rounded-full before:bg-(--slider-thumb) before:content-['']",
+          "before:shadow-[0_1px_3px_rgb(0_0_0/0.25),0_0_0_0.5px_rgb(0_0_0/0.1)]",
+          "motion-safe:before:transition-[inset,scale] motion-safe:before:duration-300 before:ease-[cubic-bezier(0.3,1.45,0.5,1)]",
+          "group-data-drag:before:inset-x-0 group-data-drag:before:scale-96",
         )}
       />
     </SliderPrimitive.Root>
+  );
+}
+
+/** 找出 `value` 在档位中的位置：正好在某一档上为该档序号，否则按数值落在相邻两档之间。 */
+function presetPosition(value: number | null, presets: PresetOption[]): number {
+  const exact = presets.findIndex((preset) => preset.value === value);
+  if (exact >= 0 || value === null) return Math.max(0, exact);
+  let position = 0;
+  presets.forEach((preset, i) => {
+    if (preset.value === null || value < preset.value) return;
+    const next = presets[i + 1]?.value;
+    position = next == null ? i : i + Math.min(1, (value - preset.value) / (next - preset.value));
+  });
+  return position;
+}
+
+export type PresetOption = { value: number | null; label: string };
+
+/**
+ * 档位滑块（数值版）：轨道上方标出几个常用值，拖动或点击时吸附到档位，选中档位的标签抬起。
+ * 档位按数值从小到大排列，`null`（如“跟随屏幕”）只能放在最前面。旁边仍配数字框可填任意值；
+ * 值不在档位上时拖柄停在相邻两档之间，没有标签高亮。用透明的原生 range 接收操作。
+ */
+export function PresetSlider({
+  value,
+  presets,
+  label,
+  onChange,
+}: {
+  value: number | null;
+  presets: PresetOption[];
+  label: string;
+  onChange: (value: number | null) => void;
+}) {
+  const last = presets.length - 1;
+  const position = presetPosition(value, presets);
+  const active = presets.findIndex((preset) => preset.value === value);
+  const pick = (index: number) => {
+    if (presets[index].value !== value) onChange(presets[index].value);
+  };
+  const spring = { transitionTimingFunction: NOTCH_SPRING };
+  // 回弹动画作用在 `--pill-p`（index.css 中注册为数字）上，拖柄和填充读取时限制在 0–1：
+  // 中间的档位照常越过再落定，到两端时贴住轨道停下，不会弹出轨道。
+  const clamped = "clamp(0, var(--pill-p), 1)";
+  return (
+    <span className="group relative block pt-6 select-none">
+      <span aria-hidden className="absolute inset-x-0 top-0 h-5 text-xs text-muted-foreground">
+        {presets.map((preset, i) => (
+          <span
+            key={preset.label}
+            style={{ left: pillAt(i / last), ...spring }}
+            className={cn(
+              "absolute -translate-x-1/2 whitespace-nowrap",
+              "motion-safe:transition-[color,translate] motion-safe:duration-300",
+              i === active && "-translate-y-0.5 font-medium text-primary",
+            )}
+          >
+            {preset.label}
+          </span>
+        ))}
+      </span>
+      <span
+        aria-hidden
+        style={{ "--pill-p": position / last, ...spring } as CSSProperties}
+        className={cn(
+          "relative block h-[22px] overflow-hidden rounded-full bg-(--slider-rail)",
+          "group-has-focus-visible:ring-2 group-has-focus-visible:ring-ring",
+          "motion-safe:transition-[--pill-p] motion-safe:duration-[450ms]",
+        )}
+      >
+        <PillFill p={clamped} />
+        <PillTicks points={presets.map((_, i) => i / last)} />
+        <span
+          style={{ left: `calc(${pillAt(clamped)} - ${PILL_THUMB / 2}px)` }}
+          className="absolute inset-y-0 w-[30px]"
+        >
+          <span
+            style={spring}
+            className={cn(
+              "absolute inset-[3px]",
+              PILL_THUMB_LOOK,
+              "motion-safe:transition-[inset,scale] motion-safe:duration-300",
+              "group-active:inset-x-0 group-active:scale-96",
+            )}
+          />
+        </span>
+      </span>
+      <input
+        type="range"
+        min={0}
+        max={last}
+        step={1}
+        value={Math.round(position)}
+        aria-label={plain(label)}
+        aria-valuetext={active >= 0 ? presets[active].label : String(value)}
+        onChange={(e) => pick(Number(e.target.value))}
+        // 值不在档位上时，点最近的那一档不触发 change，松手时补上。
+        onPointerUp={(e) => pick(Number(e.currentTarget.value))}
+        // 和数字输入框一样：滚动设置页时不让滚轮改掉选项。
+        onWheel={(e) => e.currentTarget.blur()}
+        className={cn(
+          "absolute inset-x-0 bottom-0 h-[22px] w-full cursor-pointer appearance-none opacity-0",
+          // 原生拖柄与看得见的拖柄同宽，指针位置换算成档位时两端才对得上。
+          "[&::-webkit-slider-thumb]:h-[22px] [&::-webkit-slider-thumb]:w-[30px] [&::-webkit-slider-thumb]:appearance-none",
+        )}
+      />
+    </span>
   );
 }

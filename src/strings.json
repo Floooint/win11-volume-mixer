@@ -91,7 +91,7 @@
     "fileNotFound": "文件不存在",
     "folderNotFound": "文件夹不存在",
     "cannotOpenFolder": "无法打开文件夹",
-    "updateCheck": "检查更新失败，可能连不上 GitHub",
+    "updateCheck": "检查更新失败，请检查网络后重试",
     "cannotOpen": "无法打开",
     "unsupportedLink": "不支持的链接",
     "shortcutInvalid": "无法识别的快捷键",
@@ -223,8 +223,8 @@
     "shortcutClickToChange": "，点击修改",
     "shortcutPress": "按下快捷键…",
     "shortcutKeys": "Esc 取消，Backspace 清除",
-    "wheelKeysPress": "按住要用的键，再松开…",
-    "wheelKeysHint": "可以是一个或几个键、鼠标侧键。Esc 取消，Backspace 清除"
+    "clearLabel": "清除“{title}”",
+    "wheelKeysPress": "按住要用的键，再松开…"
   },
 
   "settings": {
@@ -255,14 +255,16 @@
     "theme": "主题",
     "themes": { "light": "月之亮面", "dark": "月之暗面" },
     "accent": "强调色",
+    "font": "英文字体",
+    "fonts": { "bundled": "内置字体", "system": "系统字体" },
 
     "windowWidth": "窗口宽度",
     "sizeValue": "{title} {value} {unit}，点击输入",
     "sizeInput": "{title}（{min}–{max} {unit}）",
     "windowMinHeight": "最小高度",
-    "windowMinHeightHelp": "占屏幕高度的百分比。应用少时窗口也不低于这个高度，再小也不低于 160 px。比最大高度还高时以最大高度为准",
+    "windowMinHeightHelp": "占屏幕高度的百分比，应用少时窗口也不低于这个高度",
     "windowMaxHeight": "最大高度",
-    "windowMaxHeightHelp": "占屏幕高度的百分比。应用多时窗口不超过这个高度，超出的部分滚动。[warn]窗口不会盖住任务栏[/]，所以接近 100% 时高度不再增加",
+    "windowMaxHeightHelp": "占屏幕高度的百分比，应用多时超出的部分滚动\n[warn]窗口不会盖住任务栏[/]",
     "masterAtBottom": "总音量置底",
     "appsReversed": "应用倒序排列",
     "appsReversedHelp": "正在播放的应用排在列表底部，更靠近任务栏",
@@ -356,10 +358,10 @@
     "hardwareAccelerationHelp": "用 GPU 渲染。关闭后少占约 70 MB 内存，[warn]重启后生效[/]",
     "restartNeeded": "重启后生效",
     "updateCheck": "自动检查新版本",
-    "updateCheckHelp": "每 30 天联网检查一次，有新版本时在“关于”页提示。只读取 GitHub 上的版本号，不上传任何信息，不会自动下载",
+    "updateCheckHelp": "每 30 天检查一次，有新版本时在“关于”页提示\n只读取版本号，不上传信息，不自动下载",
     "virtualApps": "虚拟应用数量",
     "virtualOutputs": "虚拟设备数量",
-    "virtualHelp": "在主窗口里添加假的应用和输出设备，用来查看数量很多时的界面。不会发出声音，重启后清零",
+    "virtualHelp": "在主窗口添加假的应用和设备，查看数量很多时的界面\n不会发声，重启后清零",
 
     "quickSwitchDescription": "在总音量下方显示常用输出设备按钮",
     "quickSwitchHelp": "[b]右键[/]按钮可只用于播放或通话，最后的 [b]⋯[/] 打开全部设备",
@@ -378,7 +380,7 @@
     "showIcon": "显示图标",
     "iconOnly": "紧凑图标只显示图标",
     "nameOrIcon": "图标和名称至少显示一项",
-    "editIconHint": "tip：设为常用后，点击图标可修改；建议重命名为较短名称",
+    "editIconHint": "设为常用后可点击图标修改，名称建议改短一些",
     "deviceHistoryFootnote": "连接过的设备断开后也会保留在列表中，最多 {max} 个",
     "systemLinks": "Windows 设置",
     "resetPage": "恢复默认",
@@ -415,9 +417,9 @@
     "nextFavoriteOutputDisabled": "需先开启快捷切换并添加常用设备",
     "shortcutUsed": "已用于“{title}”",
     "wheelModifierMaster": "调总音量",
-    "wheelModifierMasterHelp": "按住设置的键滚动滚轮，在任何位置都能调总音量，全屏时不用切回桌面。不设置即关闭。点击后按住要用的键再松开：最多 4 个，区分左右（左 Ctrl 和右 Ctrl 是两个键），也可以用 CapsLock、F13、鼠标侧键等。[warn]Fn 键由键盘自己处理，电脑收不到，不能用[/]。每格幅度、音量浮层和提示音按“托盘与任务栏”里滚轮的设置。按住时前台程序收不到滚轮；[warn]前台是以管理员身份运行的程序时，它仍会收到滚轮[/]",
-    "wheelModifierApp": "调当前应用的音量",
-    "wheelModifierAppHelp": "按住设置的键滚动滚轮，只调正在使用的那个程序（前台窗口）的音量，比如只把游戏调小。该程序没有发出声音时不起作用。不显示音量浮层，只有提示音",
+    "wheelModifierMasterHelp": "按住设置的键滚动滚轮，任何位置都能调总音量，全屏时不用切回桌面\n每格幅度、浮层和提示音同“托盘与任务栏”的滚轮设置\n[warn]Fn 键不能用；管理员身份运行的程序在前台时仍会收到滚轮[/]",
+    "wheelModifierApp": "调前台应用音量",
+    "wheelModifierAppHelp": "按住设置的键滚动滚轮，只调前台程序的音量，比如只把游戏调小\n该程序没在发声时不起作用；只有提示音，不显示浮层",
     "keyLeft": "左 {key}",
     "keyRight": "右 {key}",
     "keyNames": {
@@ -473,7 +475,9 @@
       "shadcn": "组件样式",
       "lucide": "图标",
       "windowsRs": "调用 Windows Core Audio",
-      "tauriSpecta": "前后端类型生成"
+      "tauriSpecta": "前后端类型生成",
+      "allo": "英文字体",
+      "uiMoments": "观默 (Guanmo)：档位滑块与设备切换的动效参考"
     },
     "referenceNotes": {
       "earTrumpet": "显示系统音量浮层与托盘滚轮",
@@ -491,7 +495,7 @@
       "done": "完成"
     },
     "welcome": "欢迎使用[wave][rainbow]更优雅的音量控制器[/][/]！",
-    "trayLead": "按照下图 将托盘图标移到任务栏上",
+    "trayLead": "按下图把托盘图标拖到任务栏上",
     "trayWaiting": "隐藏在后台",
     "trayDone": "已在任务栏上",
     "trayOpenSettings": "打开任务栏设置",
@@ -500,7 +504,7 @@
     "shortcutsTitle": "设置快捷键",
     "shortcutsLead": "可留空暂不设置",
     "doneTitle": "[rainbow]完成了！[/]",
-    "doneLead": "[b]右键[/]右侧主窗口上的应用可隐藏、重命名不需要的应用\n单击托盘图标打开主窗口，更多选项在设置中",
+    "doneLead": "[b]右键[/]主窗口里的应用可隐藏或重命名\n单击托盘图标打开主窗口，更多选项在设置里",
     "skip": "跳过",
     "prev": "上一步",
     "next": "下一步",

@@ -1,5 +1,5 @@
 import { Check, Ellipsis, Headphones, Headset, Laptop, Monitor, Speaker, Tv } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type {
   DeviceIcon,
   OutputButtonStyle,
@@ -10,6 +10,7 @@ import type {
 import { Expand } from "@/components/Expand";
 import { IconButton } from "@/components/IconButton";
 import { Ripple } from "@/components/Ripple";
+import { NOTCH_SPRING } from "@/components/SettingControls";
 import { Tooltip } from "@/components/Tooltip";
 import { menuData } from "@/lib/context-menu";
 import { cn } from "@/lib/utils";
@@ -27,36 +28,103 @@ export function OutputIcon({ kind, className }: { kind: OutputKind; className?: 
 }
 
 /**
- * 各样式下常用设备按钮的外观：容器、按钮本身、选中、未选中（含悬停）。
+ * 各样式下常用设备按钮的外观：容器、按钮本身、选中块（`SelectionPill`）、选中、未选中（含悬停）。
+ * 选中的底色画在滑动的选中块上，按钮本身只管文字颜色。
  * 主窗口的快捷切换和设置页的样式预览共用，预览与实际一致。
  */
 export const BUTTON_STYLES: Record<
   OutputButtonStyle,
-  { group: string; button: string; on: string; off: string }
+  { group: string; button: string; pill: string; on: string; off: string }
 > = {
   // 分段控件：合在一条浅灰底里，选中的一段为卡片色加轻微阴影，像 Win11 设置里的切换控件。
   // 深色主题下底条比卡片更暗、选中段更亮，否则选中段比底条还暗，像凹下去的洞。
   segmented: {
-    group: "flex min-w-0 flex-1 gap-0.5 rounded-full bg-muted p-0.5 dark:bg-background",
+    group: "relative flex min-w-0 flex-1 gap-0.5 rounded-full bg-muted p-0.5 dark:bg-background",
     button: "h-6 rounded-full",
-    on: "bg-card font-medium text-foreground shadow-sm dark:bg-accent [&>svg]:text-primary",
+    pill: "rounded-full bg-card shadow-sm dark:bg-accent",
+    on: "font-medium text-foreground [&>svg]:text-primary",
     off: "text-muted-foreground hover:text-foreground",
   },
   // 浅色按钮：选中的为浅色强调底，其余没有边框和底色，悬停才出现底色。
   light: {
-    group: "flex min-w-0 flex-1 gap-0.5",
+    group: "relative flex min-w-0 flex-1 gap-0.5",
     button: "h-7 rounded-full",
-    on: "bg-primary/12 font-semibold text-primary",
+    pill: "rounded-full bg-primary/12",
+    on: "font-semibold text-primary",
     off: "text-muted-foreground hover:bg-accent hover:text-foreground",
   },
   // 紧凑图标：只有图标，放在“总音量”标题行右侧。
   compact: {
-    group: "flex items-center gap-0.5",
+    group: "relative flex items-center gap-0.5",
     button: "size-7 rounded-full",
-    on: "bg-primary/14 text-primary",
+    pill: "rounded-full bg-primary/14",
+    on: "text-primary",
     off: "text-muted-foreground hover:bg-accent hover:text-foreground",
   },
 };
+
+type PillBox = { left: number; top: number; width: number; height: number; animate: boolean };
+
+/**
+ * 设备按钮的选中块：放在按钮组最前面，定位到带 `data-on` 的按钮下面。切换设备时带回弹滑过去
+ * （同 `NotchSlider`），按下按钮时略微缩小。按钮组尺寸变化或之前没有选中时直接跳到位，不滑动。
+ */
+export function SelectionPill({ className }: { className: string }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [box, setBox] = useState<PillBox | null>(null);
+  const measure = (animate: boolean) => {
+    const on = ref.current?.parentElement?.querySelector<HTMLElement>(":scope > [data-on]");
+    setBox((prev) => {
+      if (!on) return prev && null;
+      const next = {
+        left: on.offsetLeft,
+        top: on.offsetTop,
+        width: on.offsetWidth,
+        height: on.offsetHeight,
+        animate: animate && !!prev,
+      };
+      const same =
+        prev &&
+        prev.left === next.left &&
+        prev.top === next.top &&
+        prev.width === next.width &&
+        prev.height === next.height;
+      return same ? prev : next;
+    });
+  };
+  // 每次渲染后检查选中的按钮是否变了。
+  useLayoutEffect(() => measure(true));
+  useEffect(() => {
+    const group = ref.current?.parentElement;
+    if (!group) return;
+    const observer = new ResizeObserver(() => measure(false));
+    observer.observe(group);
+    return () => observer.disconnect();
+  }, []);
+  return (
+    <span
+      ref={ref}
+      aria-hidden
+      style={
+        box
+          ? {
+              left: box.left,
+              top: box.top,
+              width: box.width,
+              height: box.height,
+              transitionTimingFunction: NOTCH_SPRING,
+            }
+          : undefined
+      }
+      className={cn(
+        "pointer-events-none absolute group-has-[button:active:not([aria-disabled=true])]/pill:scale-95",
+        box?.animate && "motion-safe:transition-[left,top,width,height,scale] motion-safe:duration-[450ms]",
+        !box && "hidden",
+        className,
+      )}
+    />
+  );
+}
 
 /** 常用设备可选的图标，顺序即设置页中的顺序。 */
 export const DEVICE_ICONS: { value: DeviceIcon; label: string; icon: typeof Speaker }[] = [

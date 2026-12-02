@@ -93,6 +93,9 @@ export function ShortcutSettings({ hideNextOutput = false }: { hideNextOutput?: 
             icon={icon}
             title={title}
             help={help}
+            isDefault={settings[key] === null}
+            onReset={() => void save({ [key]: null }).then(() => setTimeout(refreshErrors, 100))}
+            resetAsClear
             disabled={
               action === "nextOutput" && !quickSwitch ? t.settings.nextFavoriteOutputDisabled : undefined
             }
@@ -316,7 +319,7 @@ function WheelKeysInput({
         )}
       </button>
       {recording && (
-        <span className="mt-0.5 text-[11px] text-muted-foreground">{hint ?? t.controls.wheelKeysHint}</span>
+        <span className="mt-0.5 text-[11px] text-muted-foreground">{hint ?? t.controls.shortcutKeys}</span>
       )}
     </span>
   );
@@ -337,7 +340,15 @@ export function WheelModifierSettings() {
       {WHEEL_KEYS.map(({ key, title, icon, help }) => {
         const other = WHEEL_KEYS.find((m) => m.key !== key)!;
         return (
-          <SettingRow key={key} icon={icon} title={title} help={help}>
+          <SettingRow
+            key={key}
+            icon={icon}
+            title={title}
+            help={help}
+            isDefault={settings[key] === null}
+            onReset={() => void save({ [key]: null })}
+            resetAsClear
+          >
             <WheelKeysInput
               label={title}
               value={settings[key]}

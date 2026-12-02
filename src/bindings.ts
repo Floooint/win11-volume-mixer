@@ -260,6 +260,13 @@ export type FavoriteOutput = {
 	icon: DeviceIcon | null,
 };
 
+/**  界面的英文字体（含数字），中文始终用系统字体。 */
+export type FontMode = 
+/**  程序自带的英文字体 Allo，中文仍用系统字体。 */
+"bundled" | 
+/**  Windows 的系统字体（Segoe UI、微软雅黑）。 */
+"system";
+
 /**  分组中的一个应用。 */
 export type GroupMember = {
 	appId: string,
@@ -487,6 +494,7 @@ export type Settings_Deserialize = {
 	theme?: ThemeMode,
 	/**  强调色 `#RRGGBB`；`None` 表示跟随 Windows 强调色。 */
 	accent?: string | null,
+	font?: FontMode,
 	/**  置顶的应用，按显示顺序排列（可拖拽调整）。 */
 	pinnedApps?: SavedApp[],
 	/**  隐藏的应用。 */
@@ -621,6 +629,7 @@ export type Settings_Serialize = {
 	theme: ThemeMode,
 	/**  强调色 `#RRGGBB`；`None` 表示跟随 Windows 强调色。 */
 	accent: string | null,
+	font: FontMode,
 	/**  置顶的应用，按显示顺序排列（可拖拽调整）。 */
 	pinnedApps: SavedApp[],
 	/**  隐藏的应用。 */

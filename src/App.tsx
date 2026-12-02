@@ -10,13 +10,19 @@ import { markOpen } from "@/lib/open-timing";
 import { useAudioStore } from "@/stores/audio";
 import { useSettingsStore, useSettingsSync } from "@/stores/settings";
 
-/** 主窗口和设置窗口共用：订阅音频状态、读取并同步设置、应用强调色。 */
+/** 主窗口和设置窗口共用：订阅音频状态、读取并同步设置、应用强调色和字体。 */
 function WindowShell({ children }: { children: ReactNode }) {
   const connect = useAudioStore((s) => s.connect);
   const loadSettings = useSettingsStore((s) => s.load);
   const accent = useSettingsStore((s) => s.settings?.accent ?? null);
   const systemAccent = useSystemAccent();
   useApplyAccent(accent, systemAccent);
+  // 默认是自带字体，选系统字体时才加标记（见 src/index.css）。
+  const font = useSettingsStore((s) => s.settings?.font);
+  useEffect(() => {
+    if (font === "system") document.documentElement.dataset.font = "system";
+    else delete document.documentElement.dataset.font;
+  }, [font]);
   useSettingsSync();
   useEffect(() => connect(), [connect]);
   useEffect(() => void loadSettings(), [loadSettings]);

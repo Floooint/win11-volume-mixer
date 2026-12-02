@@ -45,7 +45,7 @@ import { IconButton } from "@/components/IconButton";
 import { Ripple } from "@/components/Ripple";
 import { Tooltip } from "@/components/Tooltip";
 import { MainPageSkeleton } from "@/components/Skeleton";
-import { BUTTON_STYLES, FavoriteIcon, OutputPicker } from "@/components/OutputPicker";
+import { BUTTON_STYLES, FavoriteIcon, OutputPicker, SelectionPill } from "@/components/OutputPicker";
 import { VolumeRow } from "@/components/VolumeRow";
 import { type DragState, type DropTarget, sameTarget, useAppDrag } from "@/hooks/use-app-drag";
 import { announceHeightAnimation, useFitWindowHeight } from "@/hooks/use-fit-window-height";
@@ -497,6 +497,7 @@ function QuickSwitchBar({
             <button
               type="button"
               aria-pressed={current}
+              data-on={current || undefined}
               // 未连接时用 aria-disabled：禁用的按钮收不到悬停，看不到说明。
               aria-disabled={!output}
               aria-label={hint}
@@ -557,7 +558,10 @@ function QuickSwitchBar({
       // 按行框居中时图标看起来比“总音量”高约 1px（截图实测），整体下移 1px 对齐文字。
       className={cn("flex items-center gap-1", compact ? "-my-0.5 translate-y-px" : "mt-1")}
     >
-      <div className={look.group}>{buttons}</div>
+      <div className={cn("group/pill", look.group)}>
+        <SelectionPill className={look.pill} />
+        {buttons}
+      </div>
       {/* “⋯”可在设置中隐藏，隐藏后从托盘右键菜单切换其他设备。 */}
       {showMore && <Tooltip content={
           currentIsFavorite ? t.main.allDevices : fmt(t.main.currentDeviceIs, { name: deviceName })

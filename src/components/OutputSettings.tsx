@@ -9,7 +9,7 @@ import {
 } from "@/bindings";
 import { Expand } from "@/components/Expand";
 import { IconButton } from "@/components/IconButton";
-import { BUTTON_STYLES, DEVICE_ICONS, FavoriteIcon } from "@/components/OutputPicker";
+import { BUTTON_STYLES, DEVICE_ICONS, FavoriteIcon, SelectionPill } from "@/components/OutputPicker";
 import {
   SettingRow,
   SettingsCard,
@@ -207,12 +207,14 @@ function ButtonStylePicker({
     const name = !compact && showName;
     const icon = compact || showIcon || !name;
     const buttons = (
-      <span className={look.group}>
+      <span className={cn("group/pill", look.group)}>
+        <SelectionPill className={look.pill} />
         {devices.map((d, i) => (
           <span
             key={`${d.name}-${i}`}
+            data-on={i === 0 || undefined}
             className={cn(
-              "flex items-center justify-center gap-1 text-xs",
+              "relative flex items-center justify-center gap-1 text-xs",
               look.button,
               !compact && (name ? "min-w-0 flex-1 px-2" : "w-9 shrink-0"),
               i === 0 ? look.on : look.off,

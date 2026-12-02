@@ -2,6 +2,7 @@ import { type ReactNode, type RefObject, useRef, useState } from "react";
 import type { VolumeState } from "@/bindings";
 import { AudioLines } from "@/components/animate-ui/icons/audio-lines";
 import { IconButton } from "@/components/IconButton";
+import { RollingNumber } from "@/components/RollingNumber";
 import { Tooltip } from "@/components/Tooltip";
 import { VolumeIcon } from "@/components/VolumeIcon";
 import { VolumeSlider } from "@/components/VolumeSlider";
@@ -115,7 +116,13 @@ function VolumeValue({
           "opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100",
       )}
     >
-      {volume.muted ? t.common.mute : `${percent}%`}
+      {volume.muted ? (
+        t.common.mute
+      ) : (
+        <>
+          <RollingNumber value={percent} />%
+        </>
+      )}
     </button>
   );
 }

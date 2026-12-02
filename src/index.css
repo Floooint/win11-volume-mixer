@@ -1,11 +1,27 @@
 @import "tailwindcss";
 
 /*
+ * 自带字体（设置“字体”，默认）：英文 Allo（SIL OFL 1.1，许可证在 src/assets/fonts/），中文仍用系统字体。
+ * 字体从本地读取，用 block 免得每次打开窗口先闪一下系统字体。
+ */
+@font-face {
+  font-family: "Allo";
+  src: url("./assets/fonts/AlloVariableFriendly.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: block;
+}
+
+/*
  * 主题变量（Design Tokens）。命名沿用 shadcn/ui 约定，组件直接使用；
  * 数值参考 Fluent 2 / Windows 11 的中性色与圆角。
  */
 :root {
   --radius: 0.5rem;
+
+  /* 界面字体：默认自带字体，设置为系统字体时 html 带 data-font="system"（见 src/App.tsx）。 */
+  --font-system: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  --font-ui: "Allo", var(--font-system);
 
   /* 强调色：浅色 / 深色主题各一个。默认为 Windows 11 默认强调色 #005FB8 / #60CDFF，
      运行时由 src/lib/accent.ts 按系统强调色或用户选择覆盖。 */
@@ -33,6 +49,20 @@
   --border: oklch(0.89 0 0);
   --input: oklch(0.89 0 0);
   --ring: var(--accent-light);
+  /* 设置页胶囊滑块（SettingControls.tsx 的 Slider、PresetSlider）：浅灰轨道、浅强调色填充、白色拖柄。 */
+  --slider-rail: color-mix(in oklab, var(--primary) 0%, oklch(94.309% 0.00011 271.152));
+  --slider-fill: color-mix(in oklab, var(--primary) 45%, white);
+  --slider-thumb: oklch(1 0 0);
+}
+
+/* 和上面的变量一样不放进 @layer，否则会被 :root 盖过。 */
+html[data-font="system"] {
+  --font-ui: var(--font-system);
+}
+
+/* 自带字体开启 Allo 的单层 a（ss01）和等宽数字（tnum），音量数字变化时不左右抖。 */
+html:not([data-font="system"]) {
+  font-feature-settings: "ss01", "tnum";
 }
 
 @media (prefers-color-scheme: dark) {
@@ -57,11 +87,24 @@
     --border: oklch(1 0 0 / 12%);
     --input: oklch(1 0 0 / 15%);
     --ring: var(--accent-dark);
+    --slider-rail: color-mix(in oklab, var(--primary) 0%, oklch(0.33 0 0));
+    --slider-fill: color-mix(in oklab, var(--primary) 45%, var(--card));
+    --slider-thumb: oklch(0.9 0 0);
   }
 }
 
+/*
+ * 档位滑块的位置（0–1），见 SettingControls.tsx 的 PresetSlider。注册成数字才能带回弹地过渡，
+ * 过渡中越界的部分由使用处的 clamp() 截掉。
+ */
+@property --pill-p {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+
 @theme inline {
-  --font-sans: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  --font-sans: var(--font-ui);
 
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);

@@ -68,6 +68,13 @@ export const CREDITS: { name: string; note: string; license: string; url: string
     license: "MIT",
     url: "https://github.com/specta-rs/tauri-specta",
   },
+  { name: "Allo", note: t.about.creditNotes.allo, license: "OFL-1.1", url: "https://github.com/joshpuckett/allo" },
+  {
+    name: "UI Moments",
+    note: t.about.creditNotes.uiMoments,
+    license: "MIT",
+    url: "https://github.com/guanmo-ai/ui-moments",
+  },
 ];
 
 /** 参考过做法的项目。不需要时清空数组即可。 */

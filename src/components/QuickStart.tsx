@@ -23,6 +23,7 @@ import { RichText } from "@/components/RichText";
 import { Ripple } from "@/components/Ripple";
 import {
   NumberInput,
+  PresetSlider,
   Select,
   SettingRow,
   SettingsGroup,
@@ -38,6 +39,7 @@ import {
   TitleBarButtons,
   TRAY_STYLES,
   UpdateCheckSetting,
+  WHEEL_STEP_PRESETS,
   WidthSetting,
 } from "@/components/SettingsPage";
 import { ShortcutSettings, WheelModifierSettings } from "@/components/ShortcutSettings";
@@ -118,6 +120,18 @@ const FILL_MS = 220;
 function StepBar({ index, onSelect }: { index: number; onSelect: (index: number) => void }) {
   // 上一次的步骤：据此算出这次要变化的是哪几块、各自的先后顺序。
   const previous = useRef(index);
+  const labels = useRef<(HTMLSpanElement | null)[]>([]);
+  // 强调色铺到当前步骤一半时，文字回弹一下（打开时不播放）。
+  // 要在下面更新 `previous` 之前执行。
+  useEffect(() => {
+    if (index === previous.current) return;
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    labels.current[index]?.animate([{}, { transform: "scale(1.18)" }, {}], {
+      duration: 450,
+      delay: delay(index) + FILL_MS / 2,
+      easing: "cubic-bezier(0.3, 1.45, 0.5, 1)",
+    });
+  }, [index]);
   useEffect(() => {
     previous.current = index;
   }, [index]);
@@ -160,6 +174,9 @@ function StepBar({ index, onSelect }: { index: number; onSelect: (index: number)
               )}
             />
             <span
+              ref={(el) => {
+                labels.current[i] = el;
+              }}
               style={style}
               className={cn(
                 "truncate motion-safe:transition-colors",
@@ -331,7 +348,18 @@ function StepContent({ step }: { step: Step }) {
                 onChange={(taskbarWheel) => save({ taskbarWheel })}
               />
             </SettingRow>
-            <SettingRow icon={SlidersVertical} title={t.settings.wheelStep}>
+            <SettingRow
+              icon={SlidersVertical}
+              title={t.settings.wheelStep}
+              below={
+                <PresetSlider
+                  label={t.settings.wheelStepLabel}
+                  value={s.wheelStep}
+                  presets={WHEEL_STEP_PRESETS}
+                  onChange={(wheelStep) => wheelStep !== null && save({ wheelStep })}
+                />
+              }
+            >
               <span className="flex items-center gap-1.5">
                 <NumberInput
                   label={t.settings.wheelStepLabel}
