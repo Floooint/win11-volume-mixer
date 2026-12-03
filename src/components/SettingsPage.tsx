@@ -22,6 +22,7 @@ import {
   Hash,
   Heading,
   History,
+  Hourglass,
   Headphones,
   Info,
   Keyboard,
@@ -560,6 +561,10 @@ const MIN_SECONDS = 10;
 const MAX_SECONDS = 600;
 const SECONDS_PRESETS = presets([10, 30, 60, 120, 300, 600]);
 
+/** 与后端 `LOAD_TIMEOUT_RANGE` 保持一致。 */
+const MIN_LOAD_TIMEOUT = 1;
+const MAX_LOAD_TIMEOUT = 30;
+
 /** 与后端 `animation::FPS_RANGE` 保持一致。 */
 const MIN_FPS = 30;
 const MAX_FPS = 240;
@@ -945,6 +950,7 @@ const PAGE_DEFAULTS: Partial<Record<PageKey, { keys: (keyof Settings)[]; note?: 
       "prewarmOnHover",
       "animationFps",
       "hardwareAcceleration",
+      "loadTimeoutSeconds",
     ],
   },
 };
@@ -953,7 +959,7 @@ const PAGE_DEFAULTS: Partial<Record<PageKey, { keys: (keyof Settings)[]; note?: 
  * “高级 › 调试”：添加虚拟的发声应用和输出设备，查看应用或设备很多时的界面（见
  * src-tauri/src/debug_virtual.rs）。数量只保存在后端内存中，重启后清零。
  */
-function DebugSettings() {
+function DebugSettings({ children }: { children?: ReactNode }) {
   const [counts, setCounts] = useState<VirtualAudio | null>(null);
   useEffect(() => {
     void commands.getVirtualAudio().then(setCounts);
@@ -966,6 +972,7 @@ function DebugSettings() {
   };
   return (
     <SettingsGroup label={t.settings.groups.debug}>
+      {children}
       <SettingRow
         icon={LayoutGrid}
         title={t.settings.virtualApps}
@@ -1766,7 +1773,27 @@ export function SettingsPage({
                 />
               </SettingRow>
             </SettingsGroup>
-            <DebugSettings />
+            <DebugSettings>
+              <SettingRow
+                icon={Hourglass}
+                title={t.settings.loadTimeout}
+                help={fmt(t.settings.loadTimeoutHelp, { min: MIN_LOAD_TIMEOUT, max: MAX_LOAD_TIMEOUT })}
+                isDefault={isDefault("loadTimeoutSeconds")}
+                onReset={() => reset("loadTimeoutSeconds")}
+              >
+                <span className="flex items-center gap-1.5">
+                  <NumberInput
+                    label={t.settings.loadTimeoutLabel}
+                    value={s.loadTimeoutSeconds}
+                    min={MIN_LOAD_TIMEOUT}
+                    max={MAX_LOAD_TIMEOUT}
+                    step={1}
+                    onCommit={(seconds) => seconds !== null && save({ loadTimeoutSeconds: seconds })}
+                  />
+                  {t.common.seconds}
+                </span>
+              </SettingRow>
+            </DebugSettings>
           </>
         );
       case "about":

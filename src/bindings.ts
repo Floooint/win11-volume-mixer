@@ -483,6 +483,8 @@ export type Settings_Deserialize = {
 	 *  只对需要新建窗口的情况（静默模式、智能模式释放后）起作用。默认开启。
 	 */
 	prewarmOnHover?: boolean,
+	/**  主窗口加载超时（秒，“高级 › 调试”），见 `window::watch_loading`。 */
+	loadTimeoutSeconds?: number,
 	/**  调节系统音量后播放提示音。 */
 	volumeFeedback?: boolean,
 	/**  窗口滑入 / 滑出动画的帧率（帧 / 秒）。`None` 表示跟随显示器刷新率。 */
@@ -631,6 +633,8 @@ export type Settings_Serialize = {
 	 *  只对需要新建窗口的情况（静默模式、智能模式释放后）起作用。默认开启。
 	 */
 	prewarmOnHover: boolean,
+	/**  主窗口加载超时（秒，“高级 › 调试”），见 `window::watch_loading`。 */
+	loadTimeoutSeconds: number,
 	/**  调节系统音量后播放提示音。 */
 	volumeFeedback: boolean,
 	/**  窗口滑入 / 滑出动画的帧率（帧 / 秒）。`None` 表示跟随显示器刷新率。 */

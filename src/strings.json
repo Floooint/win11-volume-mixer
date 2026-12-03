@@ -392,6 +392,9 @@
     "virtualApps": "虚拟应用数量",
     "virtualOutputs": "虚拟设备数量",
     "virtualHelp": "在主窗口添加假的应用和设备，查看数量很多时的界面\n不会发声，重启后清零",
+    "loadTimeout": "窗口加载超时",
+    "loadTimeoutLabel": "窗口加载超时（秒）",
+    "loadTimeoutHelp": "打开主窗口时超过这个时间仍未加载完成，就释放它，下次打开时重建\n{min}–{max} 秒",
 
     "quickSwitchDescription": "在总音量下方显示常用输出设备按钮",
     "quickSwitchHelp": "[b]右键[/]按钮可只用于播放或通话，最后的 [b]⋯[/] 打开全部设备",

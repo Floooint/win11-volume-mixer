@@ -194,6 +194,7 @@ pub fn destroy<R: Runtime, M: Manager<R>>(manager: &M) {
     crate::details::hide_if_anchored(manager, LABEL);
     let _ = window.destroy();
     notify(manager, false);
+    crate::shortcuts::resume(manager.app_handle());
     // 快速入门以任何方式结束（开始使用、跳过、关闭、主窗口收起）都记为已看过，之后启动不再显示。
     if SHOWING_QUICKSTART.swap(false, Ordering::SeqCst)
         && let Err(e) = manager

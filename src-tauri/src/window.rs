@@ -23,6 +23,12 @@ use crate::config::{
     Config, PopupDirection, PopupStyle, Settings, ThemeMode, WIDTH_RANGE, WindowPolicy,
 };
 use crate::timing::{OpenTiming, TimingMark};
+use webview2_com::Microsoft::Web::WebView2::Win32::{
+    COREWEBVIEW2_PROCESS_FAILED_KIND, COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED,
+    COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED,
+    COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE, ICoreWebView2Controller,
+};
+use webview2_com::ProcessFailedEventHandler;
 
 pub const MAIN: &str = "main";
 
@@ -340,7 +346,8 @@ impl Visible {
     }
 }
 
-/// 由显示器区域与工作区的差异判断任务栏所在的边；自动隐藏任务栏时默认为底部。
+/// 由显示器区域与工作区的差异判断任务栏所在的边。自动隐藏的任务栏已在 `monitor_rects` 中
+/// 留出厚度（见 `reserve_autohide_taskbar`）；仍没有差异时（取不到任务栏信息）默认为底部。
 fn taskbar_edge(monitor: Rect, work_area: Rect) -> Edge {
     let gaps = [
         (Edge::Bottom, monitor.bottom() - work_area.bottom()),
@@ -437,7 +444,11 @@ fn monitor_rects(monitor: &tauri::Monitor) -> (Rect, Rect) {
     let area = monitor.work_area();
     let screen = to_rect(*monitor.position(), *monitor.size());
     #[allow(unused_mut)]
-    let mut work_area = to_rect(area.position, area.size);
+    let mut work_area = reserve_autohide_taskbar(
+        screen,
+        to_rect(area.position, area.size),
+        autohide_taskbar(),
+    );
     // 仅开发版：`VOLUME_MIXER_TASKBAR=top` 时当作任务栏在上方（把工作区移到屏幕底部），
     // 用来在不移动任务栏的情况下查看面板从上往下展开的样子。
     #[cfg(debug_assertions)]
@@ -445,6 +456,74 @@ fn monitor_rects(monitor: &tauri::Monitor) -> (Rect, Rect) {
         work_area.y = screen.bottom() - work_area.height;
     }
     (screen, work_area)
+}
+
+/// 开启了自动隐藏的任务栏所在的边和矩形（物理像素）；没有开启或取不到时为 `None`。
+fn autohide_taskbar() -> Option<(Edge, Rect)> {
+    use windows::Win32::UI::Shell::{
+        ABE_LEFT, ABE_RIGHT, ABE_TOP, ABM_GETSTATE, ABM_GETTASKBARPOS, ABS_AUTOHIDE, APPBARDATA,
+        SHAppBarMessage,
+    };
+    let mut data = APPBARDATA {
+        cbSize: std::mem::size_of::<APPBARDATA>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: `data` 是有效的 APPBARDATA，`cbSize` 已设置。
+    let state = unsafe { SHAppBarMessage(ABM_GETSTATE, &mut data) };
+    if state as u32 & ABS_AUTOHIDE == 0 {
+        return None;
+    }
+    // SAFETY: 同上。
+    if unsafe { SHAppBarMessage(ABM_GETTASKBARPOS, &mut data) } == 0 {
+        return None;
+    }
+    let edge = match data.uEdge {
+        ABE_TOP => Edge::Top,
+        ABE_LEFT => Edge::Left,
+        ABE_RIGHT => Edge::Right,
+        _ => Edge::Bottom,
+    };
+    let rc = data.rc;
+    Some((
+        edge,
+        Rect {
+            x: rc.left.into(),
+            y: rc.top.into(),
+            width: (rc.right - rc.left).into(),
+            height: (rc.bottom - rc.top).into(),
+        },
+    ))
+}
+
+/// 任务栏自动隐藏时工作区等于整个显示器：在任务栏所在的边留出它的厚度，面板贴着弹出后的任务栏，
+/// 不被它盖住，也能据此判断任务栏在哪条边。任务栏不在这台显示器上时不变。
+fn reserve_autohide_taskbar(screen: Rect, work_area: Rect, taskbar: Option<(Edge, Rect)>) -> Rect {
+    let Some((edge, bar)) = taskbar else {
+        return work_area;
+    };
+    let overlaps = bar.x < screen.right()
+        && bar.right() > screen.x
+        && bar.y < screen.bottom()
+        && bar.bottom() > screen.y;
+    if !overlaps {
+        return work_area;
+    }
+    let mut area = work_area;
+    match edge {
+        Edge::Bottom => area.height = area.bottom().min(screen.bottom() - bar.height) - area.y,
+        Edge::Top => {
+            let top = area.y.max(screen.y + bar.height);
+            area.height = area.bottom() - top;
+            area.y = top;
+        }
+        Edge::Right => area.width = area.right().min(screen.right() - bar.width) - area.x,
+        Edge::Left => {
+            let left = area.x.max(screen.x + bar.width);
+            area.width = area.right() - left;
+            area.x = left;
+        }
+    }
+    area
 }
 
 /// 计算窗口左上角位置：贴近任务栏，水平（或垂直）方向对齐托盘图标，并限制在工作区内。
@@ -554,10 +633,82 @@ fn create<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<WebviewWindow<R>> {
     disable_system_transitions(&window);
     // 窗口被释放后重建时，恢复当前的固定方式（配置中默认置顶）。
     let _ = window.set_always_on_top(pin_mode(app).always_on_top());
+    let handle = app.clone();
     let _ = window.with_webview(move |webview| {
-        crate::context_menu::install(&webview.controller(), &webview.environment())
+        let controller = webview.controller();
+        crate::context_menu::install(&controller, &webview.environment());
+        watch_process_failed(&controller, handle);
     });
     Ok(window)
+}
+
+/// WebView2 的浏览器进程或页面渲染进程退出、页面无响应时，销毁主窗口，下次打开时重建。
+/// GPU 等辅助进程退出时 WebView2 会自行恢复，不处理。
+fn watch_process_failed<R: Runtime>(controller: &ICoreWebView2Controller, app: AppHandle<R>) {
+    let result = (|| -> windows_core::Result<()> {
+        let webview = unsafe { controller.CoreWebView2()? };
+        let handler = ProcessFailedEventHandler::create(Box::new(move |_, args| {
+            let Some(args) = args else {
+                return Ok(());
+            };
+            let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
+            unsafe { args.ProcessFailedKind(&mut kind)? };
+            let fatal = [
+                COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED,
+                COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED,
+                COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE,
+            ];
+            if fatal.contains(&kind) {
+                eprintln!("[window] WebView2 进程出错（类型 {}），销毁主窗口", kind.0);
+                // 不在它自己的事件回调里销毁窗口，转到异步任务中进行。
+                let app = app.clone();
+                tauri::async_runtime::spawn(async move { discard(&app) });
+            }
+            Ok(())
+        }));
+        let mut token = 0i64;
+        unsafe { webview.add_ProcessFailed(&handler, &mut token) }
+    })();
+    if let Err(e) = result {
+        eprintln!("[window] 无法监听 WebView2 进程出错：{e}");
+    }
+}
+
+/// 打开请求在设置的超时（`load_timeout_seconds`）内没等到 `ready`（页面加载失败、脚本出错等）时
+/// 销毁主窗口，下次打开时重建。否则 `pending` 一直留着，托盘和快捷键都打不开窗口，只能重启程序。
+fn watch_loading<R: Runtime>(app: &AppHandle<R>, requested_at: Instant) {
+    let seconds = app.state::<Config>().read(|s| s.load_timeout_seconds);
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(u64::from(seconds))).await;
+        let expired = state_of(&app)
+            .pending
+            .lock()
+            .ok()
+            .is_some_and(|p| p.as_ref().is_some_and(|p| p.requested_at == requested_at));
+        if expired {
+            eprintln!("[window] 打开窗口超过 {seconds} 秒仍未加载完成，销毁主窗口");
+            discard(&app);
+        }
+    });
+}
+
+/// 销毁出问题的主窗口并清除加载和打开状态，下次打开时重建。
+fn discard<R: Runtime>(app: &AppHandle<R>) {
+    let state = state_of(app);
+    if let Ok(mut pending) = state.pending.lock() {
+        *pending = None;
+    }
+    if let Ok(mut timing) = state.open_timing.lock() {
+        *timing = None;
+    }
+    state.loading.store(false, Ordering::SeqCst);
+    cancel_hide_animation(app);
+    crate::details::destroy(app);
+    crate::settings_window::destroy(app);
+    if let Some(window) = main_window(app) {
+        let _ = window.destroy();
+    }
 }
 
 /// 等待音频快照的上限。音频线程通常 1 ms 内回复；忙时不拖慢窗口创建，改由前端自行读取。
@@ -639,13 +790,12 @@ pub fn init<R: Runtime>(app: &AppHandle<R>, show: bool, tray: Option<Rect>) -> t
             .hold_open
             .store(true, Ordering::SeqCst);
         // 等前端渲染完成后由 `ready` 显示。
+        let requested_at = Instant::now();
         if let Ok(mut pending) = app.state::<WindowState>().pending.lock() {
-            *pending = Some(Pending {
-                tray,
-                requested_at: Instant::now(),
-            });
+            *pending = Some(Pending { tray, requested_at });
         }
         create(app)?;
+        watch_loading(app, requested_at);
     } else if policy != WindowPolicy::Silent {
         create(app)?;
     }
@@ -675,6 +825,7 @@ pub fn show<R: Runtime>(app: &AppHandle<R>, tray: Option<Rect>) {
                     if let Ok(mut timing) = state.open_timing.lock() {
                         *timing = Some(OpenTiming::new(requested_at));
                     }
+                    watch_loading(app, requested_at);
                     return;
                 }
             }
@@ -694,8 +845,15 @@ pub fn show<R: Runtime>(app: &AppHandle<R>, tray: Option<Rect>) {
             if let Ok(mut pending) = app.state::<WindowState>().pending.lock() {
                 *pending = Some(Pending { tray, requested_at });
             }
-            if let Err(e) = create(app) {
-                eprintln!("[window] 创建窗口失败：{e}");
+            // 从创建完成后开始计时：创建包含启动 WebView2 浏览器进程，开机后第一次可能较慢。
+            match create(app) {
+                Ok(_) => watch_loading(app, requested_at),
+                Err(e) => {
+                    eprintln!("[window] 创建窗口失败：{e}");
+                    if let Ok(mut pending) = state_of(app).pending.lock() {
+                        *pending = None;
+                    }
+                }
             }
         }
     }
@@ -1761,10 +1919,70 @@ mod tests {
     }
 
     #[test]
-    fn 任务栏自动隐藏时按底部处理() {
+    fn 工作区等于显示器且取不到任务栏信息时按底部处理() {
         let tray = rect(1700.0, 1040.0, 32.0, 32.0);
         let (_, y) = position_near_tray(tray, W, H, MONITOR, MONITOR, 1.0);
         assert_eq!(y, 1080.0 - H - 12.0);
+    }
+
+    #[test]
+    fn 自动隐藏的任务栏在底部时面板不盖住它() {
+        let bar = rect(0.0, 1032.0, 1920.0, 48.0);
+        let work = reserve_autohide_taskbar(MONITOR, MONITOR, Some((Edge::Bottom, bar)));
+        assert_eq!(work, rect(0.0, 0.0, 1920.0, 1032.0));
+        let tray = rect(1700.0, 1040.0, 32.0, 32.0);
+        let (_, y) = position_near_tray(tray, W, H, MONITOR, work, 1.0);
+        assert_eq!(y, 1032.0 - H - 12.0);
+    }
+
+    #[test]
+    fn 自动隐藏的任务栏在顶部时面板贴着顶部() {
+        // 隐藏时任务栏大部分在屏幕外，只按厚度留出位置。
+        let bar = rect(0.0, -46.0, 1920.0, 48.0);
+        let work = reserve_autohide_taskbar(MONITOR, MONITOR, Some((Edge::Top, bar)));
+        assert_eq!(work, rect(0.0, 48.0, 1920.0, 1032.0));
+        let tray = rect(1700.0, 8.0, 32.0, 32.0);
+        let (x, y) = position_near_tray(tray, W, H, MONITOR, work, 1.0);
+        assert_eq!(y, 48.0 + 12.0);
+        assert_eq!(x, 1716.0 - W / 2.0);
+    }
+
+    #[test]
+    fn 自动隐藏的任务栏在左侧时面板贴着左侧() {
+        let bar = rect(0.0, 0.0, 64.0, 1080.0);
+        let work = reserve_autohide_taskbar(MONITOR, MONITOR, Some((Edge::Left, bar)));
+        assert_eq!(work, rect(64.0, 0.0, 1856.0, 1080.0));
+        let tray = rect(16.0, 1000.0, 32.0, 32.0);
+        let (x, _) = position_near_tray(tray, W, H, MONITOR, work, 1.0);
+        assert_eq!(x, 64.0 + 12.0);
+    }
+
+    #[test]
+    fn 自动隐藏的任务栏在右侧时面板贴着右侧() {
+        let bar = rect(1856.0, 0.0, 64.0, 1080.0);
+        let work = reserve_autohide_taskbar(MONITOR, MONITOR, Some((Edge::Right, bar)));
+        assert_eq!(work, rect(0.0, 0.0, 1856.0, 1080.0));
+        let tray = rect(1872.0, 1000.0, 32.0, 32.0);
+        let (x, _) = position_near_tray(tray, W, H, MONITOR, work, 1.0);
+        assert_eq!(x, 1856.0 - W - 12.0);
+    }
+
+    #[test]
+    fn 任务栏不在这台显示器上时工作区不变() {
+        let other = rect(1920.0, 0.0, 1920.0, 1080.0);
+        let bar = rect(0.0, 1032.0, 1920.0, 48.0);
+        let work = reserve_autohide_taskbar(other, other, Some((Edge::Bottom, bar)));
+        assert_eq!(work, other);
+    }
+
+    #[test]
+    fn 未自动隐藏时工作区已扣除任务栏不再重复扣除() {
+        let work = rect(0.0, 0.0, 1920.0, 1032.0);
+        let bar = rect(0.0, 1032.0, 1920.0, 48.0);
+        assert_eq!(
+            reserve_autohide_taskbar(MONITOR, work, Some((Edge::Bottom, bar))),
+            work
+        );
     }
 
     #[test]

@@ -92,6 +92,8 @@ pub enum Msg {
         session_id: String,
     },
     DefaultDeviceChanged,
+    /// 切换默认输出设备的冷却结束，执行期间记下的请求。
+    SwitchDue,
     /// 设备插拔、启用或禁用，或默认通信设备变化。
     OutputsChanged,
     /// 某个设备在系统设置中被改名。

@@ -116,6 +116,20 @@ pub fn set_paused(app: &AppHandle, paused: bool) {
     apply(app);
 }
 
+/// 设置窗口销毁时调用：录入途中窗口被直接销毁，前端来不及结束暂停，在这里恢复。
+/// 可在任意线程调用。
+pub fn resume<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    if !PAUSED.swap(false, Ordering::SeqCst) {
+        return;
+    }
+    let _ = app.run_on_main_thread(|| {
+        let app = LISTENER.with_borrow(|listener| listener.as_ref().map(|l| l.app.clone()));
+        if let Some(app) = app {
+            apply_now(&app);
+        }
+    });
+}
+
 pub fn errors() -> Vec<ShortcutError> {
     ERRORS.lock().map(|e| e.clone()).unwrap_or_default()
 }

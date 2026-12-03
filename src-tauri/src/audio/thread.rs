@@ -21,14 +21,14 @@ use super::app_info;
 use super::device::{Device, DeviceNotifier};
 use super::outputs;
 use super::session::{self, SessionNotifier, TrackedSession};
-use super::types::{AudioSnapshot, DeviceInfo, OutputDevice, VolumeState};
+use super::types::{AudioSnapshot, DeviceInfo, OutputDevice, OutputRole, VolumeState};
 use super::{Command, MasterStatus, Msg, Reply, Update};
 use crate::error::{AppError, AppResult, ErrorCode};
 
 /// 变化合并窗口：同一窗口内的多次变化只推送一次。
 const COALESCE_WINDOW: Duration = Duration::from_millis(16);
 
-/// 两次切换默认输出设备的最小间隔，期间的切换请求忽略。连续快速切换时会出现一台设备的音量
+/// 两次切换默认输出设备的最小间隔，期间的切换请求等到间隔结束再执行。连续快速切换时会出现一台设备的音量
 /// 被带到另一台设备上（本程序在切换时不写音量，推测是系统还在把音频流迁到上一个设备）。
 const SWITCH_COOLDOWN: Duration = Duration::from_millis(500);
 
@@ -128,6 +128,8 @@ struct State {
     reported_master: Option<Option<MasterStatus>>,
     /// 最近一次成功切换默认输出设备的时间，见 `SWITCH_COOLDOWN`。
     last_switch: Option<Instant>,
+    /// 冷却期内收到的最后一次切换请求，冷却结束后执行（`Msg::SwitchDue`）。
+    deferred_switch: Option<(String, OutputRole, Reply<()>)>,
     /// 最近一次推送给托盘的输出设备列表。
     reported_outputs: Option<Vec<OutputDevice>>,
 }
@@ -156,6 +158,7 @@ impl State {
             pending: Pending::default(),
             reported_master: None,
             last_switch: None,
+            deferred_switch: None,
             reported_outputs: None,
         };
         // 打开设备失败时按“没有设备”继续运行，之后设备变化时会重试；
@@ -246,6 +249,11 @@ impl State {
                 self.rebuild_device();
             }
             Msg::DefaultDeviceChanged => self.rebuild_device(),
+            Msg::SwitchDue => {
+                if let Some((device_id, role, reply)) = self.deferred_switch.take() {
+                    self.switch_output(&device_id, role, reply);
+                }
+            }
             // 之前打开设备失败（如开机时音频服务还没就绪），设备变化时重试。
             Msg::OutputsChanged if self.device.is_none() => self.rebuild_device(),
             Msg::OutputsChanged | Msg::DeviceRenamed { .. } => {
@@ -342,26 +350,31 @@ impl State {
                 });
             }
             // 切换成功后系统发出 `OnDefaultDeviceChanged`，由它重建并推送完整快照。
-            // 距上次切换不到 `SWITCH_COOLDOWN` 时忽略（快捷键、按钮、托盘菜单都经过这里）。
+            // 距上次切换不到 `SWITCH_COOLDOWN` 时记下请求，冷却结束后执行最后一次
+            // （快捷键、按钮、托盘菜单都经过这里）。被后来的请求替换掉的直接回复成功。
             Command::SetDefaultOutput(device_id, role, reply) => {
-                if self
+                let remaining = self
                     .last_switch
-                    .is_some_and(|last| last.elapsed() < SWITCH_COOLDOWN)
-                {
-                    let _ = reply.send(Ok(()));
+                    .and_then(|last| SWITCH_COOLDOWN.checked_sub(last.elapsed()))
+                    .filter(|d| !d.is_zero());
+                // 已有等待中的请求时一律排在它后面，由同一次 `SwitchDue` 执行，保证按顺序。
+                if remaining.is_none() && self.deferred_switch.is_none() {
+                    self.switch_output(&device_id, role, reply);
                     return;
                 }
-                let result = outputs::set_default(&device_id, role).map_err(|e| {
-                    eprintln!("[audio] 切换输出设备失败：{e}");
-                    AppError::new(
-                        ErrorCode::ComFailure,
-                        &crate::strings::t().errors.switch_output,
-                    )
-                });
-                if result.is_ok() {
-                    self.last_switch = Some(Instant::now());
+                match self.deferred_switch.replace((device_id, role, reply)) {
+                    Some((_, _, old)) => {
+                        let _ = old.send(Ok(()));
+                    }
+                    None => {
+                        let remaining = remaining.unwrap_or_default();
+                        let tx = self.tx.clone();
+                        thread::spawn(move || {
+                            thread::sleep(remaining);
+                            let _ = tx.send(Msg::SwitchDue);
+                        });
+                    }
                 }
-                let _ = reply.send(result);
             }
             // 系统声音不算：上一次的提示音本身会让它短暂处于活跃状态。
             Command::AnyAppPlaying(reply) => {
@@ -374,6 +387,20 @@ impl State {
             }
             Command::Shutdown => unreachable!("在 handle 中处理"),
         }
+    }
+
+    fn switch_output(&mut self, device_id: &str, role: OutputRole, reply: Reply<()>) {
+        let result = outputs::set_default(device_id, role).map_err(|e| {
+            eprintln!("[audio] 切换输出设备失败：{e}");
+            AppError::new(
+                ErrorCode::ComFailure,
+                &crate::strings::t().errors.switch_output,
+            )
+        });
+        if result.is_ok() {
+            self.last_switch = Some(Instant::now());
+        }
+        let _ = reply.send(result);
     }
 
     /// 自身修改成功后，把写入的值同步到基准状态（`patch`），这样它不会出现在下一次差异中。
