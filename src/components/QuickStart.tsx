@@ -1,16 +1,20 @@
 import {
+  ALargeSmall,
   ArrowDownToLine,
   ArrowUpDown,
   Bell,
   Check,
   ChevronUp,
+  GitCommitHorizontal,
   Heading,
   Lightbulb,
   PanelTop,
   Monitor,
   Mouse,
+  Rows3,
   Shapes,
   SlidersVertical,
+  SquareRoundCorner,
   SunMoon,
   Volume2,
   Wifi,
@@ -19,9 +23,11 @@ import {
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { commands } from "@/bindings";
 import { IconButton } from "@/components/IconButton";
+import { OutputSettings } from "@/components/OutputSettings";
 import { RichText } from "@/components/RichText";
 import { Ripple } from "@/components/Ripple";
 import {
+  NotchSlider,
   NumberInput,
   PresetSlider,
   Select,
@@ -33,22 +39,29 @@ import {
 import {
   AccentSetting,
   AutostartSetting,
+  CORNERS,
+  DENSITIES,
+  FONT_SCALE_PRESETS,
+  FONT_SCALE_RANGE,
   MAX_WHEEL_STEP,
   MIN_WHEEL_STEP,
+  PERCENT_STEP,
+  SLIDER_STYLES,
   THEMES,
   TitleBarButtons,
   TRAY_STYLES,
+  TrayColorSetting,
   UpdateCheckSetting,
   WHEEL_STEP_PRESETS,
   WidthSetting,
 } from "@/components/SettingsPage";
 import { ShortcutSettings, WheelModifierSettings } from "@/components/ShortcutSettings";
 import { cn } from "@/lib/utils";
-import { t } from "@/lib/strings";
+import { fmt, t } from "@/lib/strings";
 import { useSettingsStore } from "@/stores/settings";
 import { reducedMotion } from "@/lib/motion";
 
-const STEPS = ["welcome", "main", "wheel", "shortcuts", "done"] as const;
+const STEPS = ["welcome", "main", "output", "wheel", "shortcuts", "done"] as const;
 type Step = (typeof STEPS)[number];
 
 /**
@@ -266,7 +279,7 @@ function StepContent({ step }: { step: Step }) {
           <TrayStep />
           <SettingsGroup>
             <SettingRow icon={SunMoon} title={t.settings.theme}>
-              <Select
+              <NotchSlider
                 label={t.settings.theme}
                 value={s.theme}
                 options={THEMES}
@@ -327,6 +340,71 @@ function StepContent({ step }: { step: Step }) {
               />
             </SettingRow>
           </SettingsGroup>
+          {/* 与设置页“外观”相同的几项，只影响主面板。 */}
+          <SettingsGroup label={t.settings.pages.appearance}>
+            <SettingRow icon={SquareRoundCorner} title={t.settings.corners} help={t.settings.cornersHelp}>
+              <NotchSlider
+                label={t.settings.corners}
+                value={s.corners}
+                options={CORNERS}
+                onChange={(corners) => save({ corners })}
+              />
+            </SettingRow>
+            <SettingRow
+              icon={ALargeSmall}
+              title={t.settings.fontScale}
+              help={t.settings.fontScaleHelp}
+              below={
+                <PresetSlider
+                  label={t.settings.fontScale}
+                  value={s.fontScale}
+                  presets={FONT_SCALE_PRESETS}
+                  onChange={(fontScale) => fontScale !== null && save({ fontScale })}
+                />
+              }
+            >
+              <span className="flex items-center gap-1.5">
+                <NumberInput
+                  label={fmt(t.settings.sizeInput, {
+                    title: t.settings.fontScale,
+                    min: FONT_SCALE_RANGE[0],
+                    max: FONT_SCALE_RANGE[1],
+                    unit: "%",
+                  })}
+                  value={s.fontScale}
+                  min={FONT_SCALE_RANGE[0]}
+                  max={FONT_SCALE_RANGE[1]}
+                  step={PERCENT_STEP}
+                  onCommit={(fontScale) => fontScale !== null && save({ fontScale })}
+                />
+                %
+              </span>
+            </SettingRow>
+            <SettingRow icon={Rows3} title={t.settings.density} help={t.settings.densityHelp}>
+              <NotchSlider
+                label={t.settings.density}
+                value={s.density}
+                options={DENSITIES}
+                onChange={(density) => save({ density })}
+              />
+            </SettingRow>
+            <SettingRow icon={GitCommitHorizontal} title={t.settings.sliderStyle} help={t.settings.sliderStyleHelp}>
+              <NotchSlider
+                label={t.settings.sliderStyle}
+                value={s.sliderStyle}
+                options={SLIDER_STYLES}
+                onChange={(sliderStyle) => save({ sliderStyle })}
+              />
+            </SettingRow>
+          </SettingsGroup>
+        </>
+      );
+    // 与设置页“输出设备”相同：快捷切换（含按钮样式）和设备列表，点亮星标后主窗口立即出现按钮。
+    case "output":
+      return (
+        <>
+          <Heading2 title={t.quickstart.steps.output} lead={t.quickstart.outputLead} />
+          <OutputSettings />
         </>
       );
     case "wheel":
@@ -342,6 +420,11 @@ function StepContent({ step }: { step: Step }) {
                 onChange={(trayStyle) => save({ trayStyle })}
               />
             </SettingRow>
+            <TrayColorSetting
+              value={s.trayColor}
+              onChange={(trayColor) => save({ trayColor })}
+              onPreview={(trayColor) => preview({ trayColor })}
+            />
             <SettingRow icon={Mouse} title={t.settings.taskbarWheel} help={t.settings.taskbarWheelHelp}>
               <Switch
                 label={t.settings.taskbarWheel}

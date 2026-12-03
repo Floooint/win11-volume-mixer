@@ -16,6 +16,7 @@ import { commands } from "@/bindings";
 import { RotateCcw } from "@/components/animate-ui/icons/rotate-ccw";
 import { Expand } from "@/components/Expand";
 import { IconButton } from "@/components/IconButton";
+import { Marquee } from "@/components/Marquee";
 import { rich } from "@/components/RichText";
 import { Ripple } from "@/components/Ripple";
 import { RollingNumber } from "@/components/RollingNumber";
@@ -105,7 +106,7 @@ export function SettingRow({
       )}
       <span className="flex min-w-0 flex-1 flex-col">
         <span className={cn("flex items-start gap-0.5", disabled && "text-muted-foreground")}>
-          {rich(title)}
+          <Marquee>{rich(title)}</Marquee>
           {help && <Help label={plain(title)}>{rich(help)}</Help>}
         </span>
         {description && (
@@ -117,15 +118,19 @@ export function SettingRow({
         aria-disabled={!!disabled}
         className={cn("flex shrink-0 items-center gap-1", disabled && "pointer-events-none opacity-40")}
       >
-        {!isDefault && onReset && (
-          <IconButton
-            label={fmt(resetAsClear ? t.controls.clearLabel : t.controls.resetLabel, { title: plain(title) })}
-            onClick={onReset}
-            className="size-7"
-          >
-            {resetAsClear ? <X size={14} /> : <RotateCcw size={14} />}
-          </IconButton>
-        )}
+        {onReset &&
+          (isDefault ? (
+            // 是默认值时也留出按钮的位置：按钮出现时标题不被挤得换行，控件也不左右跳。
+            <span aria-hidden className="size-7 shrink-0" />
+          ) : (
+            <IconButton
+              label={fmt(resetAsClear ? t.controls.clearLabel : t.controls.resetLabel, { title: plain(title) })}
+              onClick={onReset}
+              className="size-7"
+            >
+              {resetAsClear ? <X size={14} /> : <RotateCcw size={14} />}
+            </IconButton>
+          ))}
         {children}
       </span>
     </div>
@@ -553,7 +558,7 @@ export function Select<T extends string>({
       <SelectPrimitive.Trigger
         aria-label={plain(label)}
         className={cn(
-          "relative isolate inline-flex h-8 min-w-24 shrink-0 items-center justify-between gap-2 rounded-md border border-input bg-background px-2.5 whitespace-nowrap",
+          "relative isolate inline-flex h-8 min-w-48 shrink-0 items-center justify-between gap-2 rounded-md border border-input bg-background px-2.5 whitespace-nowrap",
           "transition-colors hover:bg-accent/60",
           // 焦点环画在按钮内侧。画在外侧时，按钮宽度随文字而定、右下边落在非整数像素上，
           // 失焦后右侧和下侧会残留一条细线没有擦掉（125% 等缩放下）。
@@ -616,9 +621,6 @@ export function Select<T extends string>({
 /** 档位滑块的回弹曲线：滑块略微越过档位再落定。 */
 export const NOTCH_SPRING = "cubic-bezier(0.3, 1.45, 0.5, 1)";
 
-/** 没改外观的原生 range 拖柄宽度（px），用于弹性边界判断数值是否到头。 */
-const NATIVE_THUMB = 16;
-
 /**
  * 原生 range 的弹性边界事件。浏览器拖动时自己捕获指针，拖出控件也会收到移动和松开；
  * 不再另外调用 setPointerCapture，以免抢走它的捕获。`inset` 见 `useElasticEdge` 的 `move`。
@@ -660,12 +662,22 @@ export function NotchSlider<T extends string>({
   const width = 100 / options.length;
   const last = options.length - 1;
   const box = useRef<HTMLSpanElement>(null);
+  const input = useRef<HTMLInputElement>(null);
   const edge = useElasticEdge(box);
+  // 原生拖柄设为一档宽：原生 range 每档的中心才落在格子中心，档位分界和格子边线重合，点哪格就是哪格。
+  useLayoutEffect(() => {
+    const el = input.current!;
+    const observer = new ResizeObserver(() =>
+      el.style.setProperty("--notch-thumb", `${el.clientWidth / options.length}px`),
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [options.length]);
   return (
     <span
       ref={box}
       className={cn(
-        "group relative inline-grid h-8 w-48 shrink-0 auto-cols-fr grid-flow-col rounded-md border border-input bg-background p-0.5 has-focus-visible:ring-2 has-focus-visible:ring-ring",
+        "group relative inline-grid h-8 shrink-0 auto-cols-fr grid-flow-col rounded-md border border-input bg-background p-0.5 has-focus-visible:ring-2 has-focus-visible:ring-ring",
         // 到头后还往外拖或按方向键时整个控件往外带一下，见 src/lib/elastic.ts。
         STRETCH_CLASS,
       )}
@@ -687,14 +699,17 @@ export function NotchSlider<T extends string>({
           key={option.value}
           aria-hidden
           className={cn(
-            "relative flex items-center justify-center text-xs whitespace-nowrap motion-safe:transition-colors",
+            // 各档等宽，宽度跟最长的文字走，最窄 3.5rem。
+            "relative flex min-w-14 items-center justify-center gap-1.5 px-2 text-xs whitespace-nowrap motion-safe:transition-colors",
             i === index ? "font-medium text-primary-foreground" : "text-muted-foreground",
           )}
         >
+          {option.icon && <option.icon size={13} aria-hidden className="shrink-0" />}
           {option.label}
         </span>
       ))}
       <input
+        ref={input}
         type="range"
         min={0}
         max={last}
@@ -703,10 +718,15 @@ export function NotchSlider<T extends string>({
         aria-label={plain(label)}
         aria-valuetext={options[index]?.label}
         onChange={(e) => onChange(options[Number(e.target.value)].value)}
-        {...nativeRangeEdge(edge, NATIVE_THUMB / 2, index === 0, index === last)}
+        {...nativeRangeEdge(edge, 0, index === 0, index === last)}
+        // 拖柄一档宽，到头时指针离边缘半档。
+        onPointerMove={(e) => edge.move(e, e.currentTarget.clientWidth / options.length / 2)}
         // 和数字输入框一样：滚动设置页时不让滚轮改掉选项。
         onWheel={(e) => e.currentTarget.blur()}
-        className="absolute inset-0 size-full cursor-pointer opacity-0"
+        className={cn(
+          "absolute inset-0 size-full cursor-pointer appearance-none opacity-0",
+          "[&::-webkit-slider-thumb]:h-8 [&::-webkit-slider-thumb]:w-(--notch-thumb) [&::-webkit-slider-thumb]:appearance-none",
+        )}
       />
     </span>
   );

@@ -9,7 +9,8 @@
   },
   "scripts": {
     "dev": "vite",
-    "build": "tsc && vite build",
+    "build": "node scripts/gen-licenses.mjs && tsc && vite build",
+    "licenses": "node scripts/gen-licenses.mjs",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "tauri": "tauri"

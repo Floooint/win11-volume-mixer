@@ -2,6 +2,7 @@ import * as TooltipPrimitive from "@radix-ui/react-tooltip";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import React from "react";
 import ReactDOM from "react-dom/client";
+import { events } from "./bindings";
 import App, { SettingsWindow } from "./App";
 import { DetailsView } from "./components/DetailsView";
 import { installContextMenu } from "./lib/context-menu";
@@ -15,10 +16,20 @@ markOpen("脚本执行到入口");
 const label = getCurrentWindow().label;
 const isDetails = label === "details";
 const isMain = label === "main";
+let listening: Promise<unknown> = Promise.resolve();
 
 installContextMenu();
 // 主窗口的页面背景透明，底色画在面板上（见 index.css）。
-if (isMain) document.documentElement.dataset.window = "main";
+if (isMain) {
+  document.documentElement.dataset.window = "main";
+  // 面板滑入期间屏蔽鼠标交互（见 index.css 与 window.rs 的 `PanelEnteringEvent`）。
+  // 新建的窗口第一次显示也要滑入，默认先屏蔽。
+  document.documentElement.dataset.entering = "";
+  listening = events.windowEntering.listen(({ payload }) => {
+    if (payload.entering) document.documentElement.dataset.entering = "";
+    else delete document.documentElement.dataset.entering;
+  });
+}
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
@@ -39,6 +50,7 @@ ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
 if (isMain) {
   requestAnimationFrame(() => {
     markOpen("首帧开始");
-    requestAnimationFrame(() => void readyAndReportOpenTiming());
+    // 监听注册完成后再显示，不会漏掉滑入结束的事件而一直屏蔽交互。
+    requestAnimationFrame(() => void listening.then(readyAndReportOpenTiming));
   });
 }

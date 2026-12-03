@@ -93,6 +93,7 @@ fn specta_builder() -> Builder<tauri::Wry> {
             events::SettingsWindowEvent,
             events::SettingsPageEvent,
             window::PanelAnchorEvent,
+            window::PanelEnteringEvent,
         ])
 }
 

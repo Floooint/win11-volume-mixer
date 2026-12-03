@@ -1,9 +1,10 @@
 import { getName, getVersion } from "@tauri-apps/api/app";
-import { Bug, ExternalLink, ImageOff, RefreshCw } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { Bug, ExternalLink, ImageOff, RefreshCw, X } from "lucide-react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import appIcon from "../../src-tauri/icons/128x128.png";
 import { ABOUT, CREDITS, REFERENCES } from "@/about";
 import { commands, type DevtoolsTarget } from "@/bindings";
+import { IconButton } from "@/components/IconButton";
 import { RichText } from "@/components/RichText";
 import { Ripple } from "@/components/Ripple";
 import { fmt, t } from "@/lib/strings";
@@ -59,6 +60,51 @@ function InfoRow({ title, children }: { title: string; children: ReactNode }) {
 
 function SubHeading({ children }: { children: ReactNode }) {
   return <h3 className="text-center mt-1 text-xs font-medium text-muted-foreground">{children}</h3>;
+}
+
+/** 开源许可：盖住整个窗口显示第三方许可原文（scripts/gen-licenses.mjs 生成），按 Esc 或点外面关闭。 */
+function LicensesDialog({ onClose }: { onClose: () => void }) {
+  const [text, setText] = useState<string>();
+  const panelRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    panelRef.current?.focus();
+    // 原文较大，打开时才加载。
+    void import("@/assets/THIRD_PARTY_LICENSES.txt?raw").then((m) => setText(m.default));
+    return () => previous?.focus();
+  }, []);
+
+  return (
+    <div
+      onKeyDown={(e) => {
+        if (e.key === "Escape") {
+          e.stopPropagation();
+          onClose();
+        }
+      }}
+      onPointerDown={(e) => e.target === e.currentTarget && onClose()}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4 motion-safe:animate-page-in"
+    >
+      <div
+        ref={panelRef}
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-label={t.about.licenses}
+        className="flex h-full w-full flex-col rounded-xl border border-border bg-popover text-popover-foreground shadow-lg outline-none animate-pop-in"
+      >
+        <div className="flex items-center justify-between py-1.5 pr-1.5 pl-4">
+          <h2 className="text-sm font-semibold">{t.about.licenses}</h2>
+          <IconButton label={t.about.close} onClick={onClose}>
+            <X size={16} />
+          </IconButton>
+        </div>
+        <pre className="min-h-0 flex-1 overflow-auto border-t border-border px-4 py-3 text-[11px] leading-relaxed break-words whitespace-pre-wrap text-muted-foreground">
+          {text ?? t.about.licensesLoading}
+        </pre>
+      </div>
+    </div>
+  );
 }
 
 /** 赞助 */
@@ -172,6 +218,7 @@ function AboutContent({ onQuickStart }: { onQuickStart: () => void }) {
   const [name, setName] = useState("");
   const [version, setVersion] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [showLicenses, setShowLicenses] = useState(false);
   useEffect(() => {
     getName().then(setName, () => {});
     getVersion().then(setVersion, () => {});
@@ -296,6 +343,15 @@ function AboutContent({ onQuickStart }: { onQuickStart: () => void }) {
           </>
         )}
       </p>
+      <button
+        type="button"
+        onClick={() => setShowLicenses(true)}
+        className="relative isolate -mt-1 self-start rounded-md px-1 py-0.5 text-xs text-primary hover:bg-accent"
+      >
+        <Ripple />
+        {t.about.licenses}
+      </button>
+      {showLicenses && <LicensesDialog onClose={() => setShowLicenses(false)} />}
 
       {(ABOUT.sponsor.enabled || WECHAT_QR) && (
         <>

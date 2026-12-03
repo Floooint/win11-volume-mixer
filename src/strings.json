@@ -241,7 +241,8 @@
     },
     "groups": {
       "colors": "颜色与字体",
-      "shape": "形状与动效",
+      "shape": "形状与尺寸",
+      "sliderMotion": "滑块与动效",
       "layout": "布局",
       "popup": "弹出动画",
       "sound": "声音",
@@ -328,7 +329,7 @@
       "lastSeen": "未运行 · 上次 {time}",
       "empty": "应用用过声音后会自动出现在这里",
       "noMatch": "没有符合条件的应用",
-      "footnote": "右键可删除未运行的记录。记录保存在设置文件中，最多{max}个",
+      "footnote": "右键可删除未运行的记录。记录保存在设置文件中，最多 {max} 个",
       "removeRecord": "删除此记录",
       "pin": "置顶“{name}”",
       "unpin": "取消置顶“{name}”",
@@ -360,7 +361,8 @@
 
     "windowPolicy": "运行模式",
     "modes": {
-      "smart": "智能(推荐)",
+      "smart": "智能（推荐）",
+      "smartName": "智能",
       "smartHint": "自动释放内存",
       "resident": "常驻",
       "residentHint": "后台占内存",
@@ -486,6 +488,9 @@
     "qrCode": "{name}收款码",
     "credits": "致谢",
     "references": "参考了以下项目的做法：",
+    "licenses": "开源许可",
+    "licensesLoading": "正在加载…",
+    "close": "关闭",
     "license": "本程序以 {license} 许可证开源；Animate UI 部分适用其 MIT + Commons Clause 许可证，不能单独出售或再分发。",
     "creditNotes": {
       "tauri": "应用框架",
@@ -514,6 +519,7 @@
     "steps": {
       "welcome": "托盘图标与外观",
       "main": "主窗口",
+      "output": "输出设备",
       "wheel": "托盘与任务栏",
       "shortcuts": "快捷键",
       "done": "完成"
@@ -524,6 +530,7 @@
     "trayDone": "已在任务栏上",
     "trayOpenSettings": "打开任务栏设置",
     "mainLead": "根据喜好调整",
+    "outputLead": "打开[b]快捷切换[/]，在设备列表里点亮[b]星标[/]\n总音量下方就会出现切换设备的按钮",
     "wheelLead": "在[b]任务栏[/]上滚动滚轮试试",
     "shortcutsTitle": "设置快捷键",
     "shortcutsLead": "可留空暂不设置",

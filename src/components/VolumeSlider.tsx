@@ -307,7 +307,7 @@ export function VolumeSlider({
         弹性边界只平移看得见的部分（STRETCH_CLASS），根元素是点击区域，不动。
       */}
       {capsule ? (
-        // 胶囊：白色拖柄嵌在粗轨道里，浅色填充包住拖柄，左右缩进 6px、上下 3px。按住时见 PRESS_LOOK。
+        // 胶囊：白色拖柄嵌在粗轨道里，填充包住拖柄，颜色和设置页滑块共用，见 src/index.css 的 --slider-rail、--slider-fill，四周缩进相同，见 src/index.css 的 --capsule-inset。按住时见 PRESS_LOOK。
         // 圆角见上方 `round`：拖柄与轨道同一个值，
         // 直角、轻度时差别看不出来，标准、圆润时都是全圆。
         <SliderPrimitive.Track
@@ -318,7 +318,7 @@ export function VolumeSlider({
           )}
         >
           <span
-            style={{ width: `calc(${thumbX(CAPSULE_THUMB)} + ${CAPSULE_THUMB} / 2 - 3px)` }}
+            style={{ width: `calc(${thumbX(CAPSULE_THUMB)} + ${CAPSULE_THUMB} / 2)` }}
             className={cn("absolute inset-y-0 left-0 bg-(--slider-fill)", round)}
           />
           <span
@@ -327,7 +327,7 @@ export function VolumeSlider({
           >
             <span
               className={cn(
-                "absolute inset-x-1.5 inset-y-[3px]",
+                "absolute inset-(--capsule-inset)",
                 round,
                 PILL_THUMB_LOOK,
                 PRESS_LOOK,

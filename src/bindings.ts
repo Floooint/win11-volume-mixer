@@ -128,6 +128,7 @@ export const events = {
 	settingsPage: makeEvent<SettingsPageEvent>("settings://page"),
 	settingsWindow: makeEvent<SettingsWindowEvent>("settings://window"),
 	themeAccent: makeEvent<AccentColors>("theme://accent"),
+	windowEntering: makeEvent<PanelEnteringEvent>("window://entering"),
 	windowPanelAnchor: makeEvent<PanelAnchorEvent>("window://panel-anchor"),
 };
 
@@ -355,6 +356,14 @@ export type PanelAnchor =
 /**  打开窗口时任务栏已移到另一边，面板改贴另一条边（见 `refit`）。 */
 export type PanelAnchorEvent = {
 	anchor: PanelAnchor,
+};
+
+/**
+ *  面板是否正在滑入。滑入时窗口会从光标下经过，期间前端屏蔽鼠标交互（点击、悬浮、滚轮）。
+ *  收起时就置为 `true`，下次打开时从第一帧起就已屏蔽。
+ */
+export type PanelEnteringEvent = {
+	entering: boolean,
 };
 
 /**  窗口固定方式，由标题栏的图钉按钮切换，只在本次运行中保持。 */

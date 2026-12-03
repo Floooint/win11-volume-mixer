@@ -62,9 +62,12 @@
   --border: oklch(0.89 0 0);
   --input: oklch(0.89 0 0);
   --ring: var(--accent-light);
-  /* 设置页胶囊滑块（SettingControls.tsx 的 Slider、PresetSlider）：浅灰轨道、浅强调色填充、白色拖柄。 */
-  --slider-rail: color-mix(in oklab, var(--primary) 0%, oklch(94.309% 0.00011 271.152));
-  --slider-fill: color-mix(in oklab, var(--primary) 45%, white);
+  /*
+   * 胶囊滑块（设置页 SettingControls.tsx 的 Slider、PresetSlider，主面板胶囊样式的 VolumeSlider）：
+   * 灰色轨道、略淡的强调色填充、白色拖柄。引用的颜色深色模式下会换，这两行不必再写一遍。
+   */
+  --slider-rail: color-mix(in oklab, var(--muted-foreground) 20%, transparent);
+  --slider-fill: color-mix(in oklab, var(--primary) 85%, var(--card));
   --slider-thumb: oklch(1 0 0);
 }
 
@@ -100,8 +103,6 @@ html:not([data-font="system"]) {
     --border: oklch(1 0 0 / 12%);
     --input: oklch(1 0 0 / 15%);
     --ring: var(--accent-dark);
-    --slider-rail: color-mix(in oklab, var(--primary) 0%, oklch(0.33 0 0));
-    --slider-fill: color-mix(in oklab, var(--primary) 45%, var(--card));
     --slider-thumb: oklch(0.9 0 0);
   }
 }
@@ -134,6 +135,11 @@ html:not([data-font="system"]) {
  * 主面板的圆角风格（设置“圆角”，html 带 data-corners，见 src/App.tsx）；标准即上面的默认值。
  * 每档分别设定，不按比例推算：按钮（md）、应用行和图标（lg）、卡片（xl）、面板外框各自取合适的值。
  */
+/* 面板滑入期间窗口会从光标下经过：屏蔽点击、悬浮和滚轮，避免误触和弹出提示。 */
+html[data-window="main"][data-entering] #root {
+  pointer-events: none;
+}
+
 html[data-window="main"][data-corners="square"] {
   --radius-sm: 0px;
   --radius-md: 0px;
@@ -197,34 +203,43 @@ html[data-window="main"][data-density="extraSpacious"] {
 
 /*
  * 主面板音量滑块的轨道粗细（设置“轨道粗细”，html 带 data-track）。经典样式见下面三条；
- * 滑块样式为胶囊（html 带 data-slider）时用再下面三条，拖柄宽度随轨道高度变化，画法见 VolumeSlider.tsx。
+ * 滑块样式为胶囊（html 带 data-slider）时用再下面三条，画法见 VolumeSlider.tsx。
+ * 胶囊：--volume-track 是轨道高，--capsule-thumb 是拖柄宽，--capsule-inset 是白色拖柄四周缩进，
+ * 白色拖柄高 = 轨道高 − 2 × 缩进，宽 = 拖柄宽 − 2 × 缩进；左右与上下缩进相同，拖到两端时四周留空一样。缩进在 125% 缩放下要是整像素（0.8px 的倍数），
+ * 否则轨道落在半像素上时，上下边缘取整方向不同，拖柄看着偏上或偏下。
  */
 :root {
   --volume-track: 4px;
-  --capsule-thumb: 36px;
-}
-
-html[data-window="main"][data-track="thin"] {
-  --volume-track: 2px;
-}
-
-html[data-window="main"][data-track="thick"] {
-  --volume-track: 6px;
-}
-
-/* 胶囊标准档和设置页滑块一样大；粗档与旁边的静音按钮等高。 */
-html[data-window="main"][data-slider="capsule"] {
-  --volume-track: 22px;
-}
-
-html[data-window="main"][data-slider="capsule"][data-track="thin"] {
-  --volume-track: 16px;
   --capsule-thumb: 30px;
 }
 
+html[data-window="main"][data-track="thin"] {
+  --volume-track: 3px;
+}
+
+html[data-window="main"][data-track="thick"] {
+  --volume-track: 5px;
+}
+
+/* 胶囊标准档：轨道 16px，白色拖柄 18 × 9.6px。 */
+html[data-window="main"][data-slider="capsule"] {
+  --volume-track: 16px;
+  --capsule-thumb: 24.4px;
+  --capsule-inset: 3.2px;
+}
+
+/* 胶囊细档：轨道 12px，白色拖柄 14 × 8.8px。 */
+html[data-window="main"][data-slider="capsule"][data-track="thin"] {
+  --volume-track: 12px;
+  --capsule-thumb: 17.2px;
+  --capsule-inset: 1.6px;
+}
+
+/* 胶囊粗档：轨道 20px，白色拖柄 21 × 12px。 */
 html[data-window="main"][data-slider="capsule"][data-track="thick"] {
-  --volume-track: 28px;
-  --capsule-thumb: 42px;
+  --volume-track: 20px;
+  --capsule-thumb: 29px;
+  --capsule-inset: 4px;
 }
 
 @theme inline {
@@ -372,6 +387,25 @@ html[data-window="main"][data-slider="capsule"][data-track="thick"] {
     animation: none;
   }
 
+  /* 跑马灯（Marquee.tsx，设置页标题）：放不下的标题向左滚到末尾，停一会儿后跳回开头。
+     动效减弱或关闭时不滚动，改为行内元素，由外层截断为省略号。 */
+  .marquee {
+    display: inline-block;
+    animation: marquee var(--marquee-duration) ease-in-out infinite;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .marquee {
+      display: inline;
+      animation: none;
+    }
+  }
+
+  html[data-motion] .marquee {
+    display: inline;
+    animation: none;
+  }
+
   /* 按压波纹（见 src/components/Ripple.tsx）：在所在元素的背景之上、内容之下（元素需要 isolate），
      颜色取元素的文字颜色，透明度由这一层统一控制。 */
   .ripple {
@@ -389,6 +423,21 @@ html[data-window="main"][data-slider="capsule"][data-track="thick"] {
     border-radius: 9999px;
     background-color: currentColor;
     transform: scale(0.15);
+  }
+}
+
+/* 开头停 25%，滚到末尾用 60%，末尾停 15% 后直接跳回开头（不往回滚）。 */
+@keyframes marquee {
+  0%,
+  25% {
+    transform: translateX(0);
+  }
+  85%,
+  99.99% {
+    transform: translateX(var(--marquee-shift));
+  }
+  100% {
+    transform: translateX(0);
   }
 }
 

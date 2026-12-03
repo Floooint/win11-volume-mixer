@@ -113,8 +113,15 @@ import { useSettingsStore } from "@/stores/settings";
 import { fmt, t } from "@/lib/strings";
 import { reducedMotion } from "@/lib/motion";
 
-const MODES: (SelectOption<WindowPolicy> & { hint: string })[] = [
-  { value: "smart", label: t.settings.modes.smart, hint: t.settings.modes.smartHint, icon: Sparkles },
+/** `name`：标题下方说明里用的短名，不带“（推荐）”，免得“）：”连在一起挤成两行。 */
+const MODES: (SelectOption<WindowPolicy> & { hint: string; name?: string })[] = [
+  {
+    value: "smart",
+    label: t.settings.modes.smart,
+    name: t.settings.modes.smartName,
+    hint: t.settings.modes.smartHint,
+    icon: Sparkles,
+  },
   { value: "resident", label: t.settings.modes.resident, hint: t.settings.modes.residentHint, icon: Zap },
   { value: "silent", label: t.settings.modes.silent, hint: t.settings.modes.silentHint, icon: Leaf },
 ];
@@ -128,7 +135,7 @@ function ModesDescription({ current }: { current: WindowPolicy }) {
           key={mode.value}
           className={cn("block", mode.value === current && "text-foreground")}
         >
-          <span className="font-medium">{mode.label}</span>：<RichText text={mode.hint} />
+          <span className="font-medium">{mode.name ?? mode.label}</span>：<RichText text={mode.hint} />
         </span>
       ))}
     </>
@@ -414,7 +421,7 @@ const TRAY_SLOTS: OrbitSlot[] = [0, 2, 7, 6, "system", "custom", 5, 4, 3, 1];
 /**
  * 托盘图标颜色设置行：右侧为色环（预设色、跟随任务栏、自定义颜色），自定义取色器展开在下方。
  */
-function TrayColorSetting({
+export function TrayColorSetting({
   value,
   isDefault,
   onReset,
@@ -422,8 +429,8 @@ function TrayColorSetting({
   onPreview,
 }: {
   value: string | null;
-  isDefault: boolean;
-  onReset: () => void;
+  isDefault?: boolean;
+  onReset?: () => void;
   onChange: (color: string | null) => void;
   onPreview: (color: string) => void;
 }) {
@@ -506,7 +513,7 @@ const MOTIONS: SelectOption<MotionLevel>[] = [
 ];
 
 /** 档位滑块从左到右由方到圆。 */
-const CORNERS: SelectOption<CornerStyle>[] = [
+export const CORNERS: SelectOption<CornerStyle>[] = [
   { value: "square", label: t.settings.cornerStyles.square },
   { value: "slight", label: t.settings.cornerStyles.slight },
   { value: "standard", label: t.settings.cornerStyles.standard },
@@ -514,14 +521,14 @@ const CORNERS: SelectOption<CornerStyle>[] = [
 ];
 
 /** 档位滑块从左到右由密到疏。 */
-const DENSITIES: SelectOption<Density>[] = [
+export const DENSITIES: SelectOption<Density>[] = [
   { value: "compact", label: t.settings.densities.compact },
   { value: "standard", label: t.settings.densities.standard },
   { value: "spacious", label: t.settings.densities.spacious },
   { value: "extraSpacious", label: t.settings.densities.extraSpacious },
 ];
 
-const SLIDER_STYLES: SelectOption<SliderStyle>[] = [
+export const SLIDER_STYLES: SelectOption<SliderStyle>[] = [
   { value: "classic", label: t.settings.sliderStyles.classic },
   { value: "capsule", label: t.settings.sliderStyles.capsule },
 ];
@@ -534,7 +541,7 @@ const SLIDER_TRACKS: SelectOption<TrackThickness>[] = [
 ];
 
 /** 与后端 `config::FONT_SCALE_RANGE` 保持一致。 */
-const FONT_SCALE_RANGE = [90, 120] as const;
+export const FONT_SCALE_RANGE = [90, 120] as const;
 
 /** 与后端 `config::WHEEL_STEP_RANGE` 保持一致。 */
 export const MIN_WHEEL_STEP = 1;
@@ -546,7 +553,7 @@ const presets = (values: number[]): PresetOption[] =>
 export const WHEEL_STEP_PRESETS = presets([1, 2, 5, 10, 20]);
 
 /** 字号每 5% 一档，范围内的值都在档位上。 */
-const FONT_SCALE_PRESETS = presets([90, 95, 100, 105, 110, 115, 120]);
+export const FONT_SCALE_PRESETS = presets([90, 95, 100, 105, 110, 115, 120]);
 
 /** 与后端 `SMART_SECONDS_RANGE` 保持一致。 */
 const MIN_SECONDS = 10;
@@ -571,7 +578,7 @@ const SIZE_STEP = 10;
  */
 const MIN_HEIGHT_PERCENT_RANGE = [0, 100] as const;
 const MAX_HEIGHT_PERCENT_RANGE = [20, 100] as const;
-const PERCENT_STEP = 5;
+export const PERCENT_STEP = 5;
 
 /**
  * 窗口尺寸设置（窗口宽度为像素，最小高度、最大高度为屏幕高度的百分比）：拖动时只更新显示的数字，松手后
@@ -1127,7 +1134,7 @@ export function SettingsPage({
                 isDefault={isDefault("theme")}
                 onReset={() => reset("theme")}
               >
-                <Select
+                <NotchSlider
                   label={t.settings.theme}
                   value={s.theme}
                   options={THEMES}
@@ -1140,7 +1147,7 @@ export function SettingsPage({
                 isDefault={isDefault("font")}
                 onReset={() => reset("font")}
               >
-                <Select
+                <NotchSlider
                   label={t.settings.font}
                   value={s.font}
                   options={FONTS}
@@ -1216,6 +1223,8 @@ export function SettingsPage({
                   onChange={(density) => save({ density })}
                 />
               </SettingRow>
+            </SettingsGroup>
+            <SettingsGroup label={t.settings.groups.sliderMotion}>
               <SettingRow
                 icon={GitCommitHorizontal}
                 title={t.settings.sliderStyle}
@@ -1277,7 +1286,7 @@ export function SettingsPage({
                   </SubSettings>
                 }
               >
-                <Select
+                <NotchSlider
                   label={t.settings.sliderStyle}
                   value={s.sliderStyle}
                   options={SLIDER_STYLES}

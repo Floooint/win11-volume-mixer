@@ -298,6 +298,20 @@ pub struct PanelAnchorEvent {
     pub anchor: PanelAnchor,
 }
 
+/// 面板是否正在滑入。滑入时窗口会从光标下经过，期间前端屏蔽鼠标交互（点击、悬浮、滚轮）。
+/// 收起时就置为 `true`，下次打开时从第一帧起就已屏蔽。
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+#[tauri_specta(event_name = "window://entering")]
+pub struct PanelEnteringEvent {
+    pub entering: bool,
+}
+
+fn emit_entering<R: Runtime, M: Manager<R>>(manager: &M, entering: bool) {
+    if let Err(e) = (PanelEnteringEvent { entering }).emit_to(manager.app_handle(), MAIN) {
+        eprintln!("[window] 推送滑入状态失败：{e}");
+    }
+}
+
 /// 主窗口中面板的状态。
 #[derive(Debug, Clone, Copy, Default)]
 struct Panel {
@@ -778,6 +792,7 @@ fn present<R: Runtime>(window: &WebviewWindow<R>, tray: Option<Rect>) {
     ) else {
         let _ = window.show();
         let _ = window.set_focus();
+        emit_entering(window, false);
         return;
     };
     let hwnd = hwnd.0 as isize;
@@ -799,6 +814,7 @@ fn present<R: Runtime>(window: &WebviewWindow<R>, tray: Option<Rect>) {
     };
 
     // 先放到滑入的起点再显示，然后滑到目标位置。
+    emit_entering(window, true);
     let _ = window.set_position(PhysicalPosition::new(start.0, start.1));
     let _ = window.show();
     let _ = window.unminimize();
@@ -851,6 +867,7 @@ fn present<R: Runtime>(window: &WebviewWindow<R>, tray: Option<Rect>) {
         if state.animation.is_current(generation) {
             bounds(enter_size.take().unwrap_or(size), 1.0);
             state.entering.store(false, Ordering::SeqCst);
+            emit_entering(&window, false);
         }
     });
 }
@@ -891,6 +908,8 @@ fn hide<R: Runtime>(window: &tauri::Window<R>) {
     let generation = state.animation.next();
     state.entering.store(false, Ordering::SeqCst);
     state.resize.next();
+    // 收起时就屏蔽交互：滑出期间不再响应，下次打开时也从第一帧起就已屏蔽。
+    emit_entering(window, true);
     let window = window.clone();
     // 动画逐帧 sleep，放在独立线程，不阻塞事件循环。
     std::thread::spawn(move || {
