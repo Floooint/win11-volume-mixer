@@ -77,6 +77,7 @@ import {
   type PopupDirection,
   type PopupSpeed,
   type PanelDrag,
+  type Bounce,
   type PopupStyle,
   type SavedApp,
   type Settings_Serialize as Settings,
@@ -114,6 +115,7 @@ import {
   Switch,
 } from "@/components/SettingControls";
 import { ACCENT_PRESETS, isCustomAccent, useSystemAccent } from "@/lib/accent";
+import { STRETCH_Y_CLASS, useOverscrollBounce } from "@/lib/elastic";
 import { cn } from "@/lib/utils";
 import { useSettingsStore } from "@/stores/settings";
 import { fmt, t } from "@/lib/strings";
@@ -496,6 +498,12 @@ const POPUP_DIRECTIONS: SelectOption<PopupDirection>[] = [
   { value: "fromTop", label: t.settings.popupDirections.fromTop, icon: ArrowDown },
   { value: "fromLeft", label: t.settings.popupDirections.fromLeft, icon: ArrowRight },
   { value: "fromRight", label: t.settings.popupDirections.fromRight, icon: ArrowLeft },
+];
+
+const BOUNCES: SelectOption<Bounce>[] = [
+  { value: "off", label: t.settings.bounces.off, icon: CircleOff },
+  { value: "inner", label: t.settings.bounces.inner, icon: FoldVertical },
+  { value: "outer", label: t.settings.bounces.outer, icon: UnfoldVertical },
 ];
 
 const PANEL_DRAGS: SelectOption<PanelDrag>[] = [
@@ -901,7 +909,7 @@ function SystemSoundLinks() {
  */
 const PAGE_DEFAULTS: Partial<Record<PageKey, { keys: (keyof Settings)[]; note?: string }>> = {
   general: { keys: ["updateCheck"], note: t.settings.resetPageNotes.general },
-  appearance: { keys: ["theme", "font", "accent", "corners", "fontScale", "density", "sliderStyle", "sliderTrack", "sliderFollowCorners", "sliderBounce", "sliderPressMorph", "listBounce", "motion"] },
+  appearance: { keys: ["theme", "font", "accent", "corners", "fontScale", "density", "sliderStyle", "sliderTrack", "sliderFollowCorners", "sliderPressMorph", "bounce", "motion"] },
   main: {
     keys: [
       "windowWidth",
@@ -1123,6 +1131,12 @@ export function SettingsPage({
   const pageChanged =
     !!settings && !!defaults && !!pageDefaults?.keys.some((key) => settings[key] !== defaults[key]);
   const [confirmingReset, setConfirmingReset] = useState(false);
+  // 页面滚到顶或底后还往外滚：内部为右侧内容在滚动区里弹，外部为整个窗口内容（含标题栏）弹。
+  // 只有回弹的元素带平移：带 translate 的元素会成为 fixed 子元素（确认框）的定位基准。
+  const bounce = settings?.bounce ?? "inner";
+  const rootRef = useRef<HTMLDivElement>(null);
+  const pageRef = useRef<HTMLDivElement>(null);
+  const onPageWheel = useOverscrollBounce(bounce === "outer" ? rootRef : pageRef);
   /** 把本页的设置恢复为默认值，一次保存。 */
   const resetPage = () => {
     setConfirmingReset(false);
@@ -1280,18 +1294,6 @@ export function SettingsPage({
                       </SettingRow>
                     )}
                     <SettingRow
-                      title={t.settings.sliderBounce}
-                      help={t.settings.sliderBounceHelp}
-                      isDefault={isDefault("sliderBounce")}
-                      onReset={() => reset("sliderBounce")}
-                    >
-                      <Switch
-                        label={t.settings.sliderBounce}
-                        checked={s.sliderBounce}
-                        onChange={(sliderBounce) => save({ sliderBounce })}
-                      />
-                    </SettingRow>
-                    <SettingRow
                       title={t.settings.sliderPressMorph}
                       help={t.settings.sliderPressMorphHelp}
                       isDefault={isDefault("sliderPressMorph")}
@@ -1315,15 +1317,16 @@ export function SettingsPage({
               </SettingRow>
               <SettingRow
                 icon={MoveVertical}
-                title={t.settings.listBounce}
-                help={t.settings.listBounceHelp}
-                isDefault={isDefault("listBounce")}
-                onReset={() => reset("listBounce")}
+                title={t.settings.bounce}
+                help={t.settings.bounceHelp}
+                isDefault={isDefault("bounce")}
+                onReset={() => reset("bounce")}
               >
-                <Switch
-                  label={t.settings.listBounce}
-                  checked={s.listBounce}
-                  onChange={(listBounce) => save({ listBounce })}
+                <NotchSlider
+                  label={t.settings.bounce}
+                  value={s.bounce}
+                  options={BOUNCES}
+                  onChange={(bounce) => save({ bounce })}
                 />
               </SettingRow>
               <SettingRow
@@ -1855,7 +1858,8 @@ export function SettingsPage({
   };
 
   return (
-    <div className="relative flex h-full flex-col">
+    // 外部回弹时整页平移，由外层的 <main>（App.tsx 的 WindowShell，overflow-hidden）裁掉，窗口不出现滚动条。
+    <div ref={rootRef} className={cn("relative flex h-full flex-col", bounce === "outer" && STRETCH_Y_CLASS)}>
       {/* 按住标题栏空白处可以拖动窗口（子元素要各自标上才算）。 */}
       <header
         data-tauri-drag-region
@@ -1937,9 +1941,13 @@ export function SettingsPage({
             id="settings-panel"
             role="tabpanel"
             aria-label={current.label}
+            onWheel={onPageWheel}
             className="scroll-area min-h-0 flex-1 overflow-y-auto motion-safe:animate-page-in"
           >
-            <div className="flex min-w-0 flex-col pr-2 pb-4 pl-3">
+            <div
+              ref={pageRef}
+              className={cn("flex min-w-0 flex-col pr-2 pb-4 pl-3", bounce === "inner" && STRETCH_Y_CLASS)}
+            >
               {settings && content(settings)}
               {error && <p className="mt-2 px-1 text-xs text-destructive">{error}</p>}
             </div>

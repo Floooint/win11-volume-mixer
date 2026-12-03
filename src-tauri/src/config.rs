@@ -157,6 +157,19 @@ pub enum PopupDirection {
     FromRight,
 }
 
+/// 回弹动画：滑块到头还往外调、点击或滚轮调节时的回弹，以及列表、页面滚到头后继续滚动时的回弹。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum Bounce {
+    /// 都不回弹。
+    Off,
+    /// 滚到头时只有滚动区里的内容弹；滑块照常回弹。
+    #[default]
+    Inner,
+    /// 滚到头时整个主面板 / 设置窗口内容弹（主窗口上下多留透明余量，见 `window::BOUNCE_PAD`）；滑块照常回弹。
+    Outer,
+}
+
 /// 窗口弹出动画的样式。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -432,12 +445,9 @@ pub struct Settings {
     pub slider_track: TrackThickness,
     /// 胶囊音量滑块的轨道和拖柄随“圆角”变化；关闭时始终为圆形。
     pub slider_follow_corners: bool,
-    /// 点击音量滑块或在上面滚动滚轮时，拖柄带回弹滑过去；所有滑块（含设置窗口）调到头后还往外拖、滚或按方向键时，轨道往外带一下再弹回。
-    pub slider_bounce: bool,
     /// 按住音量滑块时拖柄稍微缩小，松手后回弹放大。
     pub slider_press_morph: bool,
-    /// 主面板应用列表滚到顶或底后继续滚动时，整个面板往外带一下再弹回。
-    pub list_bounce: bool,
+    pub bounce: Bounce,
     pub motion: MotionLevel,
     /// 置顶的应用，按显示顺序排列（可拖拽调整）。
     pub pinned_apps: Vec<SavedApp>,
@@ -550,9 +560,8 @@ impl Default for Settings {
             slider_style: SliderStyle::Classic,
             slider_track: TrackThickness::Standard,
             slider_follow_corners: true,
-            slider_bounce: true,
             slider_press_morph: true,
-            list_bounce: true,
+            bounce: Bounce::default(),
             motion: MotionLevel::Full,
             pinned_apps: Vec::new(),
             hidden_apps: Vec::new(),
@@ -974,12 +983,13 @@ fn write_atomic(path: &Path, contents: &[u8]) -> std::io::Result<()> {
 /// 解析设置文件。整体解析失败时逐项尝试：无法解析的项使用默认值，其余项保留。
 /// 整个文件都不是 JSON 对象时返回 `None`。
 fn parse_lenient(text: &str) -> Option<Settings> {
-    if let Ok(settings) = serde_json::from_str(text) {
-        return Some(settings);
-    }
-    let serde_json::Value::Object(fields) = serde_json::from_str(text).ok()? else {
+    let serde_json::Value::Object(mut fields) = serde_json::from_str(text).ok()? else {
         return None;
     };
+    migrate(&mut fields);
+    if let Ok(settings) = serde_json::from_value(serde_json::Value::Object(fields.clone())) {
+        return Some(settings);
+    }
     let serde_json::Value::Object(mut merged) = serde_json::to_value(Settings::default()).ok()?
     else {
         return None;
@@ -994,6 +1004,25 @@ fn parse_lenient(text: &str) -> Option<Settings> {
         }
     }
     serde_json::from_value(serde_json::Value::Object(merged)).ok()
+}
+
+/// 旧版的两个开关“回弹动画”（`sliderBounce`）和“列表滚到头回弹”（`listBounce`）合并为三档 `bounce`：
+/// 回弹动画关着为关；否则列表回弹开着为外部（原来就是整个面板弹），关着为内部。都没有时用默认值。
+fn migrate(fields: &mut serde_json::Map<String, serde_json::Value>) {
+    let slider = fields.remove("sliderBounce").and_then(|v| v.as_bool());
+    let list = fields.remove("listBounce").and_then(|v| v.as_bool());
+    if fields.contains_key("bounce") {
+        return;
+    }
+    let bounce = match (slider, list) {
+        (Some(false), _) => Bounce::Off,
+        (_, Some(true)) => Bounce::Outer,
+        (_, Some(false)) => Bounce::Inner,
+        _ => return,
+    };
+    if let Ok(value) = serde_json::to_value(bounce) {
+        fields.insert("bounce".into(), value);
+    }
 }
 
 fn save_failed() -> AppError {
@@ -1218,9 +1247,8 @@ mod tests {
             slider_style: SliderStyle::Capsule,
             slider_track: TrackThickness::Thick,
             slider_follow_corners: false,
-            slider_bounce: false,
             slider_press_morph: false,
-            list_bounce: false,
+            bounce: Bounce::Outer,
             motion: MotionLevel::Reduced,
             pinned_apps: Vec::new(),
             hidden_apps: Vec::new(),
@@ -1266,7 +1294,7 @@ mod tests {
         };
         assert_eq!(
             serde_json::to_string(&settings).unwrap(),
-            r##"{"windowPolicy":"smart","smartReleaseSeconds":60,"prewarmOnHover":false,"loadTimeoutSeconds":5,"volumeFeedback":false,"unmuteOnVolumeChange":false,"animationFps":120,"popupDirection":"fromTop","popupStyle":"slideFromEdge","popupSpeed":"slow","windowWidth":400,"windowMinHeightPercent":30,"windowMaxHeightPercent":60,"masterAtBottom":true,"appsReversed":true,"showTitle":true,"showPinButton":true,"showGroupButton":false,"showSceneButton":true,"showSettingsButton":false,"panelDrag":"always","hardwareAcceleration":true,"theme":"dark","accent":"#744DA9","font":"system","corners":"round","fontScale":110,"density":"compact","sliderStyle":"capsule","sliderTrack":"thick","sliderFollowCorners":false,"sliderBounce":false,"sliderPressMorph":false,"listBounce":false,"motion":"reduced","pinnedApps":[],"hiddenApps":[],"groups":[],"appAliases":[],"scenes":[],"hiddenOutputs":[],"outputAliases":[],"trayStyle":"number","taskbarWheel":true,"wheelStep":4,"wheelFeedback":false,"wheelFeedbackQuietWhenPlaying":true,"wheelOsd":true,"trayColor":"#FFFFFF","autostartPrompt":false,"autostart":true,"quickstartDone":true,"outputQuickSwitch":true,"favoriteOutputs":[{"id":"dev","name":"耳机","icon":"headset"}],"outputButtonStyle":"compact","outputButtonName":true,"outputButtonIcon":false,"outputMoreButton":true,"shortcutToggleWindow":"Ctrl+Alt+V","shortcutOpenSettings":null,"shortcutNextOutput":null,"shortcutVolumeUp":null,"shortcutVolumeDown":null,"shortcutToggleMute":"Ctrl+Alt+M","wheelModifierMaster":"LCtrl+LAlt","wheelModifierApp":null,"updateCheck":false,"updateLastCheck":1700000000000.0,"updateLatest":"0.6.0","recordAppHistory":false,"seenApps":[],"seenOutputs":[]}"##
+            r##"{"windowPolicy":"smart","smartReleaseSeconds":60,"prewarmOnHover":false,"loadTimeoutSeconds":5,"volumeFeedback":false,"unmuteOnVolumeChange":false,"animationFps":120,"popupDirection":"fromTop","popupStyle":"slideFromEdge","popupSpeed":"slow","windowWidth":400,"windowMinHeightPercent":30,"windowMaxHeightPercent":60,"masterAtBottom":true,"appsReversed":true,"showTitle":true,"showPinButton":true,"showGroupButton":false,"showSceneButton":true,"showSettingsButton":false,"panelDrag":"always","hardwareAcceleration":true,"theme":"dark","accent":"#744DA9","font":"system","corners":"round","fontScale":110,"density":"compact","sliderStyle":"capsule","sliderTrack":"thick","sliderFollowCorners":false,"sliderPressMorph":false,"bounce":"outer","motion":"reduced","pinnedApps":[],"hiddenApps":[],"groups":[],"appAliases":[],"scenes":[],"hiddenOutputs":[],"outputAliases":[],"trayStyle":"number","taskbarWheel":true,"wheelStep":4,"wheelFeedback":false,"wheelFeedbackQuietWhenPlaying":true,"wheelOsd":true,"trayColor":"#FFFFFF","autostartPrompt":false,"autostart":true,"quickstartDone":true,"outputQuickSwitch":true,"favoriteOutputs":[{"id":"dev","name":"耳机","icon":"headset"}],"outputButtonStyle":"compact","outputButtonName":true,"outputButtonIcon":false,"outputMoreButton":true,"shortcutToggleWindow":"Ctrl+Alt+V","shortcutOpenSettings":null,"shortcutNextOutput":null,"shortcutVolumeUp":null,"shortcutVolumeDown":null,"shortcutToggleMute":"Ctrl+Alt+M","wheelModifierMaster":"LCtrl+LAlt","wheelModifierApp":null,"updateCheck":false,"updateLastCheck":1700000000000.0,"updateLatest":"0.6.0","recordAppHistory":false,"seenApps":[],"seenOutputs":[]}"##
         );
     }
 
@@ -1325,6 +1353,35 @@ mod tests {
     fn 帧率为空时序列化为null() {
         let json = serde_json::to_string(&Settings::default()).unwrap();
         assert!(json.contains(r#""animationFps":null"#), "{json}");
+    }
+
+    #[test]
+    fn 旧版两个回弹开关合并为三档() {
+        let parse = |json: &str| parse_lenient(json).unwrap().bounce;
+        assert_eq!(
+            parse(r#"{"sliderBounce":false,"listBounce":true}"#),
+            Bounce::Off
+        );
+        assert_eq!(
+            parse(r#"{"sliderBounce":true,"listBounce":true}"#),
+            Bounce::Outer
+        );
+        assert_eq!(
+            parse(r#"{"sliderBounce":true,"listBounce":false}"#),
+            Bounce::Inner
+        );
+        assert_eq!(
+            parse(r#"{"sliderBounce":true}"#),
+            Bounce::Inner,
+            "没有列表回弹的旧版用默认值"
+        );
+        assert_eq!(parse(r#"{"listBounce":true}"#), Bounce::Outer);
+        assert_eq!(parse(r#"{}"#), Bounce::Inner, "新装默认内部");
+        assert_eq!(
+            parse(r#"{"sliderBounce":false,"bounce":"outer"}"#),
+            Bounce::Outer,
+            "已有新设置时不覆盖"
+        );
     }
 
     #[test]

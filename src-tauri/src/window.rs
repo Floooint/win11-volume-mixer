@@ -20,7 +20,7 @@ use tauri_specta::Event;
 use crate::animation::{self, Generation, Motion};
 use crate::audio::{AudioService, AudioSnapshot, Command};
 use crate::config::{
-    Config, PopupDirection, PopupStyle, Settings, ThemeMode, WIDTH_RANGE, WindowPolicy,
+    Bounce, Config, PopupDirection, PopupStyle, Settings, ThemeMode, WIDTH_RANGE, WindowPolicy,
 };
 use crate::timing::{OpenTiming, TimingMark};
 use webview2_com::Microsoft::Web::WebView2::Win32::{
@@ -35,9 +35,10 @@ pub const MAIN: &str = "main";
 /// 窗口与任务栏之间的间距（物理像素，按 DPI 缩放前为 12 px）。
 const MARGIN: f64 = 12.0;
 
-/// 面板上下各留出的透明余量（逻辑像素），列表滚到头时面板往外回弹不被窗口裁掉。
-/// 与前端 `PANEL_BOUNCE_PAD`（src/hooks/use-fit-window-height.ts）一致，须小于 `MARGIN`：
-/// 余量伸进窗口与任务栏、屏幕边缘之间的间距里，面板本身的位置不变。
+/// 面板上下各留出的透明余量（逻辑像素），回弹动画为“外部”时列表滚到头面板往外回弹不被窗口裁掉。
+/// 与前端 `PANEL_BOUNCE_PAD`（src/hooks/use-fit-window-height.ts）一致，不能大于 `MARGIN`：
+/// 余量伸进窗口与任务栏、屏幕边缘之间的间距里，面板本身的位置不变。也不能小于列表回弹最多带出的距离
+/// （src/lib/elastic.ts 的 `TUNING`），否则回弹时面板被窗口裁掉。
 const BOUNCE_PAD: f64 = 8.0;
 
 /// 点击托盘图标时，窗口会先因失焦而隐藏，紧接着收到点击事件。
@@ -1280,7 +1281,13 @@ fn try_fit_height<R: Runtime>(window: &WebviewWindow<R>, content: f64) -> tauri:
     let panel_height = fitted_height(content, scale, screen.height, work_area.height, limits);
     let anchor = current_anchor(tray, &monitor);
     let fit = WindowFit { anchor };
-    let pad = (BOUNCE_PAD * scale).round() as u32;
+    // 回弹动画为“外部”时整个面板会往外弹，才留余量；其他档位窗口与面板一样高，上下点击照常穿透。
+    let outer = window.state::<Config>().read(|s| s.bounce) == Bounce::Outer;
+    let pad = if outer {
+        (BOUNCE_PAD * scale).round() as u32
+    } else {
+        0
+    };
     // 窗口固定为面板的最大高度，加上下的回弹余量。
     let height = fitted_height(
         f64::INFINITY,

@@ -127,11 +127,16 @@ export function VolumeSlider({
   const pressBounce = useRef(false);
   /** 这次值变化来自滚轮。 */
   const wheelBounce = useRef(false);
+  /** 正在拖动（按下后移动超过 DRAG_SLOP）：拖柄跟着指针走，见 `spring.track`。 */
+  const following = useRef(false);
+  /** 按下时滑块的位置，与 Radix 把指针换算成数值时用的相同。 */
+  const downRect = useRef<DOMRect | null>(null);
 
   // 在绘制前更新，第一次显示时拖柄就在正确位置。
   useLayoutEffect(() => {
     const wheel = wheelBounce.current;
     wheelBounce.current = false;
+    if (following.current) return;
     spring.to(local, pressBounce.current ? "bounce" : wheel ? "wheel" : null);
     // spring 只读 ref。
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -168,7 +173,9 @@ export function VolumeSlider({
     if (value === from) return;
     const start = performance.now();
     const step = (now: number) => {
-      const p = Math.min(1, (now - start) / GLIDE_MS);
+      // rAF 的时间是这一帧开始的时刻，可能早于发起动画时记下的 performance.now()，第一帧差值为负：
+      // 缓动曲线在负数处小于 0，拖柄会先往反方向闪一下（切换场景时实测越过约 13%）。
+      const p = Math.max(0, Math.min(1, (now - start) / GLIDE_MS));
       // 先快后慢（ease-out cubic），与窗口和列表动画的曲线接近。
       const next = from + (value - from) * (1 - (1 - p) ** 3);
       setLocal(next);
@@ -233,6 +240,11 @@ export function VolumeSlider({
     if (pending.current !== null) emit(pending.current);
     adjusting.current = false;
     pressBounce.current = false;
+    if (following.current) {
+      following.current = false;
+      // 拖柄停在指针处，与取整后的数值最多差半格，收拢过去。
+      spring.track(localRef.current, true);
+    }
     edge.release();
     setDragging(false);
     setSync((n) => n + 1);
@@ -293,11 +305,19 @@ export function VolumeSlider({
         pressBounce.current = true;
         edge.press(e);
         downX.current = e.clientX;
+        downRect.current = e.currentTarget.getBoundingClientRect();
       }}
       onPointerMove={(e) => {
-        if (pressBounce.current && Math.abs(e.clientX - downX.current) > DRAG_SLOP) {
-          pressBounce.current = false;
-          spring.follow();
+        const r = downRect.current;
+        if (adjusting.current && e.buttons && r) {
+          const join = pressBounce.current && Math.abs(e.clientX - downX.current) > DRAG_SLOP;
+          if (join) {
+            pressBounce.current = false;
+            following.current = true;
+          }
+          if (following.current) {
+            spring.track(Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), join);
+          }
         }
         // Radix 拖动时捕获了指针，拖到滑块外面也会收到。
         edge.move(e);

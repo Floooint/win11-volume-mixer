@@ -223,6 +223,15 @@ export type AudioSnapshot = {
 /**  设备切换或需要整体重建时推送完整状态。 */
 export type AudioSnapshotEvent = AudioSnapshot;
 
+/**  回弹动画：滑块到头还往外调、点击或滚轮调节时的回弹，以及列表、页面滚到头后继续滚动时的回弹。 */
+export type Bounce = 
+/**  都不回弹。 */
+"off" | 
+/**  滚到头时只有滚动区里的内容弹；滑块照常回弹。 */
+"inner" | 
+/**  滚到头时整个主面板 / 设置窗口内容弹（主窗口上下多留透明余量，见 `window::BOUNCE_PAD`）；滑块照常回弹。 */
+"outer";
+
 /**
  *  主面板的圆角风格。每一档里面板、卡片、应用行、按钮的圆角分别设定（见 src/index.css），
  *  不让用户自由调数值：套在一起的控件内外圆角要对得上，任意数值很难都好看。
@@ -545,12 +554,9 @@ export type Settings_Deserialize = {
 	sliderTrack?: TrackThickness,
 	/**  胶囊音量滑块的轨道和拖柄随“圆角”变化；关闭时始终为圆形。 */
 	sliderFollowCorners?: boolean,
-	/**  点击音量滑块或在上面滚动滚轮时，拖柄带回弹滑过去；所有滑块（含设置窗口）调到头后还往外拖、滚或按方向键时，轨道往外带一下再弹回。 */
-	sliderBounce?: boolean,
 	/**  按住音量滑块时拖柄稍微缩小，松手后回弹放大。 */
 	sliderPressMorph?: boolean,
-	/**  主面板应用列表滚到顶或底后继续滚动时，整个面板往外带一下再弹回。 */
-	listBounce?: boolean,
+	bounce?: Bounce,
 	motion?: MotionLevel,
 	/**  置顶的应用，按显示顺序排列（可拖拽调整）。 */
 	pinnedApps?: SavedApp[],
@@ -701,12 +707,9 @@ export type Settings_Serialize = {
 	sliderTrack: TrackThickness,
 	/**  胶囊音量滑块的轨道和拖柄随“圆角”变化；关闭时始终为圆形。 */
 	sliderFollowCorners: boolean,
-	/**  点击音量滑块或在上面滚动滚轮时，拖柄带回弹滑过去；所有滑块（含设置窗口）调到头后还往外拖、滚或按方向键时，轨道往外带一下再弹回。 */
-	sliderBounce: boolean,
 	/**  按住音量滑块时拖柄稍微缩小，松手后回弹放大。 */
 	sliderPressMorph: boolean,
-	/**  主面板应用列表滚到顶或底后继续滚动时，整个面板往外带一下再弹回。 */
-	listBounce: boolean,
+	bounce: Bounce,
 	motion: MotionLevel,
 	/**  置顶的应用，按显示顺序排列（可拖拽调整）。 */
 	pinnedApps: SavedApp[],

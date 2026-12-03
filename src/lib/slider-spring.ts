@@ -33,7 +33,7 @@ export function useSliderSpring(
   initial: number,
   edge: ReturnType<typeof useElasticEdge>,
 ) {
-  const on = useSettingsStore((s) => s.settings?.sliderBounce ?? true);
+  const on = useSettingsStore((s) => (s.settings?.bounce ?? "inner") !== "off");
   const shown = useRef(initial);
   const speed = useRef(0);
   const target = useRef(initial);
@@ -48,10 +48,13 @@ export function useSliderSpring(
     const el = root.current;
     if (!el) return;
     el.style.setProperty(cssVar, String(p));
-    edge.overshoot((p - Math.min(1, Math.max(0, p))) * el.clientWidth);
+    // 只在越过两端时读宽度：刚写过样式就读 clientWidth 会强制同步重排，拖动和回弹时每帧都要付一次。
+    const over = p - Math.min(1, Math.max(0, p));
+    edge.overshoot(over ? over * el.clientWidth : 0);
   };
   const tick = (now: number) => {
-    const dt = Math.min(0.032, (now - lastFrame.current) / 1000);
+    // rAF 的时间是这一帧开始的时刻，可能早于发起动画时记下的 performance.now()，第一帧差值为负：弹簧会先往反方向走一步，收拢时剩下的差距反而变大。
+    const dt = Math.max(0, Math.min(0.032, (now - lastFrame.current) / 1000));
     lastFrame.current = now;
     const to = target.current;
     let x = shown.current;
@@ -114,9 +117,22 @@ export function useSliderSpring(
         paint(p);
       }
     },
-    /** 按下后开始拖动：回弹改为紧跟指针。 */
-    follow: () => {
-      if (motion.current) motion.current = "catchUp";
+    /**
+     * 拖动中拖柄跟着指针的连续位置 `p` 走，不等数值按步长取整，否则拖柄一格一格地跳。
+     * `join` 为开始跟随或松手落到取整后的值：拖柄从当前位置收拢过去，不跳。
+     */
+    track: (p: number, join = false) => {
+      target.current = p;
+      if (reducedMotion()) {
+        cancelAnimationFrame(frame.current);
+        motion.current = null;
+        shown.current = p;
+        paint(p);
+        return;
+      }
+      start("catchUp");
+      // 收拢的是“拖柄 − 上一帧目标”，把上一帧目标设为新目标，剩下的差距才慢慢消失。
+      if (join) lastTarget.current = p;
     },
   };
 }

@@ -848,7 +848,12 @@ export function Slider({
   /** 本次按下后还没拖动：值变化时回弹。 */
   const pressBounce = useRef(false);
   const downX = useRef(0);
+  /** 按下时滑块的位置（与 Radix 换算数值时用的相同），没按着为 `null`。 */
+  const downRect = useRef<DOMRect | null>(null);
+  /** 正在拖动：拖柄跟着指针的连续位置走，不按步长一格一格跳，见 `spring.track`。 */
+  const following = useRef(false);
   useLayoutEffect(() => {
+    if (following.current) return;
     spring.to(p, pressBounce.current ? "bounce" : null);
     // spring 只读 ref。
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -856,6 +861,12 @@ export function Slider({
   const release = () => {
     setDragging(false);
     pressBounce.current = false;
+    downRect.current = null;
+    if (following.current) {
+      following.current = false;
+      // 拖柄停在指针处，与按步长取整后的数值最多差半格，收拢过去。
+      spring.track(p, true);
+    }
     edge.release();
   };
   return (
@@ -873,12 +884,20 @@ export function Slider({
         setDragging(true);
         pressBounce.current = true;
         downX.current = e.clientX;
+        downRect.current = e.currentTarget.getBoundingClientRect();
         edge.press(e);
       }}
       onPointerMove={(e) => {
-        if (pressBounce.current && Math.abs(e.clientX - downX.current) > DRAG_SLOP) {
-          pressBounce.current = false;
-          spring.follow();
+        const r = downRect.current;
+        if (r && e.buttons) {
+          const join = pressBounce.current && Math.abs(e.clientX - downX.current) > DRAG_SLOP;
+          if (join) {
+            pressBounce.current = false;
+            following.current = true;
+          }
+          if (following.current) {
+            spring.track(Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), join);
+          }
         }
         // 到头后还往外拖或按方向键时轨道往外带一下，见 src/lib/elastic.ts。
         edge.move(e);
