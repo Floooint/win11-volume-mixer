@@ -351,6 +351,17 @@ pub fn clear_output_history(app: tauri::AppHandle) -> AppResult<()> {
     crate::app_history::clear_outputs(&app)
 }
 
+/// 撤销“清空记录”：放回清空前的应用和设备记录（两个列表各自清空，没清的一项传空列表）。
+#[tauri::command]
+#[specta::specta]
+pub fn restore_history(
+    app: tauri::AppHandle,
+    apps: Vec<crate::config::SeenApp>,
+    outputs: Vec<crate::config::SeenOutput>,
+) -> AppResult<()> {
+    crate::app_history::restore(&app, apps, outputs)
+}
+
 /// 打开主窗口或设置窗口网页的调试面板（WebView2 开发者工具，设置页“关于”中）。
 #[tauri::command]
 #[specta::specta]

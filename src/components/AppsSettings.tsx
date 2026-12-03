@@ -17,6 +17,7 @@ import { cn } from "@/lib/utils";
 import { fmt, t } from "@/lib/strings";
 import { useAudioStore } from "@/stores/audio";
 import { useSettingsStore } from "@/stores/settings";
+import { useUndoStore } from "@/stores/undo";
 
 /** 与后端 `config::MAX_SEEN_APPS` 一致。 */
 const MAX_SEEN_APPS = 50;
@@ -157,8 +158,15 @@ export function AppsSettings() {
   }
 
   const clear = async () => {
+    const saved = useSettingsStore.getState().settings?.seenApps ?? [];
     const result = await commands.clearAppHistory();
     setError(result.status === "error" ? result.error.message : null);
+    if (result.status === "ok") {
+      useUndoStore.getState().show(t.undo.appHistoryCleared, async () => {
+        const restored = await commands.restoreHistory(saved, []);
+        if (restored.status === "error") setError(restored.error.message);
+      });
+    }
   };
 
   return (

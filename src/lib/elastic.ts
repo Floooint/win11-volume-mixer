@@ -20,6 +20,8 @@ const rubber = (d: number) => (Math.sign(d) * STRETCH_MAX * Math.abs(d)) / (Math
 
 /** 按弹性边界平移；元素须在 `target` 之内（或就是它）。 */
 export const STRETCH_CLASS = "translate-x-(--edge-stretch,0px)";
+/** 竖直方向的平移（主面板列表滚到头）。 */
+export const STRETCH_Y_CLASS = "translate-y-(--edge-stretch,0px)";
 
 /** 滑块里让值减小、增大的按键（水平、从左到右），Radix 和原生 range 相同。 */
 const DECREASE_KEYS = ["ArrowLeft", "ArrowDown", "PageDown", "Home"];
@@ -29,8 +31,12 @@ const INCREASE_KEYS = ["ArrowRight", "ArrowUp", "PageUp", "End"];
  * 给滑块加弹性边界。返回的函数只读 ref，可以放进只注册一次的监听里。
  * 指针换算用按下时的位置，所以平移的元素里可以包含接收指针的元素本身。
  */
-export function useElasticEdge(target: RefObject<HTMLElement | null>) {
-  const on = useSettingsStore((s) => s.settings?.sliderBounce ?? true);
+export function useElasticEdge(
+  target: RefObject<HTMLElement | null>,
+  /** 随哪个设置开关：滑块用“回弹动画”，主面板列表用“列表滚到头回弹”。 */
+  setting: "sliderBounce" | "listBounce" = "sliderBounce",
+) {
+  const on = useSettingsStore((s) => s.settings?.[setting] ?? true);
   const onRef = useRef(on);
   onRef.current = on;
   const x = useRef(0);

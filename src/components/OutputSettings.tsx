@@ -23,6 +23,7 @@ import { formatLastSeen } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { useAudioStore } from "@/stores/audio";
 import { MAX_FAVORITE_OUTPUTS, useSettingsStore } from "@/stores/settings";
+import { useUndoStore } from "@/stores/undo";
 import { fmt, t } from "@/lib/strings";
 
 /** 与后端 `config::MAX_ALIAS_CHARS` 一致。 */
@@ -305,8 +306,15 @@ function DeviceList() {
   const [choosingIcon, setChoosingIcon] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const clearHistory = async () => {
+    const saved = useSettingsStore.getState().settings?.seenOutputs ?? [];
     const result = await commands.clearOutputHistory();
     setError(result.status === "error" ? result.error.message : null);
+    if (result.status === "ok") {
+      useUndoStore.getState().show(t.undo.outputHistoryCleared, async () => {
+        const restored = await commands.restoreHistory([], saved);
+        if (restored.status === "error") setError(restored.error.message);
+      });
+    }
   };
   const savedOrder = settings?.favoriteOutputs.map((f) => f.id) ?? [];
   const drag = useFavoriteDrag(savedOrder, (order) => void reorderFavorites(order));

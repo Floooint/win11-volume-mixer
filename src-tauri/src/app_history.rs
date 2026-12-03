@@ -209,6 +209,22 @@ pub fn clear_outputs<R: Runtime>(app: &AppHandle<R>) -> AppResult<()> {
     Ok(())
 }
 
+/// 撤销清空记录：放回清空前的记录。清空后新记下的较新，排在前面并替换同一应用或设备的旧记录。
+pub fn restore<R: Runtime>(
+    app: &AppHandle<R>,
+    apps: Vec<SeenApp>,
+    outputs: Vec<SeenOutput>,
+) -> AppResult<()> {
+    app.state::<Config>().update(|s| {
+        let newer = std::mem::replace(&mut s.seen_apps, apps);
+        merge(&mut s.seen_apps, newer, |a| &a.app_id, MAX_SEEN_APPS);
+        let newer = std::mem::replace(&mut s.seen_outputs, outputs);
+        merge(&mut s.seen_outputs, newer, |o| &o.id, MAX_SEEN_OUTPUTS);
+    })?;
+    notify(app);
+    Ok(())
+}
+
 /// 把记录放进待写列表；还没有写盘线程在等待时启动一个，`WRITE_DELAY` 后写入期间攒下的全部记录。
 fn schedule<R: Runtime>(app: &AppHandle<R>, records: Records) {
     if records.is_empty() {

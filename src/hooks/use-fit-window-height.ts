@@ -6,6 +6,12 @@ import { reducedMotion } from "@/lib/motion";
 const PANEL_TRANSITION_MS = 180;
 const PANEL_TRANSITION = `height ${PANEL_TRANSITION_MS}ms cubic-bezier(0.33, 1, 0.68, 1)`;
 
+/**
+ * 面板上下各留出的透明余量（px），列表滚到头时面板往外回弹不被窗口裁掉。
+ * 与后端 `BOUNCE_PAD`（src-tauri/src/window.rs）一致：窗口比面板最大高度高出两段余量。
+ */
+export const PANEL_BOUNCE_PAD = 8;
+
 /** 当前页面的 `announceHeightAnimation` 处理函数（同一时间只有一个页面使用本 hook）。 */
 let announceHandler: ((delta: number, durationMs: number) => void) | null = null;
 

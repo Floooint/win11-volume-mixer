@@ -170,6 +170,18 @@ pub enum PopupStyle {
     None,
 }
 
+/// 在哪些固定方式下可以按住标题栏拖动主面板（固定方式见 `window::PinMode`）。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum PanelDrag {
+    Never,
+    /// 定住时（含定住并置顶）。
+    #[default]
+    Pinned,
+    /// 任何固定方式下都可以，包括失焦隐藏的正常方式。
+    Always,
+}
+
 /// 窗口弹出动画的速度。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -375,6 +387,8 @@ pub struct Settings {
     pub load_timeout_seconds: u32,
     /// 调节系统音量后播放提示音。
     pub volume_feedback: bool,
+    /// 静音时在主面板把音量调到大于 0（拖动、滚轮、输入数字），先取消静音。默认开启，与 Win11 自带面板一致。
+    pub unmute_on_volume_change: bool,
     /// 窗口滑入 / 滑出动画的帧率（帧 / 秒）。`None` 表示跟随显示器刷新率。
     pub animation_fps: Option<u32>,
     /// 窗口弹出的方向，默认跟随任务栏位置。
@@ -401,6 +415,8 @@ pub struct Settings {
     pub show_scene_button: bool,
     /// 标题栏显示“设置”按钮。隐藏后从托盘右键菜单打开设置。
     pub show_settings_button: bool,
+    /// 按住标题栏拖动主面板。位置不记住，下次打开仍贴近托盘。
+    pub panel_drag: PanelDrag,
     /// 界面使用 GPU 渲染，默认开启。关闭时窗口显示期间少占约 70 MB 内存（实测见
     /// docs/architecture.md），界面简单，软件渲染也足够流畅。重启程序后生效。
     pub hardware_acceleration: bool,
@@ -420,6 +436,8 @@ pub struct Settings {
     pub slider_bounce: bool,
     /// 按住音量滑块时拖柄稍微缩小，松手后回弹放大。
     pub slider_press_morph: bool,
+    /// 主面板应用列表滚到顶或底后继续滚动时，整个面板往外带一下再弹回。
+    pub list_bounce: bool,
     pub motion: MotionLevel,
     /// 置顶的应用，按显示顺序排列（可拖拽调整）。
     pub pinned_apps: Vec<SavedApp>,
@@ -504,6 +522,7 @@ impl Default for Settings {
             prewarm_on_hover: true,
             load_timeout_seconds: DEFAULT_LOAD_TIMEOUT,
             volume_feedback: true,
+            unmute_on_volume_change: true,
             animation_fps: None,
             popup_direction: PopupDirection::default(),
             popup_style: PopupStyle::default(),
@@ -520,6 +539,7 @@ impl Default for Settings {
             show_group_button: false,
             show_scene_button: false,
             show_settings_button: true,
+            panel_drag: PanelDrag::default(),
             hardware_acceleration: true,
             theme: ThemeMode::System,
             accent: None,
@@ -532,6 +552,7 @@ impl Default for Settings {
             slider_follow_corners: true,
             slider_bounce: true,
             slider_press_morph: true,
+            list_bounce: true,
             motion: MotionLevel::Full,
             pinned_apps: Vec::new(),
             hidden_apps: Vec::new(),
@@ -1126,6 +1147,7 @@ mod tests {
         assert_eq!(settings.smart_release_seconds, 300);
         assert!(settings.prewarm_on_hover, "默认悬停任务栏时预加载窗口");
         assert!(settings.volume_feedback, "默认开启提示音");
+        assert!(settings.unmute_on_volume_change, "默认调音量时取消静音");
         assert_eq!(settings.animation_fps, None, "默认跟随显示器刷新率");
         assert_eq!(
             settings.popup_direction,
@@ -1138,6 +1160,7 @@ mod tests {
             "默认从屏幕边缘滑入"
         );
         assert_eq!(settings.popup_speed, PopupSpeed::Normal);
+        assert_eq!(settings.panel_drag, PanelDrag::Pinned, "默认定住时可以拖动");
         assert_eq!(settings.window_width, 340);
         assert!(settings.master_at_bottom, "默认系统音量置底，靠近任务栏");
         assert!(settings.apps_reversed, "默认倒序，活跃应用在底部");
@@ -1169,6 +1192,7 @@ mod tests {
             prewarm_on_hover: false,
             load_timeout_seconds: 5,
             volume_feedback: false,
+            unmute_on_volume_change: false,
             animation_fps: Some(120),
             popup_direction: PopupDirection::FromTop,
             popup_style: PopupStyle::SlideFromEdge,
@@ -1183,6 +1207,7 @@ mod tests {
             show_group_button: false,
             show_scene_button: true,
             show_settings_button: false,
+            panel_drag: PanelDrag::Always,
             hardware_acceleration: true,
             theme: ThemeMode::Dark,
             accent: Some("#744DA9".into()),
@@ -1195,6 +1220,7 @@ mod tests {
             slider_follow_corners: false,
             slider_bounce: false,
             slider_press_morph: false,
+            list_bounce: false,
             motion: MotionLevel::Reduced,
             pinned_apps: Vec::new(),
             hidden_apps: Vec::new(),
@@ -1240,7 +1266,7 @@ mod tests {
         };
         assert_eq!(
             serde_json::to_string(&settings).unwrap(),
-            r##"{"windowPolicy":"smart","smartReleaseSeconds":60,"prewarmOnHover":false,"loadTimeoutSeconds":5,"volumeFeedback":false,"animationFps":120,"popupDirection":"fromTop","popupStyle":"slideFromEdge","popupSpeed":"slow","windowWidth":400,"windowMinHeightPercent":30,"windowMaxHeightPercent":60,"masterAtBottom":true,"appsReversed":true,"showTitle":true,"showPinButton":true,"showGroupButton":false,"showSceneButton":true,"showSettingsButton":false,"hardwareAcceleration":true,"theme":"dark","accent":"#744DA9","font":"system","corners":"round","fontScale":110,"density":"compact","sliderStyle":"capsule","sliderTrack":"thick","sliderFollowCorners":false,"sliderBounce":false,"sliderPressMorph":false,"motion":"reduced","pinnedApps":[],"hiddenApps":[],"groups":[],"appAliases":[],"scenes":[],"hiddenOutputs":[],"outputAliases":[],"trayStyle":"number","taskbarWheel":true,"wheelStep":4,"wheelFeedback":false,"wheelFeedbackQuietWhenPlaying":true,"wheelOsd":true,"trayColor":"#FFFFFF","autostartPrompt":false,"autostart":true,"quickstartDone":true,"outputQuickSwitch":true,"favoriteOutputs":[{"id":"dev","name":"耳机","icon":"headset"}],"outputButtonStyle":"compact","outputButtonName":true,"outputButtonIcon":false,"outputMoreButton":true,"shortcutToggleWindow":"Ctrl+Alt+V","shortcutOpenSettings":null,"shortcutNextOutput":null,"shortcutVolumeUp":null,"shortcutVolumeDown":null,"shortcutToggleMute":"Ctrl+Alt+M","wheelModifierMaster":"LCtrl+LAlt","wheelModifierApp":null,"updateCheck":false,"updateLastCheck":1700000000000.0,"updateLatest":"0.6.0","recordAppHistory":false,"seenApps":[],"seenOutputs":[]}"##
+            r##"{"windowPolicy":"smart","smartReleaseSeconds":60,"prewarmOnHover":false,"loadTimeoutSeconds":5,"volumeFeedback":false,"unmuteOnVolumeChange":false,"animationFps":120,"popupDirection":"fromTop","popupStyle":"slideFromEdge","popupSpeed":"slow","windowWidth":400,"windowMinHeightPercent":30,"windowMaxHeightPercent":60,"masterAtBottom":true,"appsReversed":true,"showTitle":true,"showPinButton":true,"showGroupButton":false,"showSceneButton":true,"showSettingsButton":false,"panelDrag":"always","hardwareAcceleration":true,"theme":"dark","accent":"#744DA9","font":"system","corners":"round","fontScale":110,"density":"compact","sliderStyle":"capsule","sliderTrack":"thick","sliderFollowCorners":false,"sliderBounce":false,"sliderPressMorph":false,"listBounce":false,"motion":"reduced","pinnedApps":[],"hiddenApps":[],"groups":[],"appAliases":[],"scenes":[],"hiddenOutputs":[],"outputAliases":[],"trayStyle":"number","taskbarWheel":true,"wheelStep":4,"wheelFeedback":false,"wheelFeedbackQuietWhenPlaying":true,"wheelOsd":true,"trayColor":"#FFFFFF","autostartPrompt":false,"autostart":true,"quickstartDone":true,"outputQuickSwitch":true,"favoriteOutputs":[{"id":"dev","name":"耳机","icon":"headset"}],"outputButtonStyle":"compact","outputButtonName":true,"outputButtonIcon":false,"outputMoreButton":true,"shortcutToggleWindow":"Ctrl+Alt+V","shortcutOpenSettings":null,"shortcutNextOutput":null,"shortcutVolumeUp":null,"shortcutVolumeDown":null,"shortcutToggleMute":"Ctrl+Alt+M","wheelModifierMaster":"LCtrl+LAlt","wheelModifierApp":null,"updateCheck":false,"updateLastCheck":1700000000000.0,"updateLatest":"0.6.0","recordAppHistory":false,"seenApps":[],"seenOutputs":[]}"##
         );
     }
 

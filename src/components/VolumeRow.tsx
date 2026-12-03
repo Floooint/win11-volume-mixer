@@ -8,6 +8,7 @@ import { VolumeIcon } from "@/components/VolumeIcon";
 import { VolumeSlider } from "@/components/VolumeSlider";
 import { cn } from "@/lib/utils";
 import { fmt, t } from "@/lib/strings";
+import { useSettingsStore } from "@/stores/settings";
 
 type VolumeRowProps = {
   name: string;
@@ -149,12 +150,18 @@ export function VolumeRow({
 }: VolumeRowProps) {
   const rowRef = useRef<HTMLDivElement>(null);
   const inactive = active === false;
+  const unmute = useSettingsStore((s) => s.settings?.unmuteOnVolumeChange ?? true);
+  // 静音时调到大于 0 先取消静音，否则拖上去仍然没有声音。取消后 `volume.muted` 随乐观更新变为 false，拖动中只触发一次。
+  const changeVolume = (next: number) => {
+    if (unmute && volume.muted && next > 0) onMuteChange(false);
+    onVolumeChange(next);
+  };
   const value = (
     <VolumeValue
       name={name}
       volume={volume}
       alwaysVisible={valueAlwaysVisible}
-      onChange={onVolumeChange}
+      onChange={changeVolume}
       onCommit={onVolumeCommit}
     />
   );
@@ -219,7 +226,7 @@ export function VolumeRow({
             label={fmt(t.volume.sliderLabel, { name })}
             value={volume.volume}
             muted={volume.muted}
-            onChange={onVolumeChange}
+            onChange={changeVolume}
             onCommit={onVolumeCommit}
             wheelAreaRef={rowRef}
             scrollAreaRef={scrollAreaRef}

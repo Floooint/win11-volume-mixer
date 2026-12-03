@@ -73,6 +73,7 @@ fn specta_builder() -> Builder<tauri::Wry> {
             commands::clear_app_history,
             commands::remove_app_history,
             commands::clear_output_history,
+            commands::restore_history,
             commands::open_system_settings,
             commands::is_tray_icon_promoted,
             commands::open_devtools,

@@ -3,6 +3,12 @@ import { reducedMotion } from "@/lib/motion";
 
 /** 滚动时长与曲线：略微越过目标再回弹，像里程表的数字轮。 */
 const ROLL = "transform 420ms cubic-bezier(0.25, 1.35, 0.45, 1)";
+/**
+ * 每格的高度：行高取整到整像素。字号缩放后行高常是小数（如 17.6px），按格平移时停在第 10 格
+ * （9 进位到 0 后的“0”）的平移量也是小数，文字画在半像素上，看起来比别的数字低一点。
+ */
+const CELL = "round(1lh, 1px)";
+
 /** 两次变化间隔短于此（拖动滑块、快速滚动滚轮）时直接跳到新数字，免得数字转成一团看不清。 */
 const FAST_MS = 120;
 
@@ -27,7 +33,7 @@ function Reel({ digit, rising }: { digit: number; rising: boolean }) {
     if (!el) return;
     const place = (p: number, transition: string) => {
       el.style.transition = transition;
-      el.style.transform = `translateY(${-p * 5}%)`;
+      el.style.transform = `translateY(calc(${-p} * ${CELL}))`;
     };
     const now = performance.now();
     const reduced = reducedMotion();
@@ -55,10 +61,12 @@ function Reel({ digit, rising }: { digit: number; rising: boolean }) {
   }, [digit]);
 
   return (
-    <span className="inline-block h-[1lh] overflow-hidden">
+    <span className="inline-block overflow-hidden" style={{ height: CELL }}>
       <span ref={strip} className="flex flex-col">
         {Array.from({ length: 20 }, (_, n) => (
-          <span key={n}>{n % 10}</span>
+          <span key={n} style={{ height: CELL }}>
+            {n % 10}
+          </span>
         ))}
       </span>
     </span>

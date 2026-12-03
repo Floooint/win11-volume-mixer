@@ -16,7 +16,8 @@ import {
   type Settings_Serialize as Settings,
 } from "@/bindings";
 import { initialState } from "@/lib/initial-state";
-import { t } from "@/lib/strings";
+import { fmt, t } from "@/lib/strings";
+import { useUndoStore } from "@/stores/undo";
 
 type SettingsState = {
   settings: Settings | null;
@@ -107,6 +108,12 @@ function nextName(items: { name: string }[], prefix: string): string {
   for (let i = 1; ; i++) {
     if (!used.has(`${prefix} ${i}`)) return `${prefix} ${i}`;
   }
+}
+
+/** 把删掉的项放回原来的位置（撤销删除用）；之后又加了同一项时不重复放入。 */
+function restoreAt<T extends { id: string }>(items: T[], item: T, index: number): T[] {
+  if (items.some((i) => i.id === item.id)) return items;
+  return [...items.slice(0, index), item, ...items.slice(index)];
 }
 
 /** 实际音量换算为组音量 100% 时的音量。组音量为 0 时无法换算，按 100%。 */
@@ -283,8 +290,18 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   },
   deleteGroup: async (groupId) => {
     const s = get().settings;
-    if (!s) return;
-    await get().save({ groups: s.groups.filter((g) => g.id !== groupId) });
+    const index = s?.groups.findIndex((g) => g.id === groupId) ?? -1;
+    if (!s || index < 0) return;
+    const group = s.groups[index];
+    if (!(await get().save({ groups: s.groups.filter((g) => g.id !== groupId) }))) return;
+    useUndoStore.getState().show(fmt(t.undo.groupDissolved, { name: group.name }), () => {
+      const now = get().settings;
+      if (!now) return;
+      // 撤销前成员可能又被放进了别的分组，从那里移回来，一个应用只属于一个分组。
+      const ids = new Set(group.apps.map((a) => a.appId));
+      const others = now.groups.map((g) => ({ ...g, apps: g.apps.filter((a) => !ids.has(a.appId)) }));
+      void get().save({ groups: restoreAt(others, group, index) });
+    });
   },
   renameApp: async (app, alias) => {
     const s = get().settings;
@@ -310,8 +327,14 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   },
   deleteScene: async (sceneId) => {
     const s = get().settings;
-    if (!s) return;
-    await get().save({ scenes: s.scenes.filter((c) => c.id !== sceneId) });
+    const index = s?.scenes.findIndex((c) => c.id === sceneId) ?? -1;
+    if (!s || index < 0) return;
+    const scene = s.scenes[index];
+    if (!(await get().save({ scenes: s.scenes.filter((c) => c.id !== sceneId) }))) return;
+    useUndoStore.getState().show(fmt(t.undo.sceneDeleted, { name: scene.name }), () => {
+      const now = get().settings;
+      if (now) void get().save({ scenes: restoreAt(now.scenes, scene, index) });
+    });
   },
   syncGroupMembers: async (volumes) => {
     const s = get().settings;

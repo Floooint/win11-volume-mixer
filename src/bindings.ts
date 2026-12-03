@@ -101,6 +101,8 @@ export const commands = {
 	removeAppHistory: (appId: string) => typedError<null, AppError>(__TAURI_INVOKE("remove_app_history", { appId })),
 	/**  清空设置页“设备列表”中已断开设备的记录（已连接的设备仍会显示）。 */
 	clearOutputHistory: () => typedError<null, AppError>(__TAURI_INVOKE("clear_output_history")),
+	/**  撤销“清空记录”：放回清空前的应用和设备记录（两个列表各自清空，没清的一项传空列表）。 */
+	restoreHistory: (apps: SeenApp[], outputs: SeenOutput[]) => typedError<null, AppError>(__TAURI_INVOKE("restore_history", { apps: apps.map(i=>i), outputs: outputs.map(i=>i) })),
 	/**  打开 Windows 设置中的“音量合成器”或“声音”页（设置页“输出设备”右上角的链接）。 */
 	openSystemSettings: (page: SystemSettingsPage) => typedError<null, AppError>(__TAURI_INVOKE("open_system_settings", { page })),
 	/**  托盘图标是否已放到任务栏上（快速入门第一步）；读不到时为 `None`，见 `tray::is_promoted`。 */
@@ -358,6 +360,13 @@ export type PanelAnchorEvent = {
 	anchor: PanelAnchor,
 };
 
+/**  在哪些固定方式下可以按住标题栏拖动主面板（固定方式见 `window::PinMode`）。 */
+export type PanelDrag = "never" | 
+/**  定住时（含定住并置顶）。 */
+"pinned" | 
+/**  任何固定方式下都可以，包括失焦隐藏的正常方式。 */
+"always";
+
 /**
  *  面板是否正在滑入。滑入时窗口会从光标下经过，期间前端屏蔽鼠标交互（点击、悬浮、滚轮）。
  *  收起时就置为 `true`，下次打开时从第一帧起就已屏蔽。
@@ -487,6 +496,8 @@ export type Settings_Deserialize = {
 	loadTimeoutSeconds?: number,
 	/**  调节系统音量后播放提示音。 */
 	volumeFeedback?: boolean,
+	/**  静音时在主面板把音量调到大于 0（拖动、滚轮、输入数字），先取消静音。默认开启，与 Win11 自带面板一致。 */
+	unmuteOnVolumeChange?: boolean,
 	/**  窗口滑入 / 滑出动画的帧率（帧 / 秒）。`None` 表示跟随显示器刷新率。 */
 	animationFps?: number | null,
 	/**  窗口弹出的方向，默认跟随任务栏位置。 */
@@ -515,6 +526,8 @@ export type Settings_Deserialize = {
 	showSceneButton?: boolean,
 	/**  标题栏显示“设置”按钮。隐藏后从托盘右键菜单打开设置。 */
 	showSettingsButton?: boolean,
+	/**  按住标题栏拖动主面板。位置不记住，下次打开仍贴近托盘。 */
+	panelDrag?: PanelDrag,
 	/**
 	 *  界面使用 GPU 渲染，默认开启。关闭时窗口显示期间少占约 70 MB 内存（实测见
 	 *  docs/architecture.md），界面简单，软件渲染也足够流畅。重启程序后生效。
@@ -536,6 +549,8 @@ export type Settings_Deserialize = {
 	sliderBounce?: boolean,
 	/**  按住音量滑块时拖柄稍微缩小，松手后回弹放大。 */
 	sliderPressMorph?: boolean,
+	/**  主面板应用列表滚到顶或底后继续滚动时，整个面板往外带一下再弹回。 */
+	listBounce?: boolean,
 	motion?: MotionLevel,
 	/**  置顶的应用，按显示顺序排列（可拖拽调整）。 */
 	pinnedApps?: SavedApp[],
@@ -637,6 +652,8 @@ export type Settings_Serialize = {
 	loadTimeoutSeconds: number,
 	/**  调节系统音量后播放提示音。 */
 	volumeFeedback: boolean,
+	/**  静音时在主面板把音量调到大于 0（拖动、滚轮、输入数字），先取消静音。默认开启，与 Win11 自带面板一致。 */
+	unmuteOnVolumeChange: boolean,
 	/**  窗口滑入 / 滑出动画的帧率（帧 / 秒）。`None` 表示跟随显示器刷新率。 */
 	animationFps: number | null,
 	/**  窗口弹出的方向，默认跟随任务栏位置。 */
@@ -665,6 +682,8 @@ export type Settings_Serialize = {
 	showSceneButton: boolean,
 	/**  标题栏显示“设置”按钮。隐藏后从托盘右键菜单打开设置。 */
 	showSettingsButton: boolean,
+	/**  按住标题栏拖动主面板。位置不记住，下次打开仍贴近托盘。 */
+	panelDrag: PanelDrag,
 	/**
 	 *  界面使用 GPU 渲染，默认开启。关闭时窗口显示期间少占约 70 MB 内存（实测见
 	 *  docs/architecture.md），界面简单，软件渲染也足够流畅。重启程序后生效。
@@ -686,6 +705,8 @@ export type Settings_Serialize = {
 	sliderBounce: boolean,
 	/**  按住音量滑块时拖柄稍微缩小，松手后回弹放大。 */
 	sliderPressMorph: boolean,
+	/**  主面板应用列表滚到顶或底后继续滚动时，整个面板往外带一下再弹回。 */
+	listBounce: boolean,
 	motion: MotionLevel,
 	/**  置顶的应用，按显示顺序排列（可拖拽调整）。 */
 	pinnedApps: SavedApp[],

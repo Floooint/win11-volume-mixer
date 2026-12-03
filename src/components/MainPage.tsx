@@ -46,11 +46,17 @@ import { Ripple } from "@/components/Ripple";
 import { Tooltip } from "@/components/Tooltip";
 import { MainPageSkeleton } from "@/components/Skeleton";
 import { BUTTON_STYLES, FavoriteIcon, OutputPicker, SelectionPill } from "@/components/OutputPicker";
+import { UndoToast } from "@/components/UndoToast";
 import { VolumeRow } from "@/components/VolumeRow";
 import { type DragState, type DropTarget, sameTarget, useAppDrag } from "@/hooks/use-app-drag";
-import { announceHeightAnimation, useFitWindowHeight } from "@/hooks/use-fit-window-height";
+import {
+  announceHeightAnimation,
+  PANEL_BOUNCE_PAD,
+  useFitWindowHeight,
+} from "@/hooks/use-fit-window-height";
 import { type MenuItem, menuData, onMenuAction } from "@/lib/context-menu";
 import { closeAppDetails, closeAppDetailsOnPointerDown, toggleAppDetails } from "@/lib/app-details";
+import { STRETCH_Y_CLASS, useElasticEdge } from "@/lib/elastic";
 import { cn } from "@/lib/utils";
 import { useAudioStore } from "@/stores/audio";
 import { useSettingsStore } from "@/stores/settings";
@@ -63,10 +69,10 @@ const PIN_MODES: Record<PinMode, { next: PinMode; label: string }> = {
 };
 
 /**
- * 图钉：在“正常（失焦隐藏）”“定住”“定住并置顶”之间循环切换。
+ * 窗口固定方式：“正常（失焦隐藏）”“定住”“定住并置顶”。
  * 状态保存在后端（只在本次运行中有效），窗口重建后重新读取。
  */
-function PinButton() {
+function usePinMode() {
   const [mode, setMode] = useState<PinMode>("normal");
   /** 设置窗口打开着：这期间窗口不会自动隐藏且置顶，按钮显示为定住并置顶，关闭设置后恢复。 */
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -76,8 +82,18 @@ function PinButton() {
     const unlisten = events.settingsWindow.listen((e) => setSettingsOpen(e.payload.open));
     return () => void unlisten.then((fn) => fn());
   }, []);
-
+  const change = (next: PinMode) => {
+    setMode(next);
+    void commands.setPinMode(next);
+  };
+  /** 实际生效的方式。 */
   const shown: PinMode = settingsOpen ? "pinnedOnTop" : mode;
+  return { mode, shown, settingsOpen, change };
+}
+
+/** 图钉：在三种固定方式之间循环切换。 */
+function PinButton({ pin }: { pin: ReturnType<typeof usePinMode> }) {
+  const { mode, shown, settingsOpen } = pin;
   const { next, label } = PIN_MODES[mode];
   return (
     <IconButton
@@ -87,8 +103,7 @@ function PinButton() {
       aria-disabled={settingsOpen}
       onClick={() => {
         if (settingsOpen) return;
-        setMode(next);
-        void commands.setPinMode(next);
+        pin.change(next);
       }}
       className={cn(
         shown !== "normal" && "text-primary hover:text-primary",
@@ -1223,6 +1238,11 @@ export function MainPage({ onOpenSettings }: { onOpenSettings: () => void }) {
   const showTitle = useSettingsStore((s) => s.settings?.showTitle ?? true);
   const minHeightPercent = useSettingsStore((s) => s.settings?.windowMinHeightPercent ?? 0);
   const hasHeaderButtons = showSceneButton || showGroupButton || showPinButton || showSettingsButton;
+  const pin = usePinMode();
+  const panelDrag = useSettingsStore((s) => s.settings?.panelDrag ?? "pinned");
+  // 隐藏图钉时固定方式已恢复为正常（见设置页“标题栏按钮”），这里不必再读后端。
+  const pinShown: PinMode = pin.settingsOpen ? "pinnedOnTop" : showPinButton ? pin.mode : "normal";
+  const draggable = panelDrag === "always" || (panelDrag === "pinned" && pinShown !== "normal");
   const autostartPrompt = useSettingsStore((s) => s.settings?.autostartPrompt ?? false);
 
   const device = snapshot?.device;
@@ -1464,6 +1484,25 @@ export function MainPage({ onOpenSettings }: { onOpenSettings: () => void }) {
   const contentRef = useRef<HTMLDivElement>(null);
   useFitWindowHeight(rootRef, scrollRef, contentRef);
 
+  // 列表滚到顶或底后还往外滚，整个面板往外带一下再弹回（窗口上下留有余量，见 PANEL_BOUNCE_PAD）。
+  // 滑块上的滚轮调音量（已 preventDefault），不算。
+  const listEdge = useElasticEdge(rootRef, "listBounce");
+  useEffect(() => {
+    const scroll = scrollRef.current;
+    if (!scroll) return;
+    const onWheel = (e: WheelEvent) => {
+      if (e.defaultPrevented || e.deltaY === 0 || scroll.scrollHeight <= scroll.clientHeight) return;
+      if (e.deltaY < 0 && scroll.scrollTop <= 0) listEdge.kick(1);
+      else if (e.deltaY > 0 && scroll.scrollTop + scroll.clientHeight >= scroll.scrollHeight - 1) {
+        listEdge.kick(-1);
+      }
+    };
+    scroll.addEventListener("wheel", onWheel, { passive: true });
+    return () => scroll.removeEventListener("wheel", onWheel);
+    // kick 只读 ref，无需作为依赖。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // 倒序时列表可滚动，默认停在底部，先看到正在播放的应用。
   const loaded = snapshot !== null;
   useLayoutEffect(() => {
@@ -1474,7 +1513,7 @@ export function MainPage({ onOpenSettings }: { onOpenSettings: () => void }) {
   return (
     // 外层占满窗口，面板贴着底边或顶边，高度由 useFitWindowHeight 设置；窗口里面板以外的部分透明、
     // 点击穿透（见 src-tauri/src/window.rs 的 fit_height）。面板自己画底色、圆角和边框。
-    <div className="flex h-full flex-col justify-end">
+    <div className="flex h-full flex-col justify-end" style={{ paddingBlock: PANEL_BOUNCE_PAD }}>
       <div
         ref={rootRef}
         data-panel
@@ -1483,17 +1522,29 @@ export function MainPage({ onOpenSettings }: { onOpenSettings: () => void }) {
         style={{
           minHeight: `min(max(160px, ${(window.screen.height * minHeightPercent) / 100}px), 100%)`,
         }}
-        className="relative flex h-full max-h-full flex-col overflow-hidden rounded-panel border border-border bg-background"
+        className={cn(
+          "relative flex h-full max-h-full flex-col overflow-hidden rounded-panel border border-border bg-background",
+          STRETCH_Y_CLASS,
+        )}
       >
         {/* 标题和按钮都隐藏时不显示标题栏，只留出上边距。 */}
         {showTitle || hasHeaderButtons ? (
+          // 按住标题栏空白处或标题拖动窗口（子元素要各自标上才算）。位置不记住，下次打开仍贴近托盘。
           <header
+            data-tauri-drag-region={draggable || undefined}
             className={cn(
               "flex items-center px-4 pt-3 pb-2",
               showTitle ? "justify-between" : "justify-end",
             )}
           >
-            {showTitle && <h1 className="min-w-0 truncate text-sm font-semibold">{t.common.appName}</h1>}
+            {showTitle && (
+              <h1
+                data-tauri-drag-region={draggable || undefined}
+                className="min-w-0 truncate text-sm font-semibold"
+              >
+                {t.common.appName}
+              </h1>
+            )}
             <div className="flex items-center gap-0.5">
               {showSceneButton && (
                 <IconButton
@@ -1520,7 +1571,7 @@ export function MainPage({ onOpenSettings }: { onOpenSettings: () => void }) {
                   <FolderPlus size={16} />
                 </IconButton>
               )}
-              {showPinButton && <PinButton />}
+              {showPinButton && <PinButton pin={pin} />}
               {showSettingsButton && (
                 <IconButton label={t.common.settings} onClick={onOpenSettings}>
                   <SettingsIcon size={16} />
@@ -1676,6 +1727,7 @@ export function MainPage({ onOpenSettings }: { onOpenSettings: () => void }) {
 
         {drag && <DragBadge drag={drag} />}
         <ErrorToast />
+        <UndoToast />
       </div>
     </div>
   );

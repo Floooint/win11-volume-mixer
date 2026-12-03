@@ -20,6 +20,7 @@ import {
   FolderPlus,
   GitCommitHorizontal,
   Hash,
+  Hand,
   Heading,
   History,
   Hourglass,
@@ -34,6 +35,7 @@ import {
   Moon,
   Mouse,
   Move,
+  MoveVertical,
   MoveHorizontal,
   Music,
   Paintbrush,
@@ -74,6 +76,7 @@ import {
   type MotionLevel,
   type PopupDirection,
   type PopupSpeed,
+  type PanelDrag,
   type PopupStyle,
   type SavedApp,
   type Settings_Serialize as Settings,
@@ -88,7 +91,9 @@ import { useUpdateStatus } from "@/lib/update";
 import { AppsSettings } from "@/components/AppsSettings";
 import { ColorPicker, CustomSwatch } from "@/components/ColorPicker";
 import { IconButton } from "@/components/IconButton";
+import { Marquee } from "@/components/Marquee";
 import { OutputSettings } from "@/components/OutputSettings";
+import { UndoToast } from "@/components/UndoToast";
 import { RichText } from "@/components/RichText";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Ripple } from "@/components/Ripple";
@@ -493,6 +498,12 @@ const POPUP_DIRECTIONS: SelectOption<PopupDirection>[] = [
   { value: "fromRight", label: t.settings.popupDirections.fromRight, icon: ArrowLeft },
 ];
 
+const PANEL_DRAGS: SelectOption<PanelDrag>[] = [
+  { value: "never", label: t.settings.panelDrags.never, icon: CircleOff },
+  { value: "pinned", label: t.settings.panelDrags.pinned, icon: Pin },
+  { value: "always", label: t.settings.panelDrags.always, icon: Hand },
+];
+
 const POPUP_STYLES: SelectOption<PopupStyle>[] = [
   { value: "slide", label: t.settings.popupStyles.slide, icon: ChevronsUp },
   { value: "slideFromEdge", label: t.settings.popupStyles.slideFromEdge, icon: ArrowUpFromLine },
@@ -890,7 +901,7 @@ function SystemSoundLinks() {
  */
 const PAGE_DEFAULTS: Partial<Record<PageKey, { keys: (keyof Settings)[]; note?: string }>> = {
   general: { keys: ["updateCheck"], note: t.settings.resetPageNotes.general },
-  appearance: { keys: ["theme", "font", "accent", "corners", "fontScale", "density", "sliderStyle", "sliderTrack", "sliderFollowCorners", "sliderBounce", "sliderPressMorph", "motion"] },
+  appearance: { keys: ["theme", "font", "accent", "corners", "fontScale", "density", "sliderStyle", "sliderTrack", "sliderFollowCorners", "sliderBounce", "sliderPressMorph", "listBounce", "motion"] },
   main: {
     keys: [
       "windowWidth",
@@ -903,10 +914,12 @@ const PAGE_DEFAULTS: Partial<Record<PageKey, { keys: (keyof Settings)[]; note?: 
       "showGroupButton",
       "showPinButton",
       "showSettingsButton",
+      "panelDrag",
       "popupDirection",
       "popupStyle",
       "popupSpeed",
       "volumeFeedback",
+      "unmuteOnVolumeChange",
     ],
   },
   outputs: {
@@ -1301,6 +1314,19 @@ export function SettingsPage({
                 />
               </SettingRow>
               <SettingRow
+                icon={MoveVertical}
+                title={t.settings.listBounce}
+                help={t.settings.listBounceHelp}
+                isDefault={isDefault("listBounce")}
+                onReset={() => reset("listBounce")}
+              >
+                <Switch
+                  label={t.settings.listBounce}
+                  checked={s.listBounce}
+                  onChange={(listBounce) => save({ listBounce })}
+                />
+              </SettingRow>
+              <SettingRow
                 icon={WandSparkles}
                 title={t.settings.motion}
                 help={t.settings.motionHelp}
@@ -1418,6 +1444,20 @@ export function SettingsPage({
                   }}
                 />
               </SettingRow>
+              <SettingRow
+                icon={Hand}
+                title={t.settings.panelDrag}
+                help={t.settings.panelDragHelp}
+                isDefault={isDefault("panelDrag")}
+                onReset={() => reset("panelDrag")}
+              >
+                <NotchSlider
+                  label={t.settings.panelDrag}
+                  value={s.panelDrag}
+                  options={PANEL_DRAGS}
+                  onChange={(panelDrag) => save({ panelDrag })}
+                />
+              </SettingRow>
             </SettingsGroup>
             <SettingsGroup label={t.settings.groups.popup}>
               <SettingRow
@@ -1477,6 +1517,19 @@ export function SettingsPage({
                   label={t.settings.volumeFeedback}
                   checked={s.volumeFeedback}
                   onChange={(volumeFeedback) => save({ volumeFeedback })}
+                />
+              </SettingRow>
+              <SettingRow
+                icon={Volume2}
+                title={t.settings.unmuteOnVolumeChange}
+                help={t.settings.unmuteOnVolumeChangeHelp}
+                isDefault={isDefault("unmuteOnVolumeChange")}
+                onReset={() => reset("unmuteOnVolumeChange")}
+              >
+                <Switch
+                  label={t.settings.unmuteOnVolumeChange}
+                  checked={s.unmuteOnVolumeChange}
+                  onChange={(unmuteOnVolumeChange) => save({ unmuteOnVolumeChange })}
                 />
               </SettingRow>
             </SettingsGroup>
@@ -1802,7 +1855,7 @@ export function SettingsPage({
   };
 
   return (
-    <div className="flex h-full flex-col">
+    <div className="relative flex h-full flex-col">
       {/* 按住标题栏空白处可以拖动窗口（子元素要各自标上才算）。 */}
       <header
         data-tauri-drag-region
@@ -1853,7 +1906,7 @@ export function SettingsPage({
                   aria-hidden
                   className={cn("shrink-0", selected ? "text-primary" : "text-muted-foreground")}
                 />
-                <span className="truncate">{item.label}</span>
+                <Marquee>{item.label}</Marquee>
                 {item.key === "about" && updateNotice && (
                   <span className="ml-auto shrink-0 rounded-full bg-primary px-1.5 text-2xs leading-4 font-normal text-primary-foreground">
                     {t.about.updateBadge}
@@ -1893,6 +1946,7 @@ export function SettingsPage({
           </div>
         </div>
       </div>
+      <UndoToast />
       {confirmingReset && pageDefaults && (
         <ConfirmDialog
           title={fmt(t.settings.resetPageTitle, { page: current.label })}

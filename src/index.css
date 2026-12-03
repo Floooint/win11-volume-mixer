@@ -428,18 +428,29 @@ html[data-window="main"][data-slider="capsule"][data-track="thick"] {
   }
 }
 
-/* 开头停 25%，滚到末尾用 60%，末尾停 15% 后直接跳回开头（不往回滚）。 */
+/* 开头停 20%，滚到末尾用 55%，末尾停 10% 后淡出，看不见时回到开头再淡入（不往回滚，也不闪一下）。 */
 @keyframes marquee {
   0%,
-  25% {
+  20% {
     transform: translateX(0);
+    opacity: 1;
   }
-  85%,
-  99.99% {
+  75%,
+  85% {
     transform: translateX(var(--marquee-shift));
+    opacity: 1;
+  }
+  92% {
+    transform: translateX(var(--marquee-shift));
+    opacity: 0;
+  }
+  92.01% {
+    transform: translateX(0);
+    opacity: 0;
   }
   100% {
     transform: translateX(0);
+    opacity: 1;
   }
 }
 

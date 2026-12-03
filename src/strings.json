@@ -19,6 +19,7 @@
     "notConnected": "未连接",
     "lastConnected": "未连接 · 上次 {time}",
     "clearHistory": "清空记录",
+    "undo": "撤销",
     "defaultOnly": "仅用于播放",
     "communicationsOnly": "仅用于通话",
     "newGroup": "新建分组",
@@ -284,6 +285,8 @@
     "sliderBounceHelp": "点击滑块或在上面滚动滚轮时，拖柄带回弹滑过去。所有滑块（包括设置窗口里的）调到头后还往外拖、滚动或按方向键，轨道会往外带一下再弹回。关闭后都没有回弹。界面动效为减弱或关闭时不回弹",
     "sliderPressMorph": "按住变形",
     "sliderPressMorphHelp": "按住音量滑块时拖柄稍微缩小，松手后回弹放大，像按下一颗按钮。关闭后拖柄保持原样",
+    "listBounce": "列表滚到头回弹",
+    "listBounceHelp": "主面板的应用列表滚到顶或底后继续滚动，整个面板往外带一下再弹回。界面动效为减弱或关闭时不回弹",
     "motion": "界面动效",
     "motionHelp": "滚动数字、选中块、开关等界面里的动效。[b]减弱[/]只保留淡入淡出，[b]关闭[/]后变化直接完成。在 Windows 里关闭“动画效果”后，[b]完整[/]按减弱处理。窗口弹出动画在“主窗口”页单独设置",
     "motions": { "off": "关闭", "reduced": "减弱", "full": "完整" },
@@ -318,7 +321,12 @@
     "popupStyles": { "slide": "轻微滑入", "slideFromEdge": "从屏幕边缘滑入", "none": "无动画" },
     "popupSpeed": "动画速度",
     "popupSpeeds": { "fast": "快", "normal": "标准", "slow": "慢" },
+    "panelDrag": "面板拖动",
+    "panelDragHelp": "按住标题栏把主面板拖到别处。[b]定住时[/]只在用标题栏的图钉定住后可以拖动。面板收起后再打开，仍回到托盘旁边",
+    "panelDrags": { "never": "关", "pinned": "定住时", "always": "开" },
     "volumeFeedback": "拖动音量后播放提示音",
+    "unmuteOnVolumeChange": "静音时调音量自动取消静音",
+    "unmuteOnVolumeChangeHelp": "静音时拖动滑块、滚动滚轮或输入数字，把音量调到大于 0 时先取消静音。关闭后保持静音，只改音量",
     "recordAppHistory": "记录历史应用",
     "recordAppHistoryDescription": "关闭后不再记录新的应用，已有的记录保留",
 
@@ -549,5 +557,11 @@
     "finish": "开始使用",
     "close": "关闭快速入门",
     "reopen": "重新打开"
+  },
+  "undo": {
+    "sceneDeleted": "已删除场景“{name}”",
+    "groupDissolved": "已解散分组“{name}”",
+    "appHistoryCleared": "已清空应用记录",
+    "outputHistoryCleared": "已清空设备记录"
   }
 }

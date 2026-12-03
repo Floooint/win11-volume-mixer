@@ -4,7 +4,7 @@ import { type CSSProperties, type ReactNode, useLayoutEffect, useRef, useState }
 const MARQUEE_SPEED = 25;
 
 /**
- * 一行放不下时不换行，向左滚动显示全部文字（跑马灯），滚到最后停一会儿再直接跳回开头；
+ * 一行放不下时不换行，向左滚动显示全部文字（跑马灯），滚到最后停一会儿，淡出后回到开头再淡入；
  * 放得下时就是普通文字。动效减弱或关闭时不滚动，截断为省略号（见 index.css 的 .marquee）。
  */
 export function Marquee({ children }: { children: ReactNode }) {
@@ -23,12 +23,12 @@ export function Marquee({ children }: { children: ReactNode }) {
     <span ref={box} className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap">
       <span
         ref={text}
-        // 滚动占一轮的 60%，其余时间停在开头和末尾。
+        // 滚动占一轮的 55%，其余时间停在开头、末尾和淡出淡入（见 index.css 的 @keyframes marquee）。
         style={
           shift
             ? ({
                 "--marquee-shift": `-${shift}px`,
-                "--marquee-duration": `${shift / MARQUEE_SPEED / 0.6}s`,
+                "--marquee-duration": `${shift / MARQUEE_SPEED / 0.55}s`,
               } as CSSProperties)
             : undefined
         }

@@ -143,22 +143,29 @@ export function VolumeSlider({
   onChangeRef.current = onChange;
   onCommitRef.current = onCommit;
 
-  /** 外部值跳变（如切换输出设备）时的过渡动画，见下方。 */
+  /** 外部值跳变（如切换输出设备）时的过渡动画，见下方；不为 0 时动画还在进行。 */
   const glide = useRef(0);
+  const stopGlide = () => {
+    cancelAnimationFrame(glide.current);
+    glide.current = 0;
+  };
 
   // 依赖 sync：调节结束后即使外部值没再变化，也重新同步一次。
   useEffect(() => {
     if (adjusting.current) return;
-    cancelAnimationFrame(glide.current);
     const from = localRef.current;
+    const gliding = glide.current !== 0;
+    stopGlide();
     const reduced = reducedMotion();
     // 外部值一次变化较大时（切换输出设备，新设备音量不同）滑过去，不直接跳到新位置。
-    // 小的变化（外部逐格调节、同步）直接设置，免得滑块总是落后。
-    if (Math.abs(value - from) < GLIDE_MIN || reduced) {
+    // 小的变化（外部逐格调节、同步）直接设置，免得滑块总是落后；但正在滑动时（拖动组音量、应用场景时
+    // 成员接连收到大小不一的变化）从当前位置接着滑向新值，直接设置会从半路跳到终点，看起来抽一下。
+    if (reduced || (!gliding && Math.abs(value - from) < GLIDE_MIN)) {
       setLocal(value);
       localRef.current = value;
       return;
     }
+    if (value === from) return;
     const start = performance.now();
     const step = (now: number) => {
       const p = Math.min(1, (now - start) / GLIDE_MS);
@@ -166,9 +173,10 @@ export function VolumeSlider({
       const next = from + (value - from) * (1 - (1 - p) ** 3);
       setLocal(next);
       localRef.current = next;
-      if (p < 1) glide.current = requestAnimationFrame(step);
+      glide.current = p < 1 ? requestAnimationFrame(step) : 0;
     };
     glide.current = requestAnimationFrame(step);
+    // 不清零：值又变化时下一次据此知道动画还没走完。
     return () => cancelAnimationFrame(glide.current);
   }, [value, sync]);
 
@@ -176,8 +184,9 @@ export function VolumeSlider({
     () => () => {
       if (trailing.current) clearTimeout(trailing.current);
       if (wheelEnd.current) clearTimeout(wheelEnd.current);
-      cancelAnimationFrame(glide.current);
+      stopGlide();
     },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
   );
 
@@ -243,7 +252,7 @@ export function VolumeSlider({
       const scroll = scrollAreaRef?.current;
       if (scroll && scroll.scrollHeight > scroll.clientHeight) return;
       e.preventDefault();
-      cancelAnimationFrame(glide.current);
+      stopGlide();
       adjusting.current = true;
       wheelBounce.current = true;
       const up = e.deltaY < 0;
@@ -278,7 +287,7 @@ export function VolumeSlider({
       onPointerDown={(e) => {
         if (ignoreNonPrimary(e)) return;
         // 正在滑向新值时开始拖动：停在当前位置，由拖动接管。
-        cancelAnimationFrame(glide.current);
+        stopGlide();
         adjusting.current = true;
         setDragging(true);
         pressBounce.current = true;
