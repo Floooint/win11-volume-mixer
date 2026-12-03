@@ -20,8 +20,14 @@ const rubber = (d: number) => (Math.sign(d) * STRETCH_MAX * Math.abs(d)) / (Math
 
 /** 按弹性边界平移；元素须在 `target` 之内（或就是它）。 */
 export const STRETCH_CLASS = "translate-x-(--edge-stretch,0px)";
-/** 竖直方向的平移（主面板列表滚到头）。 */
-export const STRETCH_Y_CLASS = "translate-y-(--edge-stretch,0px)";
+/**
+ * 竖直方向的平移（主面板列表滚到头）。用另一个变量：CSS 变量会继承，面板里的滑块没设过
+ * --edge-stretch 时读到的是面板的值，面板回弹时所有滑块会跟着横移。
+ */
+export const STRETCH_Y_CLASS = "translate-y-(--list-stretch,0px)";
+
+/** 各开关对应的 CSS 变量，与 STRETCH_CLASS、STRETCH_Y_CLASS 一致。 */
+const STRETCH_VAR = { sliderBounce: "--edge-stretch", listBounce: "--list-stretch" } as const;
 
 /** 滑块里让值减小、增大的按键（水平、从左到右），Radix 和原生 range 相同。 */
 const DECREASE_KEYS = ["ArrowLeft", "ArrowDown", "PageDown", "Home"];
@@ -51,7 +57,7 @@ export function useElasticEdge(
   const enabled = () => onRef.current && !reducedMotion();
   const paint = () => {
     const d = Math.max(-STRETCH_MAX, Math.min(STRETCH_MAX, x.current + rubber(extra.current)));
-    target.current?.style.setProperty("--edge-stretch", `${d}px`);
+    target.current?.style.setProperty(STRETCH_VAR[setting], `${d}px`);
   };
   const tick = (now: number) => {
     const dt = Math.min(0.032, (now - last.current) / 1000);

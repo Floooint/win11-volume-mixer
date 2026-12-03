@@ -72,12 +72,15 @@ const PIN_MODES: Record<PinMode, { next: PinMode; label: string }> = {
  * 窗口固定方式：“正常（失焦隐藏）”“定住”“定住并置顶”。
  * 状态保存在后端（只在本次运行中有效），窗口重建后重新读取。
  */
-function usePinMode() {
+function usePinMode(showPinButton: boolean) {
   const [mode, setMode] = useState<PinMode>("normal");
   /** 设置窗口打开着：这期间窗口不会自动隐藏且置顶，按钮显示为定住并置顶，关闭设置后恢复。 */
   const [settingsOpen, setSettingsOpen] = useState(false);
+  // 隐藏图钉时设置页把后端恢复为正常，这里的状态不会跟着变；重新显示时再读一次。
   useEffect(() => {
-    commands.getPinMode().then(setMode);
+    if (showPinButton) commands.getPinMode().then(setMode);
+  }, [showPinButton]);
+  useEffect(() => {
     commands.isSettingsWindowOpen().then(setSettingsOpen);
     const unlisten = events.settingsWindow.listen((e) => setSettingsOpen(e.payload.open));
     return () => void unlisten.then((fn) => fn());
@@ -1238,7 +1241,7 @@ export function MainPage({ onOpenSettings }: { onOpenSettings: () => void }) {
   const showTitle = useSettingsStore((s) => s.settings?.showTitle ?? true);
   const minHeightPercent = useSettingsStore((s) => s.settings?.windowMinHeightPercent ?? 0);
   const hasHeaderButtons = showSceneButton || showGroupButton || showPinButton || showSettingsButton;
-  const pin = usePinMode();
+  const pin = usePinMode(showPinButton);
   const panelDrag = useSettingsStore((s) => s.settings?.panelDrag ?? "pinned");
   // 隐藏图钉时固定方式已恢复为正常（见设置页“标题栏按钮”），这里不必再读后端。
   const pinShown: PinMode = pin.settingsOpen ? "pinnedOnTop" : showPinButton ? pin.mode : "normal";
@@ -1725,10 +1728,11 @@ export function MainPage({ onOpenSettings }: { onOpenSettings: () => void }) {
 
         {device && masterAtBottom && <div className="pb-3">{masterSection}</div>}
 
-        {drag && <DragBadge drag={drag} />}
         <ErrorToast />
         <UndoToast />
       </div>
+      {/* 放在面板外：面板带 translate（列表回弹），里面的 fixed 元素会按面板定位并被裁掉。 */}
+      {drag && <DragBadge drag={drag} />}
     </div>
   );
 }
