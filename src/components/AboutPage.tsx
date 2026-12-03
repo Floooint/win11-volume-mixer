@@ -66,6 +66,8 @@ function SubHeading({ children }: { children: ReactNode }) {
 function LicensesDialog({ onClose }: { onClose: () => void }) {
   const [text, setText] = useState<string>();
   const panelRef = useRef<HTMLDivElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const textRef = useRef<HTMLPreElement>(null);
   useEffect(() => {
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     panelRef.current?.focus();
@@ -80,6 +82,11 @@ function LicensesDialog({ onClose }: { onClose: () => void }) {
         if (e.key === "Escape") {
           e.stopPropagation();
           onClose();
+        } else if (e.key === "Tab") {
+          // 焦点限制在对话框内，在关闭按钮和许可原文（可用方向键滚动）之间切换。
+          e.preventDefault();
+          const next = document.activeElement === closeRef.current ? textRef : closeRef;
+          next.current?.focus();
         }
       }}
       onPointerDown={(e) => e.target === e.currentTarget && onClose()}
@@ -95,11 +102,15 @@ function LicensesDialog({ onClose }: { onClose: () => void }) {
       >
         <div className="flex items-center justify-between py-1.5 pr-1.5 pl-4">
           <h2 className="text-sm font-semibold">{t.about.licenses}</h2>
-          <IconButton label={t.about.close} onClick={onClose}>
+          <IconButton ref={closeRef} label={t.about.close} onClick={onClose}>
             <X size={16} />
           </IconButton>
         </div>
-        <pre className="min-h-0 flex-1 overflow-auto border-t border-border px-4 py-3 text-[11px] leading-relaxed break-words whitespace-pre-wrap text-muted-foreground">
+        <pre
+          ref={textRef}
+          tabIndex={0}
+          className="min-h-0 flex-1 overflow-auto border-t border-border px-4 py-3 text-[11px] leading-relaxed break-words whitespace-pre-wrap text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+        >
           {text ?? t.about.licensesLoading}
         </pre>
       </div>

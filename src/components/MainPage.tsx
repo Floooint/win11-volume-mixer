@@ -724,6 +724,8 @@ function AppItem({
         remember && { separator: true },
         remember && { label: t.common.rename, action: `rename-app:${app.appId}` },
         remember && alias && { label: t.common.resetName, action: `reset-name:${app.appId}` },
+        { separator: true },
+        { label: t.main.manageAllApps, action: "open-apps" },
       ])}
       className={cn(
         "group/app relative isolate rounded-lg px-2 py-row transition-colors",
@@ -828,6 +830,7 @@ function GroupItem({
   scrollAreaRef,
   drag,
   onDragStart,
+  hiddenCount,
   ref,
 }: {
   group: AppGroup;
@@ -841,6 +844,8 @@ function GroupItem({
   scrollAreaRef: RefObject<HTMLElement | null>;
   drag: DragState | null;
   onDragStart: (app: AppAudio, e: React.PointerEvent) => void;
+  /** 组内被隐藏的应用数。 */
+  hiddenCount: number;
   ref?: Ref<HTMLLIElement>;
 }) {
   const setGroupVolume = useAudioStore((s) => s.setGroupVolume);
@@ -867,6 +872,17 @@ function GroupItem({
       exit={{ opacity: 0, scale: 0.97 }}
       transition={LIST_TRANSITION}
       data-drop={`group:${group.id}`}
+      // 点击卡片等同于点击左侧的展开按钮：控件、组内应用行、选择文字时除外。
+      onClick={(e) => {
+        const target = e.target as Element;
+        if (
+          target.closest("button, input, a, [role='slider'], [data-no-details], [data-details-row]") ||
+          window.getSelection()?.isCollapsed === false
+        ) {
+          return;
+        }
+        void updateGroup(group.id, { expanded: !group.expanded });
+      }}
       data-menu={menuData([
         { label: group.expanded ? t.main.collapse : t.main.expand, action: `toggle-group:${group.id}` },
         { label: t.common.rename, action: `rename-group:${group.id}` },
@@ -874,10 +890,12 @@ function GroupItem({
         { label: t.main.dissolveGroup, action: `delete-group:${group.id}` },
       ])}
       className={cn(
-        "relative rounded-lg border border-border/70 px-2 py-row",
+        "relative isolate rounded-lg border border-border/70 px-2 py-row",
         active && "bg-primary/5",
       )}
     >
+      {/* 点击卡片（含展开按钮）时整张卡片显示波纹。 */}
+      <Ripple disabled={!!drag} />
       {drag && !isSource && (
         <DropHint active={sameTarget(drag.target, target)} label={t.main.dropIntoGroup} />
       )}
@@ -895,6 +913,7 @@ function GroupItem({
           group.apps.length === 0
             ? t.main.groupEmpty
             : fmt(t.common.appCount, { count: group.apps.length }) +
+              (hiddenCount > 0 ? fmt(t.main.groupHidden, { count: hiddenCount }) : "") +
               (running.length < group.apps.length
                 ? fmt(t.main.groupRunning, { count: running.length })
                 : "")
@@ -908,10 +927,10 @@ function GroupItem({
               name: group.name,
             })}
             aria-expanded={group.expanded}
+            data-ripple-through
             onClick={() => void updateGroup(group.id, { expanded: !group.expanded })}
-            className="relative isolate flex size-8 shrink-0 items-center justify-center rounded-lg bg-secondary text-secondary-foreground hover:bg-accent"
+            className="flex size-8 shrink-0 items-center justify-center rounded-lg focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
           >
-            <Ripple />
             <ChevronRight
               size={16}
               className={cn("transition-transform duration-150", group.expanded && "rotate-90")}
@@ -1140,8 +1159,25 @@ function RenameField({
   const [name, setName] = useState(initial);
   // Esc 后让输入框失焦，由失焦统一结束；此标记让失焦时按“取消”处理。
   const cancelled = useRef(false);
+  // 重命名的对象消失（如应用退出）时输入框随之卸载，收不到失焦事件：卸载时按失焦处理，保存已输入的名称。
+  const inputRef = useRef<HTMLInputElement>(null);
+  const done = useRef(false);
+  const latest = useRef({ name, onDone });
+  latest.current = { name, onDone };
+  useEffect(() => {
+    const el = inputRef.current;
+    return () => {
+      // StrictMode 的模拟卸载不会移除元素，只在元素真的离开页面时保存。
+      setTimeout(() => {
+        if (done.current || !el || el.isConnected) return;
+        done.current = true;
+        latest.current.onDone(latest.current.name.trim());
+      });
+    };
+  }, []);
   return (
     <input
+      ref={inputRef}
       autoFocus
       aria-label={label}
       value={name}
@@ -1149,7 +1185,11 @@ function RenameField({
       maxLength={MAX_NAME_CHARS}
       onChange={(e) => setName(e.target.value)}
       onFocus={(e) => e.currentTarget.select()}
-      onBlur={() => onDone(cancelled.current ? null : name.trim())}
+      onBlur={() => {
+        if (done.current) return;
+        done.current = true;
+        onDone(cancelled.current ? null : name.trim());
+      }}
       onKeyDown={(e) => {
         if (e.key === "Enter") e.currentTarget.blur();
         if (e.key === "Escape") {
@@ -1234,7 +1274,16 @@ export function MainPage({ onOpenSettings }: { onOpenSettings: () => void }) {
   if (appsReversed) entries.reverse();
 
   const findApp = (appId: string) => all.find((a) => a.appId === appId);
-  const savedOf = (appId: string): SavedApp => ({ appId, name: findApp(appId)?.name ?? appId });
+  const seenApps = useSettingsStore((s) => s.settings?.seenApps);
+  // 应用已退出时（如重命名途中退出）从别名或出现过的应用记录中取原名。
+  const savedOf = (appId: string): SavedApp => ({
+    appId,
+    name:
+      findApp(appId)?.name ??
+      appAliases.find((a) => a.appId === appId)?.name ??
+      seenApps?.find((a) => a.appId === appId)?.name ??
+      appId,
+  });
   const volumeOf = (appId: string) => findApp(appId)?.volume.volume ?? 1;
 
   /** 列表中可记住的应用（不含以 PID 标识的）的当前音量，保存为场景。 */
@@ -1336,7 +1385,9 @@ export function MainPage({ onOpenSettings }: { onOpenSettings: () => void }) {
           }
           case "new-group":
             void createGroup().then((groupId) => {
-              if (groupId) void addToGroup(groupId, savedOf(arg), volumeOf(arg));
+              if (!groupId) return;
+              void addToGroup(groupId, savedOf(arg), volumeOf(arg));
+              setRenaming({ kind: "group", id: groupId });
             });
             break;
           case "toggle-group": {
@@ -1358,6 +1409,9 @@ export function MainPage({ onOpenSettings }: { onOpenSettings: () => void }) {
             break;
           case "open-device-list":
             void commands.openSettingsWindow("outputs");
+            break;
+          case "open-apps":
+            void commands.openSettingsWindow("apps");
             break;
           case "reset-output-name":
             void renameOutput(savedOutput(arg), null);
@@ -1455,7 +1509,14 @@ export function MainPage({ onOpenSettings }: { onOpenSettings: () => void }) {
                 </IconButton>
               )}
               {showGroupButton && (
-                <IconButton label={t.common.newGroup} onClick={() => void createGroup()}>
+                <IconButton
+                  label={t.common.newGroup}
+                  onClick={() =>
+                    void createGroup().then((id) => {
+                      if (id) setRenaming({ kind: "group", id });
+                    })
+                  }
+                >
                   <FolderPlus size={16} />
                 </IconButton>
               )}
@@ -1528,6 +1589,25 @@ export function MainPage({ onOpenSettings }: { onOpenSettings: () => void }) {
               <EmptyState
                 icon={<AudioLines size={24} animateOnView loop />}
                 title={t.main.noApps}
+                action={
+                  <div className="mt-1 flex gap-3">
+                    {(
+                      [
+                        ["outputs", t.main.openOutputs],
+                        ["apps", t.main.openApps],
+                      ] as const
+                    ).map(([page, label]) => (
+                      <button
+                        key={page}
+                        type="button"
+                        onClick={() => void commands.openSettingsWindow(page)}
+                        className="rounded-sm text-primary hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                }
               />
             ) : (
               // 可滚动时滚轮用于滚动列表，不调节应用音量；系统音量不受影响。
@@ -1557,6 +1637,7 @@ export function MainPage({ onOpenSettings }: { onOpenSettings: () => void }) {
                         onRenameDone={finishRename}
                         scrollAreaRef={scrollRef}
                         drag={drag}
+                        hiddenCount={entry.group.apps.filter((m) => hidden.has(m.appId)).length}
                         onDragStart={(app, e) =>
                           startDrag(app.appId, aliases.get(app.appId) ?? app.name, "group", e)
                         }

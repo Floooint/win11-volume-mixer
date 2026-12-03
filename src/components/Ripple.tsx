@@ -6,9 +6,12 @@ const GROW_MS = 450;
 const FINISH_MS = 160;
 const FADE_MS = 260;
 
-/** 有自己操作（或自己波纹）的元素：按在上面时外层不显示波纹。 */
+/**
+ * 有自己操作（或自己波纹）的元素：按在上面时外层不显示波纹。
+ * 带 `data-ripple-through` 的按钮除外，波纹由外层显示（如分组卡片的展开按钮）。
+ */
 const OWN_ACTION =
-  "button, a, input, textarea, select, [role=slider], [data-no-details], [data-ripple]";
+  "button:not([data-ripple-through]), a, input, textarea, select, [role=slider], [data-no-details], [data-ripple]";
 
 /**
  * 按压波纹（Android 风格）：从按下的位置散开、铺满所在元素；按住时停在浅色遮罩，

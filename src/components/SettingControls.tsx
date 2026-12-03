@@ -461,6 +461,8 @@ export function NumberInput({
   const [draft, setDraft] = useState(text(value));
   useEffect(() => setDraft(text(value)), [value]);
   const [focused, setFocused] = useState(false);
+  // Esc 后让输入框失焦，此标记让失焦时恢复原值、不保存。
+  const cancelled = useRef(false);
   const rolling = !focused && draft !== "";
 
   // 输入时滚轮按 `step` 增减（代替去掉的上下箭头），松手确认仍靠回车或失焦；未聚焦时滚轮照常滚动页面。
@@ -510,14 +512,28 @@ export function NumberInput({
         onFocus={() => setFocused(true)}
         onBlur={() => {
           setFocused(false);
-          commit();
+          if (cancelled.current) {
+            cancelled.current = false;
+            setDraft(text(value));
+          } else {
+            commit();
+          }
         }}
         ref={input}
-        onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") e.currentTarget.blur();
+          if (e.key === "Escape") {
+            // 只取消编辑，不让外层（如设置窗口）把 Esc 当作关闭。
+            e.stopPropagation();
+            cancelled.current = true;
+            e.currentTarget.blur();
+          }
+        }}
         // 平时不显示边框和底色，看起来是普通数字；悬停时提示可编辑，获得焦点后才是完整的输入框。
         className={cn(
           "w-20 rounded-md border border-transparent bg-transparent px-2 py-1 text-right text-foreground placeholder:text-muted-foreground",
           "transition-colors hover:border-input focus:border-input focus:bg-background",
+          "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
           // 滚动数字盖在上面时隐藏输入框自己的文字，位置与之对齐（同样的边框和右内边距）。
           rolling && "text-transparent",
           // 去掉右侧的上下箭头。

@@ -110,10 +110,11 @@ function VolumeValue({
         // 不换行、不被压缩：放在滑块后面时（紧凑图标样式），“静音”会被挤成竖排两行。
         "shrink-0 rounded-sm px-1 text-xs whitespace-nowrap tabular-nums text-muted-foreground transition-opacity",
         "hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-        // 静音提示始终可见；数字只在悬停或焦点在行内时显示（仍占位，显示时不跳动）。
+        // 静音提示始终可见；数字只在悬停或键盘焦点在行内时显示（仍占位，显示时不跳动）。
+        // 用 focus-visible：鼠标拖完滑块后焦点留在拖柄上，鼠标移出后不应继续显示。
         !volume.muted &&
           !alwaysVisible &&
-          "opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100",
+          "opacity-0 group-hover/row:opacity-100 group-has-[:focus-visible]/row:opacity-100",
       )}
     >
       {volume.muted ? (

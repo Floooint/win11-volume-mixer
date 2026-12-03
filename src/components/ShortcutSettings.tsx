@@ -263,9 +263,11 @@ function WheelKeysInput({
           value: value ? value.split("+").map(wheelKeyLabel).join(" + ") : t.common.notSet,
           state: recording ? t.controls.shortcutRecording : t.controls.shortcutClickToChange,
         })}
-        onClick={() => !recording && setRecording(true)}
+        onClick={() => (recording ? stop() : setRecording(true))}
         onKeyDown={(e) => {
           if (!recording) return;
+          // Tab：取消录入，放行焦点移动（失焦时 onBlur 结束录入），不记成按键。
+          if (e.key === "Tab") return;
           e.preventDefault();
           e.stopPropagation();
           if (e.repeat) return;

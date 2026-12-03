@@ -213,12 +213,14 @@ html[data-window="main"][data-density="extraSpacious"] {
   --capsule-thumb: 30px;
 }
 
+/* 细、粗两档取 0.8px 的倍数：125% 缩放下是整像素。否则（如 3px = 3.75 物理像素）按轨道所在位置
+   取整，有的滑块显示 3 像素、有的显示 4 像素，同一档看着粗细不一。标准档 4px 本身就是整像素。 */
 html[data-window="main"][data-track="thin"] {
-  --volume-track: 3px;
+  --volume-track: 3.2px;
 }
 
 html[data-window="main"][data-track="thick"] {
-  --volume-track: 5px;
+  --volume-track: 4.8px;
 }
 
 /* 胶囊标准档：轨道 16px，白色拖柄 18 × 9.6px。 */

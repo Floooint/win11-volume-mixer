@@ -338,9 +338,11 @@ export function VolumeSlider({
       ) : (
         // 粗细随设置“轨道粗细”变化，见 src/index.css 的 --volume-track。填充只画到拖柄中心，
         // 在最左边时被拖柄盖住，不会在拖柄左边露出一截。
+        // 两端各缩进 3px：拖柄是圆的，按住时还会缩小（scale-80），到头时轨道的圆头会从拖柄外露出一截。
+        // 填充仍按轨道宽度画到拖柄附近，偏差不到 3px，被拖柄盖住。
         <SliderPrimitive.Track
           className={cn(
-            "relative h-(--volume-track) grow overflow-hidden rounded-full bg-muted-foreground/25",
+            "relative mx-[3px] h-(--volume-track) grow overflow-hidden rounded-full bg-muted-foreground/25",
             STRETCH_CLASS,
           )}
         >
