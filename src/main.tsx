@@ -31,10 +31,15 @@ if (isMain) {
     if (payload.entering) document.documentElement.dataset.entering = "";
     else {
       delete document.documentElement.dataset.entering;
-      // 打开（滑入结束）时焦点放到总音量滑块上，可以直接用方向键调。
-      document.querySelector<HTMLElement>("[data-master-volume] [role=slider]")?.focus();
+      // 打开（滑入结束）时焦点放到总音量滑块上，可以直接用方向键调；先不显示焦点框，按键后再显示。
+      const master = document.querySelector<HTMLElement>("[data-master-volume] [role=slider]");
+      if (master) {
+        document.documentElement.dataset.quietFocus = "";
+        master.focus();
+      }
     }
   });
+  window.addEventListener("keydown", () => delete document.documentElement.dataset.quietFocus, true);
   // Esc 收起主窗口。设备列表、对话框、下拉框、拖动中由它们先处理（阻止冒泡或标记已处理），输入框里只取消输入。
   window.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && !e.defaultPrevented && !isTextInput(e.target)) {

@@ -16,7 +16,7 @@ import { commands } from "@/bindings";
 import { RotateCcw } from "@/components/animate-ui/icons/rotate-ccw";
 import { Expand } from "@/components/Expand";
 import { IconButton } from "@/components/IconButton";
-import { Marquee } from "@/components/Marquee";
+import { OverflowText } from "@/components/OverflowText";
 import { rich } from "@/components/RichText";
 import { Ripple } from "@/components/Ripple";
 import { RollingNumber } from "@/components/RollingNumber";
@@ -32,7 +32,7 @@ import { reducedMotion } from "@/lib/motion";
 /** 标题右上角的问号，悬停或聚焦时显示说明。 */
 function Help({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <Tooltip content={children}>
+    <Tooltip content={children} hoverable>
       <button
         type="button"
         aria-label={fmt(t.controls.helpLabel, { label })}
@@ -108,7 +108,7 @@ export function SettingRow({
       )}
       <span className="flex min-w-0 flex-1 flex-col">
         <span className={cn("flex items-start gap-0.5", disabled && "text-muted-foreground")}>
-          <Marquee>{rich(title)}</Marquee>
+          <OverflowText>{rich(title)}</OverflowText>
           {help && <Help label={plain(title)}>{rich(help)}</Help>}
         </span>
         {description && (

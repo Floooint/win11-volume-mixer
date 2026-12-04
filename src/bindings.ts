@@ -560,6 +560,7 @@ export type Settings_Deserialize = {
 	sliderPressMorph?: boolean,
 	bounce?: Bounce,
 	motion?: MotionLevel,
+	textOverflow?: TextOverflow,
 	/**  置顶的应用，按显示顺序排列（可拖拽调整）。 */
 	pinnedApps?: SavedApp[],
 	/**  隐藏的应用。 */
@@ -713,6 +714,7 @@ export type Settings_Serialize = {
 	sliderPressMorph: boolean,
 	bounce: Bounce,
 	motion: MotionLevel,
+	textOverflow: TextOverflow,
 	/**  置顶的应用，按显示顺序排列（可拖拽调整）。 */
 	pinnedApps: SavedApp[],
 	/**  隐藏的应用。 */
@@ -826,6 +828,13 @@ export type SystemSettingsPage =
 "soundControlPanel" | 
 /**  Windows 设置：个性化 › 任务栏，其中“其他系统托盘图标”可以把本程序的图标放到任务栏上（快速入门）。 */
 "taskbar";
+
+/**  一行文字放不下时怎么显示，悬停时都显示全文（见 src/components/OverflowText.tsx）。 */
+export type TextOverflow = 
+/**  来回滚动显示全文；界面动效为减弱或关闭时按省略号处理。 */
+"marquee" | 
+/**  截断，末尾显示“…”。 */
+"ellipsis";
 
 /**  界面深浅色。 */
 export type ThemeMode = 

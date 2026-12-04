@@ -16,8 +16,16 @@ type TooltipProps = Omit<
   /** 提示内容；可用 `\n` 换行。为空时只渲染子元素。 */
   content: ReactNode;
   side?: ComponentProps<typeof TooltipPrimitive.Content>["side"];
-  /** 只在触发元素的文字被截断（`truncate`）时显示，用于显示完整名称。 */
-  onlyWhenTruncated?: boolean;
+  /**
+   * 只在触发元素的文字被截断（`truncate`）时显示，用于显示完整名称。
+   * 传函数时由它判断是否截断（如跑马灯滚动中，触发元素的 `scrollWidth` 会随位移变化）。
+   */
+  onlyWhenTruncated?: boolean | (() => boolean);
+  /**
+   * 鼠标可以移到提示上（设置项的问号说明）。默认不行：鼠标移出触发元素就关闭，提示也不接收鼠标，
+   * 不会挡住旁边的按钮（按钮名称、截断文字的全文）。
+   */
+  hoverable?: boolean;
   /** 触发元素，须能接收 ref 和事件（DOM 元素或转发它们的组件）。 */
   children: ReactElement;
 };
@@ -33,6 +41,7 @@ export function Tooltip({
   content,
   side = "top",
   onlyWhenTruncated = false,
+  hoverable = false,
   children,
   ref,
   ...props
@@ -47,6 +56,7 @@ export function Tooltip({
   };
   // 文字没被截断时完整内容已经可见，不打开。
   const truncated = () => {
+    if (typeof onlyWhenTruncated === "function") return onlyWhenTruncated();
     const el = trigger.current;
     return !!el && el.scrollWidth > el.clientWidth;
   };
@@ -60,6 +70,7 @@ export function Tooltip({
   return (
     <TooltipPrimitive.Root
       open={open}
+      disableHoverableContent={!hoverable}
       onOpenChange={(next) =>
         setOpen(next && !focusedByMouse() && (!onlyWhenTruncated || truncated()))
       }
@@ -71,6 +82,7 @@ export function Tooltip({
         <TooltipPrimitive.Content
           side={side}
           sideOffset={4}
+          data-passive={!hoverable || undefined}
           collisionPadding={8}
           // 主窗口里面板以外的部分不显示（见 MainPage），提示要留在面板内，放不下时翻到另一侧。
           collisionBoundary={document.querySelector<HTMLElement>("[data-panel]") ?? undefined}

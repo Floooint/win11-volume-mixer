@@ -42,11 +42,11 @@ import { Settings as SettingsIcon } from "@/components/animate-ui/icons/settings
 import { VolumeOff } from "@/components/animate-ui/icons/volume-off";
 import { AppAvatar } from "@/components/AppAvatar";
 import { IconButton } from "@/components/IconButton";
-import { Marquee } from "@/components/Marquee";
 import { Ripple } from "@/components/Ripple";
 import { Tooltip } from "@/components/Tooltip";
 import { MainPageSkeleton } from "@/components/Skeleton";
 import { BUTTON_STYLES, FavoriteIcon, OutputPicker, SelectionPill } from "@/components/OutputPicker";
+import { OverflowText } from "@/components/OverflowText";
 import { UndoToast } from "@/components/UndoToast";
 import { VolumeRow } from "@/components/VolumeRow";
 import { type DragState, type DropTarget, sameTarget, useAppDrag } from "@/hooks/use-app-drag";
@@ -453,7 +453,7 @@ function MasterSection({
                     className="size-3.5"
                   />
                 )}
-                <span className="truncate">{deviceName}</span>
+                <OverflowText>{deviceName}</OverflowText>
                 {canPick && (
                   <ChevronDown
                     size={14}
@@ -576,7 +576,7 @@ function QuickSwitchBar({
                   className={compact ? undefined : "size-3.5"}
                 />
               )}
-              {showName && <span className="truncate">{name}</span>}
+              {showName && <OverflowText title={null}>{name}</OverflowText>}
               {callOnly && (
                 <Phone
                   size={9}
@@ -959,7 +959,7 @@ function GroupItem({
         detail={
           // 放不下时跑马灯滚动显示，不截断。
           <p className="flex text-xs text-muted-foreground">
-            <Marquee>
+            <OverflowText>
               {group.apps.length === 0
                 ? t.main.groupEmpty
                 : fmt(t.common.appCount, { count: group.apps.length }) +
@@ -967,7 +967,7 @@ function GroupItem({
                   (running.length < group.apps.length
                     ? fmt(t.main.groupRunning, { count: running.length })
                     : "")}
-            </Marquee>
+            </OverflowText>
           </p>
         }
         volume={{ volume: groupVolume, muted }}
@@ -1148,12 +1148,14 @@ function ScenesBar({
           );
         }
         const { running, current } = sceneState(scene, apps);
-        const summary = scene.apps
-          .map((a) => {
+        // 第一行是场景全名：按钮里的名称放不下时会被截断或滚动。
+        const summary = [
+          scene.name,
+          ...scene.apps.map((a) => {
             const volume = a.muted ? t.common.mute : `${Math.round(a.volume * 100)}%`;
             return fmt(t.main.sceneApp, { name: aliases.get(a.appId) ?? a.name, volume });
-          })
-          .join("\n");
+          }),
+        ].join("\n");
         return (
           // 不用 disabled：禁用的按钮收不到右键，就无法删除应用都没在运行的场景。
           <Tooltip
@@ -1172,7 +1174,7 @@ function ScenesBar({
                 { label: t.main.deleteScene, action: `scene-delete:${scene.id}` },
               ])}
               className={cn(
-                "relative isolate h-7 max-w-40 truncate rounded-pill border px-3 text-xs transition-colors",
+                "relative isolate h-7 max-w-40 rounded-pill border px-3 text-xs transition-colors",
                 "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
                 current
                   ? "border-primary bg-primary text-primary-foreground"
@@ -1181,7 +1183,7 @@ function ScenesBar({
               )}
             >
               <Ripple />
-              {scene.name}
+              <OverflowText title={null}>{scene.name}</OverflowText>
             </button>
           </Tooltip>
         );
@@ -1568,9 +1570,11 @@ export function MainPage({ onOpenSettings }: { onOpenSettings: () => void }) {
             {showTitle && (
               <h1
                 data-tauri-drag-region={draggable || undefined}
-                className="min-w-0 truncate text-sm font-semibold"
+                className="min-w-0 text-sm font-semibold"
               >
-                {t.common.appName}
+                <OverflowText data-tauri-drag-region={draggable || undefined}>
+                  {t.common.appName}
+                </OverflowText>
               </h1>
             )}
             <div className="flex items-center gap-0.5">

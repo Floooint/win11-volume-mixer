@@ -2,8 +2,8 @@ import { type ReactNode, type RefObject, useRef, useState } from "react";
 import type { VolumeState } from "@/bindings";
 import { AudioLines } from "@/components/animate-ui/icons/audio-lines";
 import { IconButton } from "@/components/IconButton";
+import { OverflowText } from "@/components/OverflowText";
 import { RollingNumber } from "@/components/RollingNumber";
-import { Tooltip } from "@/components/Tooltip";
 import { VolumeIcon } from "@/components/VolumeIcon";
 import { VolumeSlider } from "@/components/VolumeSlider";
 import { cn } from "@/lib/utils";
@@ -197,18 +197,15 @@ export function VolumeRow({
                 className="shrink-0 text-primary"
               />
             )}
-            {/* 名称被截断时悬停显示全名。 */}
-            <Tooltip content={name} onlyWhenTruncated>
-              <p
-                className={cn(
-                  "truncate text-sm transition-colors",
-                  active ? "font-semibold text-foreground" : "font-medium",
-                  inactive && "text-muted-foreground",
-                )}
-              >
-                {name}
-              </p>
-            </Tooltip>
+            <OverflowText
+              className={cn(
+                "text-sm transition-colors",
+                active ? "font-semibold text-foreground" : "font-medium",
+                inactive && "text-muted-foreground",
+              )}
+            >
+              {name}
+            </OverflowText>
           </div>
           <div className="flex shrink-0 items-center gap-1">
             {!valueAfterSlider && value}
@@ -217,7 +214,7 @@ export function VolumeRow({
         </div>
         {detail &&
           (typeof detail === "string" ? (
-            <p className="truncate text-xs text-muted-foreground">{detail}</p>
+            <OverflowText className="text-xs text-muted-foreground">{detail}</OverflowText>
           ) : (
             detail
           ))}

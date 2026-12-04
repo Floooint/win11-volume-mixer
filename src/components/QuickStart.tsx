@@ -24,6 +24,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { commands } from "@/bindings";
 import { IconButton } from "@/components/IconButton";
 import { OutputSettings } from "@/components/OutputSettings";
+import { OverflowText } from "@/components/OverflowText";
 import { RichText } from "@/components/RichText";
 import { Ripple } from "@/components/Ripple";
 import {
@@ -193,12 +194,12 @@ function StepBar({ index, onSelect }: { index: number; onSelect: (index: number)
               }}
               style={style}
               className={cn(
-                "truncate motion-safe:transition-colors",
+                "min-w-0 motion-safe:transition-colors",
                 filled ? "text-primary-foreground" : "text-muted-foreground",
                 i === index && "font-semibold",
               )}
             >
-              {t.quickstart.steps[key]}
+              <OverflowText>{t.quickstart.steps[key]}</OverflowText>
             </span>
           </button>
         );

@@ -140,6 +140,18 @@ html[data-window="main"][data-entering] #root {
   pointer-events: none;
 }
 
+/* 不可悬停的提示（见 src/components/Tooltip.tsx 的 hoverable）连同 Radix 的定位外层都不接收鼠标。 */
+[data-radix-popper-content-wrapper]:has(> [data-passive]) {
+  pointer-events: none;
+}
+
+/* 打开主窗口时焦点自动放到总音量滑块上（见 src/main.tsx），此时不显示焦点框，按下任意键后再显示。 */
+html[data-quiet-focus] :focus-visible {
+  --tw-ring-shadow: 0 0 #0000 !important;
+  --tw-ring-offset-shadow: 0 0 #0000 !important;
+  outline: none !important;
+}
+
 html[data-window="main"][data-corners="square"] {
   --radius-sm: 0px;
   --radius-md: 0px;

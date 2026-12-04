@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { t } from "@/lib/strings";
 import { UNDO_MS, useUndoStore } from "@/stores/undo";
+import { OverflowText } from "@/components/OverflowText";
 
 export function UndoToast() {
   const current = useUndoStore((s) => s.current);
@@ -18,7 +19,7 @@ export function UndoToast() {
       role="status"
       className="absolute inset-x-3 bottom-3 z-50 flex items-center gap-2 rounded-lg border border-border bg-card py-1.5 pr-1.5 pl-3 text-xs shadow-lg"
     >
-      <span className="min-w-0 flex-1 truncate">{current.message}</span>
+      <OverflowText className="flex-1">{current.message}</OverflowText>
       <button
         type="button"
         onClick={() => {

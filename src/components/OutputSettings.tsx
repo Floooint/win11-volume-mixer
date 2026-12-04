@@ -10,6 +10,7 @@ import {
 import { Expand } from "@/components/Expand";
 import { IconButton } from "@/components/IconButton";
 import { BUTTON_STYLES, DEVICE_ICONS, FavoriteIcon, SelectionPill } from "@/components/OutputPicker";
+import { OverflowText } from "@/components/OverflowText";
 import {
   SettingRow,
   SettingsCard,
@@ -222,7 +223,7 @@ function ButtonStylePicker({
             )}
           >
             {icon && <FavoriteIcon icon={d.icon} kind={d.kind} className={compact ? undefined : "size-3.5"} />}
-            {name && <span className="truncate">{d.name}</span>}
+            {name && <OverflowText title={null}>{d.name}</OverflowText>}
           </span>
         ))}
       </span>
@@ -235,7 +236,7 @@ function ButtonStylePicker({
     );
     return compact ? (
       <span className="flex items-center justify-between gap-2">
-        <span className="truncate text-sm font-medium">{t.common.masterVolume}</span>
+        <OverflowText title={null} className="text-sm font-medium">{t.common.masterVolume}</OverflowText>
         <span className="flex items-center gap-1">
           {buttons}
           {more}
@@ -413,11 +414,13 @@ function DeviceList() {
                 }}
               />
             ) : (
-              <Tooltip content={r.alias ? fmt(t.settings.renamedApp, { alias: r.alias, name: r.name }) : r.name} onlyWhenTruncated={!r.alias}>
-                <span className={cn("truncate", (r.hidden || !r.connected) && "text-muted-foreground")}>
-                  {display}
-                </span>
-              </Tooltip>
+              <OverflowText
+                title={r.alias ? fmt(t.settings.renamedApp, { alias: r.alias, name: r.name }) : r.name}
+                onlyWhenTruncated={!r.alias}
+                className={cn((r.hidden || !r.connected) && "text-muted-foreground")}
+              >
+                {display}
+              </OverflowText>
             )}
             {!r.connected && renaming !== r.id && (
               <span className="shrink-0 text-11 text-muted-foreground">

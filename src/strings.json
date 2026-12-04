@@ -289,6 +289,9 @@
     "motion": "界面动效",
     "motionHelp": "滚动数字、选中块、开关等界面里的动效。[b]减弱[/]只保留淡入淡出，[b]关闭[/]后变化直接完成。在 Windows 里关闭“动画效果”后，[b]完整[/]按减弱处理。窗口弹出动画在“主窗口”页单独设置",
     "motions": { "off": "关闭", "reduced": "减弱", "full": "完整" },
+    "textOverflow": "文本溢出",
+    "textOverflowHelp": "名称、标题等一行放不下时，[b]跑马灯[/]来回滚动显示全文，[b]省略号[/]截断并在末尾显示“…”。两种方式下鼠标移上去都会显示全文。界面动效为减弱或关闭时按省略号显示",
+    "textOverflows": { "marquee": "跑马灯", "ellipsis": "省略号" },
 
     "windowWidth": "窗口宽度",
     "sizeInput": "{title}（{min}–{max} {unit}）",

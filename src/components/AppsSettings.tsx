@@ -4,6 +4,7 @@ import { type AppAudio, commands } from "@/bindings";
 import { AppAvatar } from "@/components/AppAvatar";
 import { IconButton } from "@/components/IconButton";
 import { RenameInput } from "@/components/OutputSettings";
+import { OverflowText } from "@/components/OverflowText";
 import { Ripple } from "@/components/Ripple";
 import {
   closeAppDetails,
@@ -334,16 +335,16 @@ function AppEntry({
           />
         ) : (
           <span className="flex min-w-0 items-center gap-1.5">
-            <span className={cn("truncate", !running && "text-muted-foreground")}>{name}</span>
-            {alias && <span className="truncate text-xs text-muted-foreground/70">{app.name}</span>}
+            <OverflowText className={cn(!running && "text-muted-foreground")}>{name}</OverflowText>
+            {alias && <OverflowText className="text-xs text-muted-foreground/70">{app.name}</OverflowText>}
             {grouped && (
               <FolderClosed size={11} aria-label={t.main.group} className="shrink-0 text-muted-foreground/70" />
             )}
           </span>
         )}
-        <span className={cn("truncate text-xs", app.active ? "text-primary" : "text-muted-foreground")}>
+        <OverflowText className={cn("text-xs", app.active ? "text-primary" : "text-muted-foreground")}>
           {status}
-        </span>
+        </OverflowText>
       </span>
       {canRemember(app.appId) && (
         <span className="flex shrink-0 items-center">

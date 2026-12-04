@@ -15,6 +15,7 @@ import {
   CircleOff,
   Contrast,
   Cpu,
+  Ellipsis,
   ExternalLink,
   FoldVertical,
   FolderPlus,
@@ -82,6 +83,7 @@ import {
   type SavedApp,
   type Settings_Serialize as Settings,
   type SystemSettingsPage,
+  type TextOverflow,
   type ThemeMode,
   type TrayStyle,
   type WindowPolicy_Serialize as WindowPolicy,
@@ -93,7 +95,7 @@ import { isTextInput } from "@/lib/keyboard-nav";
 import { AppsSettings } from "@/components/AppsSettings";
 import { ColorPicker, CustomSwatch } from "@/components/ColorPicker";
 import { IconButton } from "@/components/IconButton";
-import { Marquee } from "@/components/Marquee";
+import { OverflowText } from "@/components/OverflowText";
 import { OutputSettings } from "@/components/OutputSettings";
 import { UndoToast } from "@/components/UndoToast";
 import { RichText } from "@/components/RichText";
@@ -533,6 +535,11 @@ const MOTIONS: SelectOption<MotionLevel>[] = [
   { value: "full", label: t.settings.motions.full },
 ];
 
+const TEXT_OVERFLOWS: SelectOption<TextOverflow>[] = [
+  { value: "marquee", label: t.settings.textOverflows.marquee },
+  { value: "ellipsis", label: t.settings.textOverflows.ellipsis },
+];
+
 /** 档位滑块从左到右由方到圆。 */
 export const CORNERS: SelectOption<CornerStyle>[] = [
   { value: "square", label: t.settings.cornerStyles.square },
@@ -771,9 +778,9 @@ function SavedAppList({
     <ul className="flex flex-col">
       {apps.map((app) => (
         <li key={app.appId} className="flex items-center justify-between gap-2 py-0.5">
-          <Tooltip content={app.appId}>
-            <span className="truncate">{app.name}</span>
-          </Tooltip>
+          <OverflowText title={app.appId} onlyWhenTruncated={false}>
+            {app.name}
+          </OverflowText>
           <button
             type="button"
             onClick={() => onAction(app.appId)}
@@ -910,7 +917,7 @@ function SystemSoundLinks() {
  */
 const PAGE_DEFAULTS: Partial<Record<PageKey, { keys: (keyof Settings)[]; note?: string }>> = {
   general: { keys: ["updateCheck"], note: t.settings.resetPageNotes.general },
-  appearance: { keys: ["theme", "font", "accent", "corners", "fontScale", "density", "sliderStyle", "sliderTrack", "sliderFollowCorners", "sliderPressMorph", "bounce", "motion"] },
+  appearance: { keys: ["theme", "font", "accent", "corners", "fontScale", "density", "sliderStyle", "sliderTrack", "sliderFollowCorners", "sliderPressMorph", "bounce", "motion", "textOverflow"] },
   main: {
     keys: [
       "windowWidth",
@@ -1350,6 +1357,20 @@ export function SettingsPage({
                   value={s.motion}
                   options={MOTIONS}
                   onChange={(motion) => save({ motion })}
+                />
+              </SettingRow>
+              <SettingRow
+                icon={Ellipsis}
+                title={t.settings.textOverflow}
+                help={t.settings.textOverflowHelp}
+                isDefault={isDefault("textOverflow")}
+                onReset={() => reset("textOverflow")}
+              >
+                <NotchSlider
+                  label={t.settings.textOverflow}
+                  value={s.textOverflow}
+                  options={TEXT_OVERFLOWS}
+                  onChange={(textOverflow) => save({ textOverflow })}
                 />
               </SettingRow>
             </SettingsGroup>
@@ -1922,7 +1943,7 @@ export function SettingsPage({
                   aria-hidden
                   className={cn("shrink-0", selected ? "text-primary" : "text-muted-foreground")}
                 />
-                <Marquee>{item.label}</Marquee>
+                <OverflowText>{item.label}</OverflowText>
                 {item.key === "about" && updateNotice && (
                   <span className="ml-auto shrink-0 rounded-full bg-primary px-1.5 text-2xs leading-4 font-normal text-primary-foreground">
                     {t.about.updateBadge}

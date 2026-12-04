@@ -9,6 +9,7 @@ import type {
 } from "@/bindings";
 import { Expand } from "@/components/Expand";
 import { IconButton } from "@/components/IconButton";
+import { OverflowText } from "@/components/OverflowText";
 import { Ripple } from "@/components/Ripple";
 import { NOTCH_SPRING } from "@/components/SettingControls";
 import { Tooltip } from "@/components/Tooltip";
@@ -223,9 +224,7 @@ export function OutputPicker({
                   kind={output.kind}
                   className={output.isDefault ? "text-primary" : ""}
                 />
-                <Tooltip content={name} onlyWhenTruncated>
-                  <span className="truncate">{name}</span>
-                </Tooltip>
+                <OverflowText>{name}</OverflowText>
                 {splitRoles && output.isCommunications && (
                   <span className="shrink-0 rounded-sm bg-muted px-1 text-11 text-muted-foreground">
                     {t.outputPicker.call}

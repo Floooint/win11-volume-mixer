@@ -5,6 +5,7 @@ import appIcon from "../../src-tauri/icons/128x128.png";
 import { ABOUT, CREDITS, REFERENCES } from "@/about";
 import { commands, type DevtoolsTarget } from "@/bindings";
 import { IconButton } from "@/components/IconButton";
+import { OverflowText } from "@/components/OverflowText";
 import { RichText } from "@/components/RichText";
 import { Ripple } from "@/components/Ripple";
 import { fmt, t } from "@/lib/strings";
@@ -33,7 +34,7 @@ function LinkRow({ title, url, label }: { title: string; url: string; label?: st
           className="relative isolate inline-flex min-w-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-primary hover:bg-accent"
         >
           <Ripple />
-          <span className="truncate">{label ?? url.replace(/^https?:\/\//, "")}</span>
+          <OverflowText>{label ?? url.replace(/^https?:\/\//, "")}</OverflowText>
           <ExternalLink size={12} className="shrink-0" />
         </button>
       ) : (
@@ -53,7 +54,7 @@ function InfoRow({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div className="flex min-h-7 items-center justify-between gap-3">
       <span className="shrink-0 text-muted-foreground">{title}</span>
-      <span className="min-w-0 truncate">{children}</span>
+      <OverflowText>{children}</OverflowText>
     </div>
   );
 }
@@ -168,12 +169,12 @@ function UpdateRow() {
       <span className="shrink-0 text-muted-foreground">{t.about.update}</span>
       <span className="flex min-w-0 items-center gap-1.5">
         {text && (
-          <span
+          <OverflowText
             role="status"
-            className={error && !checking ? "truncate text-xs text-destructive" : "truncate text-xs text-muted-foreground"}
+            className={error && !checking ? "text-xs text-destructive" : "text-xs text-muted-foreground"}
           >
             {text}
-          </span>
+          </OverflowText>
         )}
         <button
           type="button"
@@ -249,7 +250,7 @@ function AboutContent({ onQuickStart }: { onQuickStart: () => void }) {
       <div className="flex items-center gap-3">
         <img src={appIcon} alt="" className="size-12 shrink-0" draggable={false} />
         <div className="min-w-0">
-          <p className="truncate font-semibold">{name}</p>
+          <OverflowText className="font-semibold">{name}</OverflowText>
           <p className="text-xs text-muted-foreground">{fmt(t.about.version, { version })}</p>
           <p className="text-xs text-muted-foreground">{ABOUT.tagline}</p>
         </div>
@@ -315,10 +316,10 @@ function AboutContent({ onQuickStart }: { onQuickStart: () => void }) {
               className="relative isolate flex w-full items-center justify-between gap-2 rounded-md px-1 py-0.5 text-left hover:bg-accent"
             >
               <Ripple />
-              <span className="min-w-0 truncate">
+              <OverflowText>
                 {item.name}
                 <span className="ml-1.5 text-xs text-muted-foreground">{item.note}</span>
-              </span>
+              </OverflowText>
               <span className="shrink-0 text-xs text-muted-foreground">{item.license}</span>
             </button>
           </li>
@@ -336,7 +337,7 @@ function AboutContent({ onQuickStart }: { onQuickStart: () => void }) {
                   className="relative isolate flex w-full items-center justify-between gap-2 rounded-md px-1 py-0.5 text-left hover:bg-accent"
                 >
                   <Ripple />
-                  <span className="min-w-0 truncate">{item.name}</span>
+                  <OverflowText>{item.name}</OverflowText>
                   <span className="shrink-0 text-xs text-muted-foreground">{item.note}</span>
                 </button>
               </li>
