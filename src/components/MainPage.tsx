@@ -14,8 +14,10 @@ import {
   type ReactNode,
   type Ref,
   type RefObject,
+  memo,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -37,7 +39,6 @@ import {
   type Scene,
   type SceneApp,
 } from "@/bindings";
-import { AudioLines } from "@/components/animate-ui/icons/audio-lines";
 import { Settings as SettingsIcon } from "@/components/animate-ui/icons/settings";
 import { VolumeOff } from "@/components/animate-ui/icons/volume-off";
 import { AppAvatar } from "@/components/AppAvatar";
@@ -47,6 +48,7 @@ import { Tooltip } from "@/components/Tooltip";
 import { MainPageSkeleton } from "@/components/Skeleton";
 import { BUTTON_STYLES, FavoriteIcon, OutputPicker, SelectionPill } from "@/components/OutputPicker";
 import { OverflowText } from "@/components/OverflowText";
+import { PlayingIcon } from "@/components/PlayingIcon";
 import { UndoToast } from "@/components/UndoToast";
 import { VolumeRow } from "@/components/VolumeRow";
 import { type DragState, type DropTarget, sameTarget, useAppDrag } from "@/hooks/use-app-drag";
@@ -675,16 +677,20 @@ function canRemember(appId: string) {
 
 /** 列表中一个应用所在的位置，决定右键菜单和拖动手柄。 */
 type Placement = { kind: "pinned" } | { kind: "group"; group: AppGroup } | { kind: "list" };
+const PINNED: Placement = { kind: "pinned" };
+const LISTED: Placement = { kind: "list" };
 
 /**
  * 一个应用。出现时淡入，退出时原地淡出（`popLayout` 下立即让出位置，列表高度只变化一次，
  * 由窗口高度动画过渡），位置变化时平滑移动。`ref` 由 `AnimatePresence` 使用。
  * 悬停时左侧出现拖动手柄，可拖到置顶区、分组或普通区域（只从手柄开始拖动，不影响音量滑块）。
+ *
+ * 用 `memo`：调一个应用的音量时整个列表都会重新渲染，其他应用的数据没变就跳过（应用多时拖动
+ * 滑块明显卡顿）。传进来的对象和函数都要保持不变：位置用 `PINNED` / `LISTED` 或分组里缓存的值。
  */
-function AppItem({
+const AppItem = memo(function AppItem({
   app,
   alias,
-  renaming,
   onRenameDone,
   placement,
   groups,
@@ -692,32 +698,38 @@ function AppItem({
   dragging,
   detailsDisabled,
   onDragStart,
-  onVolumeCommit,
   ref,
 }: {
   app: AppAudio;
   /** 用户起的名称，优先于应用名显示。 */
   alias: string | undefined;
-  /** 正在重命名：名称处显示输入框。 */
-  renaming: boolean;
-  /** 重命名结束：`name` 为新名称（空字符串恢复原名），取消时为 `null`。 */
-  onRenameDone: (name: string | null) => void;
+  /**
+   * 只在正在重命名这个应用时传入，名称处显示输入框。重命名结束：`name` 为新名称
+   * （空字符串恢复原名），取消时为 `null`。
+   */
+  onRenameDone?: (name: string | null) => void;
   placement: Placement;
   groups: AppGroup[];
   scrollAreaRef: RefObject<HTMLElement | null>;
   dragging: boolean;
   /** 拖动或重命名期间点击不显示详情。 */
   detailsDisabled: boolean;
-  onDragStart: (e: React.PointerEvent) => void;
-  /** 分组内的应用单独调节结束时，记下它在组音量 100% 时的音量（调节期间不写设置文件）。 */
-  onVolumeCommit?: (volume: number) => void;
+  /** `useAppDrag` 的 `start`。 */
+  onDragStart: (
+    appId: string,
+    name: string,
+    from: Placement["kind"],
+    e: React.PointerEvent,
+  ) => void;
   ref?: Ref<HTMLLIElement>;
 }) {
   const setAppVolume = useAudioStore((s) => s.setAppVolume);
   const setAppMute = useAudioStore((s) => s.setAppMute);
+  const setMemberVolume = useSettingsStore((s) => s.setMemberVolume);
   const remember = canRemember(app.appId);
   const inGroup = placement.kind === "group";
   const name = alias ?? app.name;
+  const startDrag = (e: React.PointerEvent) => onDragStart(app.appId, name, placement.kind, e);
 
   const groupMenu: MenuItem = {
     label: inGroup ? t.main.moveToGroup : t.main.addToGroup,
@@ -777,7 +789,7 @@ function AppItem({
           <span
             aria-hidden
             data-no-details
-            onPointerDown={onDragStart}
+            onPointerDown={startDrag}
             className={cn(
               "absolute top-1/2 left-0 flex h-8 w-2.5 -translate-y-1/2 cursor-grab touch-none items-center justify-center",
               "text-muted-foreground/60 opacity-0 transition-opacity group-hover/app:opacity-100",
@@ -787,7 +799,7 @@ function AppItem({
           </span>
         </Tooltip>
       )}
-      {renaming && (
+      {onRenameDone && (
         <RenameField
           label={t.main.appName}
           initial={name}
@@ -817,7 +829,7 @@ function AppItem({
             // 图标也可以按住拖动，与左侧的拖动手柄相同。
             <Tooltip content={t.main.dragHint}>
               <span
-                onPointerDown={onDragStart}
+                onPointerDown={startDrag}
                 data-no-details
                 className="block cursor-grab touch-none active:cursor-grabbing"
               >
@@ -835,12 +847,17 @@ function AppItem({
           )
         }
         onVolumeChange={(v) => setAppVolume(app.appId, v)}
-        onVolumeCommit={onVolumeCommit}
+        // 分组内的应用单独调节结束时，记下它在组音量 100% 时的音量（调节期间不写设置文件）。
+        onVolumeCommit={
+          placement.kind === "group"
+            ? (v) => void setMemberVolume(placement.group.id, app.appId, v)
+            : undefined
+        }
         onMuteChange={(m) => setAppMute(app.appId, m)}
       />
     </motion.li>
   );
-}
+});
 
 /**
  * 拖动时标出可以放下的位置：平时是浅色虚线框，光标经过时变为强调色，并显示“松手…”提示。
@@ -890,7 +907,13 @@ function GroupItem({
   onRenameDone: (name: string | null) => void;
   scrollAreaRef: RefObject<HTMLElement | null>;
   drag: DragState | null;
-  onDragStart: (app: AppAudio, e: React.PointerEvent) => void;
+  /** `useAppDrag` 的 `start`。 */
+  onDragStart: (
+    appId: string,
+    name: string,
+    from: Placement["kind"],
+    e: React.PointerEvent,
+  ) => void;
   /** 组内被隐藏的应用数。 */
   hiddenCount: number;
   ref?: Ref<HTMLLIElement>;
@@ -898,7 +921,6 @@ function GroupItem({
   const setGroupVolume = useAudioStore((s) => s.setGroupVolume);
   const setGroupMute = useAudioStore((s) => s.setGroupMute);
   const updateGroup = useSettingsStore((s) => s.updateGroup);
-  const setMemberVolume = useSettingsStore((s) => s.setMemberVolume);
 
   const running = group.apps.filter((m) => apps.some((a) => a.appId === m.appId));
   const muted = apps.length > 0 && apps.every((a) => a.volume.muted);
@@ -909,6 +931,8 @@ function GroupItem({
   const [dragVolume, setDragVolume] = useState<number | null>(null);
   const groupVolume = dragVolume ?? group.volume;
   const membersRef = useRef<HTMLDivElement>(null);
+  // 组内应用的位置：保持同一个对象，组内应用才能跳过重新渲染（见 `AppItem`）。
+  const placement = useMemo((): Placement => ({ kind: "group", group }), [group]);
 
   return (
     <motion.li
@@ -1040,15 +1064,17 @@ function GroupItem({
                     key={app.appId}
                     app={app}
                     alias={aliases.get(app.appId)}
-                    renaming={renaming?.kind === "app" && renaming.id === app.appId}
-                    onRenameDone={onRenameDone}
-                    placement={{ kind: "group", group }}
+                    onRenameDone={
+                      renaming?.kind === "app" && renaming.id === app.appId
+                        ? onRenameDone
+                        : undefined
+                    }
+                    placement={placement}
                     groups={groups}
                     scrollAreaRef={scrollAreaRef}
                     dragging={drag?.appId === app.appId}
                     detailsDisabled={!!drag || renaming !== null}
-                    onDragStart={(e) => onDragStart(app, e)}
-                    onVolumeCommit={(v) => void setMemberVolume(group.id, app.appId, v)}
+                    onDragStart={onDragStart}
                   />
                 ))}
               </AnimatePresence>
@@ -1327,9 +1353,9 @@ export function MainPage({ onOpenSettings }: { onOpenSettings: () => void }) {
   type Entry =
     { kind: "app"; app: AppAudio; placement: Placement } | { kind: "group"; group: AppGroup };
   const entries: Entry[] = [
-    ...pinned.map((app): Entry => ({ kind: "app", app, placement: { kind: "pinned" } })),
+    ...pinned.map((app): Entry => ({ kind: "app", app, placement: PINNED })),
     ...groups.map((group): Entry => ({ kind: "group", group })),
-    ...others.map((app): Entry => ({ kind: "app", app, placement: { kind: "list" } })),
+    ...others.map((app): Entry => ({ kind: "app", app, placement: LISTED })),
   ];
   // 倒序：整个列表反过来，置顶的和正在播放的都靠近底部（任务栏）。
   if (appsReversed) entries.reverse();
@@ -1674,7 +1700,7 @@ export function MainPage({ onOpenSettings }: { onOpenSettings: () => void }) {
               />
             ) : entries.length === 0 ? (
               <EmptyState
-                icon={<AudioLines size={24} animateOnView loop />}
+                icon={<PlayingIcon size={24} />}
                 title={t.main.noApps}
                 action={
                   <div className="mt-1 flex gap-3">
@@ -1725,30 +1751,24 @@ export function MainPage({ onOpenSettings }: { onOpenSettings: () => void }) {
                         scrollAreaRef={scrollRef}
                         drag={drag}
                         hiddenCount={entry.group.apps.filter((m) => hidden.has(m.appId)).length}
-                        onDragStart={(app, e) =>
-                          startDrag(app.appId, aliases.get(app.appId) ?? app.name, "group", e)
-                        }
+                        onDragStart={startDrag}
                       />
                     ) : (
                       <AppItem
                         key={entry.app.appId}
                         app={entry.app}
                         alias={aliases.get(entry.app.appId)}
-                        renaming={renaming?.kind === "app" && renaming.id === entry.app.appId}
-                        onRenameDone={finishRename}
+                        onRenameDone={
+                          renaming?.kind === "app" && renaming.id === entry.app.appId
+                            ? finishRename
+                            : undefined
+                        }
                         placement={entry.placement}
                         groups={groups}
                         scrollAreaRef={scrollRef}
                         dragging={drag?.appId === entry.app.appId}
                         detailsDisabled={!!drag || renaming !== null}
-                        onDragStart={(e) =>
-                          startDrag(
-                            entry.app.appId,
-                            aliases.get(entry.app.appId) ?? entry.app.name,
-                            entry.placement.kind,
-                            e,
-                          )
-                        }
+                        onDragStart={startDrag}
                       />
                     ),
                   )}

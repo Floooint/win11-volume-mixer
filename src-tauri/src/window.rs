@@ -999,6 +999,7 @@ fn present<R: Runtime>(window: &WebviewWindow<R>, tray: Option<Rect>) {
         place(size).or_else(|| window.outer_position().ok()),
         window.hwnd(),
     ) else {
+        set_webview_visible(window, true);
         let _ = window.show();
         let _ = window.set_focus();
         emit_entering(window, false);
@@ -1025,6 +1026,7 @@ fn present<R: Runtime>(window: &WebviewWindow<R>, tray: Option<Rect>) {
     // 先放到滑入的起点再显示，然后滑到目标位置。
     emit_entering(window, true);
     let _ = window.set_position(PhysicalPosition::new(start.0, start.1));
+    set_webview_visible(window, true);
     let _ = window.show();
     let _ = window.unminimize();
     let _ = window.set_focus();
@@ -1170,8 +1172,22 @@ fn hide<R: Runtime>(window: &tauri::Window<R>) {
     });
 }
 
+/// 告诉 WebView2 页面是否可见。只隐藏窗口时 WebView2 不知道，页面仍按可见每帧渲染（动画、
+/// 布局照常跑，后台一直占 CPU 和 GPU）；设为不可见后按后台页面处理，动画循环和渲染都暂停。
+/// 与 `show` / `hide` 一样经事件循环按顺序执行，在 `show` 之前调用，第一帧就按可见渲染。
+fn set_webview_visible<R: Runtime>(window: &WebviewWindow<R>, visible: bool) {
+    let _ = window.with_webview(move |webview| {
+        if let Err(e) = unsafe { webview.controller().SetIsVisible(visible) } {
+            eprintln!("[window] 无法设置 WebView2 可见性：{e}");
+        }
+    });
+}
+
 /// 按运行模式隐藏或释放窗口，返回窗口是否已销毁。
 fn finish_hide<R: Runtime>(window: &tauri::Window<R>) -> bool {
+    if let Some(webview) = window.get_webview_window(window.label()) {
+        set_webview_visible(&webview, false);
+    }
     match policy(window) {
         WindowPolicy::Resident => {
             let _ = window.hide();

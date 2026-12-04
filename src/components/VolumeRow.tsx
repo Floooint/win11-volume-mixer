@@ -1,6 +1,6 @@
 import { type ReactNode, type RefObject, useRef, useState } from "react";
 import type { VolumeState } from "@/bindings";
-import { AudioLines } from "@/components/animate-ui/icons/audio-lines";
+import { PlayingIcon } from "@/components/PlayingIcon";
 import { IconButton } from "@/components/IconButton";
 import { OverflowText } from "@/components/OverflowText";
 import { RollingNumber } from "@/components/RollingNumber";
@@ -189,10 +189,8 @@ export function VolumeRow({
         <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-1.5">
             {active && !volume.muted && (
-              <AudioLines
+              <PlayingIcon
                 size={14}
-                animate
-                loop
                 aria-label={t.common.playing}
                 className="shrink-0 text-primary"
               />

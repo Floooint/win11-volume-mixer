@@ -645,3 +645,28 @@ html[data-motion] .qs-demo * {
     opacity: 0;
   }
 }
+
+/*
+ * “播放中”图标的竖条（src/components/PlayingIcon.tsx，动画在组件里用 Web Animations 播放）：
+ * 上下两个裁剪框各占一半，框里各是一段“圆头 + 长条”，圆头朝外。
+ */
+.audio-bar {
+  display: flex;
+  flex-direction: column;
+}
+
+.audio-bar > span {
+  flex: 1;
+  overflow: hidden;
+}
+
+.audio-bar > span > span {
+  display: block;
+  height: 100%;
+  border-radius: 9999px 9999px 0 0;
+  background-color: currentColor;
+}
+
+.audio-bar > span:last-child > span {
+  border-radius: 0 0 9999px 9999px;
+}
