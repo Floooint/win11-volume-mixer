@@ -24,14 +24,15 @@ import { useSettingsStore } from "@/stores/settings";
  */
 const TUNING = {
   /** 滑块到头：主面板滑块旁边紧挨着静音按钮，所以上限很小；单次约带出 3px，略欠阻尼，基本不晃。 */
-  "--edge-stretch": { max: 6, stiffness: 400, damping: 24, kick: 110 },
+  "--edge-stretch": { max: 6, stiffness: 200, damping: 24, kick: 110 },
   /**
-   * 列表、页面滚到头：与滑块相同，滚一格约带出 3px，基本不晃（2026-12-03 试过 12 / 800 / 20 / 350，
-   * 一格约 7.6px、弹回越过原位约 2.3px，用户觉得太弹，还原）。
+   * 列表、页面滚到头：比滑块上限大、阻尼略小，弹回时稍微越过原位（2026-12-03 试过 12 / 800 / 20 / 350，
+   * 一格约 7.6px、弹回越过原位约 2.3px，用户觉得太弹；2026-12-04 用户要求在 6 / 400 / 24 / 110 基础上阻力小一点、
+   * 上限加 2–3px：一格 2.5 → 3.7px，快速连滚最多 4.6 → 6.9px，弹回越过原位 0.2 → 0.5px）。
    * `max` 不能大于后端 `BOUNCE_PAD`（src-tauri/src/window.rs）和前端 `PANEL_BOUNCE_PAD`：
    * 回弹动画为“外部”时整个主面板往外弹，超出窗口留的余量会被裁掉。
    */
-  "--list-stretch": { max: 6, stiffness: 400, damping: 24, kick: 110 },
+  "--list-stretch": { max: 9, stiffness: 200, damping: 21, kick: 150 },
 } as const;
 
 /** 指针拖出边缘 `d`（px，带方向）时带出的距离：越往外越拉不动，不超过 `max`。 */

@@ -32,6 +32,8 @@ type VolumeRowProps = {
   /** 音量数字一直显示（总音量），否则只在悬停或焦点在行内时显示。 */
   valueAlwaysVisible?: boolean;
   className?: string;
+  /** 焦点在这一行的滑块上时按 Enter（应用行开关详情、分组展开 / 折叠），参数为这一行的根元素。 */
+  onEnter?: (row: HTMLElement) => void;
 };
 
 /**
@@ -147,6 +149,7 @@ export function VolumeRow({
   valueAfterSlider = false,
   valueAlwaysVisible = false,
   className,
+  onEnter,
 }: VolumeRowProps) {
   const rowRef = useRef<HTMLDivElement>(null);
   const inactive = active === false;
@@ -167,7 +170,18 @@ export function VolumeRow({
   );
 
   return (
-    <div ref={rowRef} className={cn("group/row flex items-center gap-3", className)}>
+    <div
+      ref={rowRef}
+      // ↑ / ↓ 在各音量行的滑块之间移动焦点，见 src/lib/keyboard-nav.ts。
+      data-nav="volume"
+      onKeyDown={(e) => {
+        const onSlider = (e.target as Element).matches("[role=slider]");
+        if (!onEnter || e.key !== "Enter" || e.repeat || !onSlider) return;
+        e.preventDefault();
+        onEnter(e.currentTarget);
+      }}
+      className={cn("group/row flex items-center gap-3", className)}
+    >
       {leading && (
         <div className={cn("transition-opacity", inactive && "opacity-60")}>{leading}</div>
       )}

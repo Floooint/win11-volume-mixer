@@ -68,6 +68,7 @@ fn specta_builder() -> Builder<tauri::Wry> {
             commands::open_settings_window,
             commands::toggle_settings_window,
             commands::close_settings_window,
+            commands::hide_main_window,
             commands::is_settings_window_open,
             commands::settings_ready,
             commands::clear_app_history,

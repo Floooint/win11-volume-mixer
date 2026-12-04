@@ -2,10 +2,11 @@ import * as TooltipPrimitive from "@radix-ui/react-tooltip";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import React from "react";
 import ReactDOM from "react-dom/client";
-import { events } from "./bindings";
+import { commands, events } from "./bindings";
 import App, { SettingsWindow } from "./App";
 import { DetailsView } from "./components/DetailsView";
 import { installContextMenu } from "./lib/context-menu";
+import { installArrowNav, isTextInput } from "./lib/keyboard-nav";
 import { markOpen, readyAndReportOpenTiming } from "./lib/open-timing";
 import "./index.css";
 
@@ -19,6 +20,7 @@ const isMain = label === "main";
 let listening: Promise<unknown> = Promise.resolve();
 
 installContextMenu();
+if (!isDetails) installArrowNav();
 // 主窗口的页面背景透明，底色画在面板上（见 index.css）。
 if (isMain) {
   document.documentElement.dataset.window = "main";
@@ -27,7 +29,17 @@ if (isMain) {
   document.documentElement.dataset.entering = "";
   listening = events.windowEntering.listen(({ payload }) => {
     if (payload.entering) document.documentElement.dataset.entering = "";
-    else delete document.documentElement.dataset.entering;
+    else {
+      delete document.documentElement.dataset.entering;
+      // 打开（滑入结束）时焦点放到总音量滑块上，可以直接用方向键调。
+      document.querySelector<HTMLElement>("[data-master-volume] [role=slider]")?.focus();
+    }
+  });
+  // Esc 收起主窗口。设备列表、对话框、下拉框、拖动中由它们先处理（阻止冒泡或标记已处理），输入框里只取消输入。
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !e.defaultPrevented && !isTextInput(e.target)) {
+      void commands.hideMainWindow();
+    }
   });
 }
 

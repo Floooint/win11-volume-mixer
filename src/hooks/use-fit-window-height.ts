@@ -11,7 +11,7 @@ const PANEL_TRANSITION = `height ${PANEL_TRANSITION_MS}ms cubic-bezier(0.33, 1, 
  * 与后端 `BOUNCE_PAD`（src-tauri/src/window.rs）一致：只在“外部”时窗口比面板最大高度高出两段余量。
  * 不能小于列表回弹最多带出的距离（src/lib/elastic.ts 的 `TUNING`）。
  */
-export const PANEL_BOUNCE_PAD = 8;
+export const PANEL_BOUNCE_PAD = 11;
 
 /** 当前页面的 `announceHeightAnimation` 处理函数（同一时间只有一个页面使用本 hook）。 */
 let announceHandler: ((delta: number, durationMs: number) => void) | null = null;

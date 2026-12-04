@@ -389,23 +389,20 @@ html[data-window="main"][data-slider="capsule"][data-track="thick"] {
     animation: none;
   }
 
-  /* 跑马灯（Marquee.tsx，设置页标题）：放不下的标题向左滚到末尾，停一会儿后跳回开头。
+  /* 跑马灯（Marquee.tsx，动画在组件里用 Web Animations 播放）。
      动效减弱或关闭时不滚动，改为行内元素，由外层截断为省略号。 */
   .marquee {
     display: inline-block;
-    animation: marquee var(--marquee-duration) ease-in-out infinite;
   }
 
   @media (prefers-reduced-motion: reduce) {
     .marquee {
       display: inline;
-      animation: none;
     }
   }
 
   html[data-motion] .marquee {
     display: inline;
-    animation: none;
   }
 
   /* 按压波纹（见 src/components/Ripple.tsx）：在所在元素的背景之上、内容之下（元素需要 isolate），
@@ -425,32 +422,6 @@ html[data-window="main"][data-slider="capsule"][data-track="thick"] {
     border-radius: 9999px;
     background-color: currentColor;
     transform: scale(0.15);
-  }
-}
-
-/* 开头停 20%，滚到末尾用 55%，末尾停 10% 后淡出，看不见时回到开头再淡入（不往回滚，也不闪一下）。 */
-@keyframes marquee {
-  0%,
-  20% {
-    transform: translateX(0);
-    opacity: 1;
-  }
-  75%,
-  85% {
-    transform: translateX(var(--marquee-shift));
-    opacity: 1;
-  }
-  92% {
-    transform: translateX(var(--marquee-shift));
-    opacity: 0;
-  }
-  92.01% {
-    transform: translateX(0);
-    opacity: 0;
-  }
-  100% {
-    transform: translateX(0);
-    opacity: 1;
   }
 }
 

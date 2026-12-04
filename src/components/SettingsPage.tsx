@@ -89,6 +89,7 @@ import {
 } from "@/bindings";
 import { AboutPage } from "@/components/AboutPage";
 import { useUpdateStatus } from "@/lib/update";
+import { isTextInput } from "@/lib/keyboard-nav";
 import { AppsSettings } from "@/components/AppsSettings";
 import { ColorPicker, CustomSwatch } from "@/components/ColorPicker";
 import { IconButton } from "@/components/IconButton";
@@ -1120,6 +1121,14 @@ export function SettingsPage({
   useEffect(() => {
     commands.getRefreshRate().then(setRefreshRate);
   }, []);
+  // Esc 关闭设置窗口。对话框、下拉框、录入快捷键、拖动常用设备时由它们先处理（阻止冒泡或标记已处理），输入框里只取消输入。
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !e.defaultPrevented && !isTextInput(e.target)) onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
 
   /** 某项是否为默认值；默认值尚未读取时视为默认，不显示“恢复默认”。 */
   const isDefault = <K extends keyof NonNullable<typeof settings>>(key: K) =>
@@ -1889,6 +1898,9 @@ export function SettingsPage({
                 type="button"
                 role="tab"
                 aria-selected={selected}
+                // ↑ / ↓ 在页面之间移动焦点，Enter / 空格切换（见 src/lib/keyboard-nav.ts）。
+                data-nav="page"
+                data-nav-focus
                 aria-controls="settings-panel"
                 onClick={() => setPage(item.key)}
                 className={cn(

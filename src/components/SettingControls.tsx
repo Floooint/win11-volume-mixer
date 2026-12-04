@@ -36,6 +36,8 @@ function Help({ label, children }: { label: string; children: ReactNode }) {
       <button
         type="button"
         aria-label={fmt(t.controls.helpLabel, { label })}
+        // ↑ / ↓ 移到这一项时焦点放在控件上，不放在问号上（见 src/lib/keyboard-nav.ts）。
+        data-nav-skip
         className={cn(
           // 上标样式的问号，颜色较浅，不抢标题的注意力；悬停时加深。
           "-mt-1 inline-flex size-3.5 items-center justify-center rounded-sm",
@@ -126,6 +128,7 @@ export function SettingRow({
             <IconButton
               label={fmt(resetAsClear ? t.controls.clearLabel : t.controls.resetLabel, { title: plain(title) })}
               onClick={onReset}
+              data-nav-skip
               className="size-7"
             >
               {resetAsClear ? <X size={14} /> : <RotateCcw size={14} />}
@@ -138,16 +141,17 @@ export function SettingRow({
   const belowContent = below && (
     <div className={cn("pr-3.5 pb-3", nested || Icon ? TEXT_INDENT : "pl-3.5")}>{below}</div>
   );
+  // ↑ / ↓ 在设置项之间移动焦点（见 src/lib/keyboard-nav.ts）；子设置各算一项。
   if (nested) {
     return (
-      <div>
+      <div data-nav="setting">
         {head}
         {belowContent}
       </div>
     );
   }
   return (
-    <div className="rounded-lg border border-border bg-card">
+    <div data-nav="setting" className="rounded-lg border border-border bg-card">
       {head}
       {belowContent}
       {/* 设置窗口高度固定，展开时只是内容变高，不调整窗口。折叠动画期间保留最后一次渲染的内容。 */}
@@ -263,6 +267,8 @@ export function ShortcutInput({
         })}
         onClick={() => (recording ? stop() : setRecording(true))}
         onKeyDown={onKeyDown}
+        // 录入时方向键是要录的键，不移动焦点（见 src/lib/keyboard-nav.ts）。
+        data-recording={recording || undefined}
         onBlur={stop}
         className={cn(
           "relative isolate inline-flex h-8 min-w-28 items-center justify-center gap-1 rounded-md border px-2 whitespace-nowrap",

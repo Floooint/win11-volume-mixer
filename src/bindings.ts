@@ -91,6 +91,8 @@ export const commands = {
 	toggleSettingsWindow: () => __TAURI_INVOKE<void>("toggle_settings_window"),
 	/**  关闭设置窗口（设置页的关闭按钮）。 */
 	closeSettingsWindow: () => __TAURI_INVOKE<void>("close_settings_window"),
+	/**  收起主窗口（主窗口里按 Esc）。 */
+	hideMainWindow: () => __TAURI_INVOKE<void>("hide_main_window"),
 	/**  设置窗口是否打开着（主界面挂载时读取，之后由 `settings://window` 事件更新）。 */
 	isSettingsWindowOpen: () => __TAURI_INVOKE<boolean>("is_settings_window_open"),
 	/**  设置窗口首次渲染完成，此时定位并显示。 */

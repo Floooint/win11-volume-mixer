@@ -309,6 +309,13 @@ pub fn close_settings_window(app: tauri::AppHandle) {
     crate::settings_window::close(&app);
 }
 
+/// 收起主窗口（主窗口里按 Esc）。
+#[tauri::command]
+#[specta::specta]
+pub fn hide_main_window(app: tauri::AppHandle) {
+    crate::window::hide_main(&app);
+}
+
 /// 设置窗口首次渲染完成，此时定位并显示。
 #[tauri::command]
 #[specta::specta]

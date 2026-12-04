@@ -264,6 +264,8 @@ function WheelKeysInput({
           state: recording ? t.controls.shortcutRecording : t.controls.shortcutClickToChange,
         })}
         onClick={() => (recording ? stop() : setRecording(true))}
+        // 录入时方向键是要录的键，不移动焦点（见 src/lib/keyboard-nav.ts）。
+        data-recording={recording || undefined}
         onKeyDown={(e) => {
           if (!recording) return;
           // Tab：取消录入，放行焦点移动（失焦时 onBlur 结束录入），不记成按键。

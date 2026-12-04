@@ -308,8 +308,10 @@ function AppEntry({
           action: `${REMOVE_RECORD}${app.appId}`,
         },
       ])}
-      // 可以用 Tab 选中，Enter / 空格打开详情，与点击相同。
+      // 可以用 Tab 选中，Enter / 空格打开详情，与点击相同；↑ / ↓ 在各项之间移动（见 src/lib/keyboard-nav.ts）。
       tabIndex={0}
+      data-nav="setting"
+      data-nav-focus
       onClick={(e) => toggleAppDetails(e, { app, alias, running, lastSeen })}
       onKeyDown={(e) => toggleAppDetailsByKey(e, { app, alias, running, lastSeen })}
       className={cn(

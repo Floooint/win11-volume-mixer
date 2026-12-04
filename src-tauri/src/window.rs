@@ -39,7 +39,7 @@ const MARGIN: f64 = 12.0;
 /// 与前端 `PANEL_BOUNCE_PAD`（src/hooks/use-fit-window-height.ts）一致，不能大于 `MARGIN`：
 /// 余量伸进窗口与任务栏、屏幕边缘之间的间距里，面板本身的位置不变。也不能小于列表回弹最多带出的距离
 /// （src/lib/elastic.ts 的 `TUNING`），否则回弹时面板被窗口裁掉。
-const BOUNCE_PAD: f64 = 8.0;
+const BOUNCE_PAD: f64 = 11.0;
 
 /// 点击托盘图标时，窗口会先因失焦而隐藏，紧接着收到点击事件。
 /// 在这个时间窗口内的点击视为“关闭”，不再重新打开。
@@ -639,6 +639,7 @@ fn create<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<WebviewWindow<R>> {
     // 包含启动 WebView2 浏览器进程和创建控件。
     mark_open(app, "WebView 创建完成");
     disable_system_transitions(&window);
+    suppress_caption_paint(&window);
     // 窗口被释放后重建时，恢复当前的固定方式（配置中默认置顶）。
     let _ = window.set_always_on_top(pin_mode(app).always_on_top());
     let handle = app.clone();
@@ -786,6 +787,46 @@ fn disable_system_transitions<R: Runtime>(window: &WebviewWindow<R>) {
     if let Err(e) = result {
         eprintln!("[window] 关闭系统过渡动画失败：{e}");
     }
+}
+
+/// 不让系统在主窗口顶部画标题栏。无边框窗口仍带 `WS_CAPTION`（tao 靠 `WM_NCCALCSIZE` 去掉标题栏占的区域），
+/// 激活状态改变（`WM_NCACTIVATE`，如打开、关闭设置窗口）时系统的默认处理会把标题栏画到窗口顶部。
+/// 窗口里面板以外是透明的，回弹动画为“外部”时面板上方留有余量，标题栏就从那里露出来，收起再打开才消失。
+/// `lParam` 为 -1 时系统不重绘非客户区；tao 处理这条消息时只看 `wParam`（窗口是否激活），不受影响。
+fn suppress_caption_paint<R: Runtime>(window: &WebviewWindow<R>) {
+    use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+    use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
+    use windows::Win32::UI::WindowsAndMessaging::WM_NCACTIVATE;
+
+    unsafe extern "system" fn proc(
+        hwnd: HWND,
+        msg: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+        _id: usize,
+        _data: usize,
+    ) -> LRESULT {
+        let lparam = if msg == WM_NCACTIVATE {
+            LPARAM(-1)
+        } else {
+            lparam
+        };
+        // SAFETY: 原样转给下一个窗口过程，只改了 WM_NCACTIVATE 的 lParam。
+        unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+    }
+
+    let Ok(hwnd) = window.hwnd() else {
+        return;
+    };
+    let hwnd = hwnd.0 as isize;
+    // 子类化只能在创建窗口的线程（主线程）上进行。
+    let _ = window.run_on_main_thread(move || {
+        // SAFETY: hwnd 来自存活的主窗口，在它所属的主线程上调用；窗口销毁时系统自动移除子类过程。
+        let ok = unsafe { SetWindowSubclass(HWND(hwnd as *mut _), Some(proc), 1, 0) };
+        if !ok.as_bool() {
+            eprintln!("[window] 子类化主窗口失败");
+        }
+    });
 }
 
 /// 启动时调用：常驻和智能模式下预先创建窗口，首次打开也能立即显示。
@@ -1699,6 +1740,17 @@ pub fn toggle_visible<R: Runtime>(app: &AppHandle<R>, tray: Option<Rect>) {
             hide(&window.as_ref().window())
         }
         _ => show(app, tray),
+    }
+}
+
+/// 主窗口里按 Esc：收起主窗口（不在滑出中时）。
+pub fn hide_main<R: Runtime>(app: &AppHandle<R>) {
+    let hiding = state_of(app).hiding.load(Ordering::SeqCst);
+    if let Some(window) = main_window(app)
+        && window.is_visible().unwrap_or(false)
+        && !hiding
+    {
+        hide(&window.as_ref().window());
     }
 }
 

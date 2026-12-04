@@ -104,20 +104,23 @@ export function useAppDrag(onDrop: (appId: string, target: DropTarget) => void) 
       const target = dropTargetAt(e.clientX, e.clientY);
       if (start && target) onDropRef.current(start.appId, target);
     };
+    // 捕获阶段处理，拖动中标记已处理：Esc 只取消拖动，不收起主窗口（见 main.tsx）。
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") cancel();
+      if (e.key !== "Escape") return;
+      if (dragRef.current) e.preventDefault();
+      cancel();
     };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", end);
     window.addEventListener("pointercancel", cancel);
     window.addEventListener("blur", cancel);
-    window.addEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true);
     return () => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", end);
       window.removeEventListener("pointercancel", cancel);
       window.removeEventListener("blur", cancel);
-      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("keydown", onKey, true);
     };
   }, []);
 

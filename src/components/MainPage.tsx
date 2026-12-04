@@ -42,6 +42,7 @@ import { Settings as SettingsIcon } from "@/components/animate-ui/icons/settings
 import { VolumeOff } from "@/components/animate-ui/icons/volume-off";
 import { AppAvatar } from "@/components/AppAvatar";
 import { IconButton } from "@/components/IconButton";
+import { Marquee } from "@/components/Marquee";
 import { Ripple } from "@/components/Ripple";
 import { Tooltip } from "@/components/Tooltip";
 import { MainPageSkeleton } from "@/components/Skeleton";
@@ -252,6 +253,15 @@ function MasterSection({
     if (!canPick) setOpen(false);
   }, [canPick]);
 
+  // 键盘：列表打开时焦点移到当前设备，↑ / ↓ 在设备之间移动（见 src/lib/keyboard-nav.ts），Enter 切换，Esc 关闭。
+  // 重命名时焦点在输入框里。用鼠标打开时不显示焦点环（焦点从没有焦点环的按钮移过来）。
+  useEffect(() => {
+    if (!shown || renaming) return;
+    sectionRef.current
+      ?.querySelector<HTMLElement>("[data-nav='device'][data-current] button")
+      ?.focus();
+  }, [shown, renaming]);
+
   // 窗口高度随应用增减变化，打开期间也要重新计算。
   useLayoutEffect(() => {
     if (!shown) return;
@@ -283,6 +293,8 @@ function MasterSection({
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
+      // 只关列表，不收起主窗口（见 main.tsx）。
+      e.preventDefault();
       close();
       triggerRef.current?.focus();
     };
@@ -295,6 +307,52 @@ function MasterSection({
       window.removeEventListener("blur", close);
     };
   }, [shown, renaming]);
+
+  // 列表在上方（面板贴底）时放在卡片前面，Tab 顺序与看到的上下顺序一致。
+  const list = (
+    <AnimatePresence>
+      {shown && (
+        <motion.div
+          initial={{ opacity: 0, y: atBottom ? 6 : -6, scale: 0.98 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          exit={{ opacity: 0, y: atBottom ? 6 : -6, scale: 0.98 }}
+          transition={{ duration: 0.12, ease: [0.33, 1, 0.68, 1] }}
+          style={{ transformOrigin: atBottom ? "bottom" : "top", maxHeight }}
+          // 右键设备行时复制该设备名，不用外层的“复制设备名”（当前设备）。
+          data-menu={menuData([])}
+          className={cn(
+            "absolute inset-x-0 z-40 overflow-y-auto rounded-xl border border-border",
+            "scroll-area bg-popover p-1 text-popover-foreground shadow-lg",
+            atBottom ? "bottom-full mb-1.5" : "top-full mt-1.5",
+          )}
+        >
+          <OutputPicker
+            outputs={visible}
+            aliases={aliases}
+            icons={icons}
+            renaming={renaming}
+            renameField={(output) => (
+              <RenameField
+                label={t.common.deviceName}
+                initial={aliases.get(output.id) ?? output.name}
+                placeholder={output.name}
+                onDone={onRenameDone}
+                className="absolute inset-x-0 top-0.5 z-20"
+              />
+            )}
+            onSelect={(deviceId, role) => {
+              // 只切换通话设备时，当前设备不变，列表保持打开。
+              if (role !== "communications") {
+                setOpen(false);
+                triggerRef.current?.focus();
+              }
+              if (role !== "none") void setDefaultOutput(deviceId, role);
+            }}
+          />
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
 
   const quickSwitchBar = quick && (
     <QuickSwitchBar
@@ -320,6 +378,8 @@ function MasterSection({
   return (
     <section
       ref={sectionRef}
+      // 主窗口打开时焦点放到总音量滑块上（见 main.tsx）。
+      data-master-volume
       data-menu={menuData([
         { label: t.common.copyDeviceName, value: device.name },
         { separator: true },
@@ -333,6 +393,7 @@ function MasterSection({
       ])}
       className="relative mx-3"
     >
+      {atBottom && list}
       <div
         // 点在滑块、按钮、输入框上时不弹出。快捷切换时由“其他”按钮打开列表。
         onClick={(e) => {
@@ -412,48 +473,7 @@ function MasterSection({
           onVolumeCommit={() => void commands.playVolumeFeedback()}
         />
       </div>
-      <AnimatePresence>
-        {shown && (
-          <motion.div
-            initial={{ opacity: 0, y: atBottom ? 6 : -6, scale: 0.98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: atBottom ? 6 : -6, scale: 0.98 }}
-            transition={{ duration: 0.12, ease: [0.33, 1, 0.68, 1] }}
-            style={{ transformOrigin: atBottom ? "bottom" : "top", maxHeight }}
-            // 右键设备行时复制该设备名，不用外层的“复制设备名”（当前设备）。
-            data-menu={menuData([])}
-            className={cn(
-              "absolute inset-x-0 z-40 overflow-y-auto rounded-xl border border-border",
-              "scroll-area bg-popover p-1 text-popover-foreground shadow-lg",
-              atBottom ? "bottom-full mb-1.5" : "top-full mt-1.5",
-            )}
-          >
-            <OutputPicker
-              outputs={visible}
-              aliases={aliases}
-              icons={icons}
-              renaming={renaming}
-              renameField={(output) => (
-                <RenameField
-                  label={t.common.deviceName}
-                  initial={aliases.get(output.id) ?? output.name}
-                  placeholder={output.name}
-                  onDone={onRenameDone}
-                  className="absolute inset-x-0 top-0.5 z-20"
-                />
-              )}
-              onSelect={(deviceId, role) => {
-                // 只切换通话设备时，当前设备不变，列表保持打开。
-                if (role !== "communications") {
-                  setOpen(false);
-                  triggerRef.current?.focus();
-                }
-                if (role !== "none") void setDefaultOutput(deviceId, role);
-              }}
-            />
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {!atBottom && list}
     </section>
   );
 }
@@ -781,6 +801,15 @@ function AppItem({
         detail={
           app.sessionCount > 1 ? fmt(t.common.soundCount, { count: app.sessionCount }) : undefined
         }
+        // 键盘：滑块上按 Enter 与点击这一行相同。
+        onEnter={(row) => {
+          const li = row.closest("[data-details-row]");
+          if (detailsDisabled || !li) return;
+          void commands.toggleAppDetails(
+            { app, alias: alias ?? null, running: true, lastSeen: null },
+            li.getBoundingClientRect().top,
+          );
+        }}
         volume={app.volume}
         active={app.active}
         leading={
@@ -928,15 +957,22 @@ function GroupItem({
       <VolumeRow
         name={group.name}
         detail={
-          group.apps.length === 0
-            ? t.main.groupEmpty
-            : fmt(t.common.appCount, { count: group.apps.length }) +
-              (hiddenCount > 0 ? fmt(t.main.groupHidden, { count: hiddenCount }) : "") +
-              (running.length < group.apps.length
-                ? fmt(t.main.groupRunning, { count: running.length })
-                : "")
+          // 放不下时跑马灯滚动显示，不截断。
+          <p className="flex text-xs text-muted-foreground">
+            <Marquee>
+              {group.apps.length === 0
+                ? t.main.groupEmpty
+                : fmt(t.common.appCount, { count: group.apps.length }) +
+                  (hiddenCount > 0 ? fmt(t.main.groupHidden, { count: hiddenCount }) : "") +
+                  (running.length < group.apps.length
+                    ? fmt(t.main.groupRunning, { count: running.length })
+                    : "")}
+            </Marquee>
+          </p>
         }
         volume={{ volume: groupVolume, muted }}
+        // 键盘：滑块上按 Enter 与点击卡片相同，展开 / 折叠。
+        onEnter={() => void updateGroup(group.id, { expanded: !group.expanded })}
         active={active}
         leading={
           <button

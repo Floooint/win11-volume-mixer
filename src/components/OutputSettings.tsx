@@ -371,6 +371,8 @@ function DeviceList() {
     return (
       <li
         key={r.id}
+        // ↑ / ↓ 在设置项之间移动焦点（见 src/lib/keyboard-nav.ts）。
+        data-nav="setting"
         data-favorite={r.favorite ? r.id : undefined}
         className={cn("rounded-md", drag.dragging === r.id && "bg-accent/60 opacity-70")}
       >
@@ -544,19 +546,21 @@ function useFavoriteDrag(saved: string[], onCommit: (order: string[]) => void) {
     };
     const cancel = (e: Event) => {
       if (e instanceof KeyboardEvent && e.key !== "Escape") return;
+      // Esc 只取消拖动，不关闭设置窗口（见 SettingsPage）。
+      e.preventDefault();
       setState(null);
     };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", end);
     window.addEventListener("pointercancel", cancel);
     window.addEventListener("blur", cancel);
-    window.addEventListener("keydown", cancel);
+    window.addEventListener("keydown", cancel, true);
     return () => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", end);
       window.removeEventListener("pointercancel", cancel);
       window.removeEventListener("blur", cancel);
-      window.removeEventListener("keydown", cancel);
+      window.removeEventListener("keydown", cancel, true);
     };
   }, [state !== null, savedKey]);
 

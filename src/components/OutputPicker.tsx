@@ -185,6 +185,9 @@ export function OutputPicker({
         return (
           <li
             key={output.id}
+            // ↑ / ↓ 在设备之间移动焦点（见 src/lib/keyboard-nav.ts），打开时焦点在当前设备上。
+            data-nav="device"
+            data-current={output.isDefault || undefined}
             // 右键：复制设备名、重命名（动作由 MainPage 的 onMenuAction 处理）。
             data-menu={menuData([
               { label: t.common.copyDeviceName, value: output.name },
