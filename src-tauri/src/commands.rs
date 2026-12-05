@@ -20,6 +20,13 @@ pub async fn get_snapshot(
     Ok(debug.decorate(snapshot))
 }
 
+/// Windows 音频服务是否在运行。主面板没有输出设备时据此区分“没有设备”和“音频服务未运行”。
+#[tauri::command]
+#[specta::specta]
+pub fn audio_service_running() -> bool {
+    crate::audio::service_running()
+}
+
 #[tauri::command]
 #[specta::specta]
 pub async fn set_master_volume(audio: State<'_, AudioService>, volume: f32) -> AppResult<()> {

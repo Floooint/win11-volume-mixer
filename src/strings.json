@@ -156,6 +156,8 @@
     "deleteScene": "删除场景",
     "loadFailed": "无法读取音频设备",
     "noDeviceHint": "连接扬声器或耳机后会自动显示",
+    "serviceDown": "Windows 音频服务未运行",
+    "serviceDownHint": "音频服务恢复后会自动显示",
     "noApps": "暂无应用在使用声音，播放后会显示在这里",
     "loading": "正在读取音频设备"
   },

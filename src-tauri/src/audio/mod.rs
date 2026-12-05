@@ -114,3 +114,29 @@ pub(crate) unsafe fn take_pwstr(p: PWSTR) -> String {
     unsafe { CoTaskMemFree(Some(p.0 as *const _)) };
     s
 }
+
+/// Windows 音频服务（audiosrv）是否在运行。只查询状态，普通权限即可。查不到时按在运行处理，免得误报。
+pub fn service_running() -> bool {
+    use windows::Win32::System::Services::{
+        CloseServiceHandle, OpenSCManagerW, OpenServiceW, QueryServiceStatus, SC_MANAGER_CONNECT,
+        SERVICE_QUERY_STATUS, SERVICE_RUNNING, SERVICE_STATUS,
+    };
+    use windows_core::w;
+    // SAFETY: 句柄只在本函数内使用，用完关闭。
+    unsafe {
+        let Ok(manager) = OpenSCManagerW(None, None, SC_MANAGER_CONNECT) else {
+            return true;
+        };
+        let running = match OpenServiceW(manager, w!("audiosrv"), SERVICE_QUERY_STATUS) {
+            Ok(service) => {
+                let mut status = SERVICE_STATUS::default();
+                let queried = QueryServiceStatus(service, &mut status).is_ok();
+                let _ = CloseServiceHandle(service);
+                !queried || status.dwCurrentState == SERVICE_RUNNING
+            }
+            Err(_) => true,
+        };
+        let _ = CloseServiceHandle(manager);
+        running
+    }
+}

@@ -36,6 +36,7 @@ fn specta_builder() -> Builder<tauri::Wry> {
         )
         .commands(collect_commands![
             commands::get_snapshot,
+            commands::audio_service_running,
             commands::set_master_volume,
             commands::set_master_mute,
             commands::set_app_volume,

@@ -8,6 +8,8 @@ import * as __TAURI_EVENT from "@tauri-apps/api/event";
 export const commands = {
 	/**  获取完整状态。窗口创建后调用一次，之后依靠事件增量更新。 */
 	getSnapshot: () => typedError<AudioSnapshot, AppError>(__TAURI_INVOKE("get_snapshot")),
+	/**  Windows 音频服务是否在运行。主面板没有输出设备时据此区分“没有设备”和“音频服务未运行”。 */
+	audioServiceRunning: () => __TAURI_INVOKE<boolean>("audio_service_running"),
 	setMasterVolume: (volume: number) => typedError<null, AppError>(__TAURI_INVOKE("set_master_volume", { volume })),
 	setMasterMute: (muted: boolean) => typedError<null, AppError>(__TAURI_INVOKE("set_master_mute", { muted })),
 	setAppVolume: (appId: string, volume: number) => typedError<null, AppError>(__TAURI_INVOKE("set_app_volume", { appId, volume })),

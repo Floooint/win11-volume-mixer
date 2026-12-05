@@ -1288,6 +1288,32 @@ function RenameField({
   );
 }
 
+/**
+ * 没有输出设备时 Windows 音频服务是否没在运行。没有设备满 3 秒才开始查，之后每 2 秒再查：
+ * 重启音频服务时程序 1–2 秒内会自己恢复，不必提示。
+ */
+function useAudioServiceDown(noDevice: boolean) {
+  const [down, setDown] = useState(false);
+  useEffect(() => {
+    if (!noDevice) return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const check = async () => {
+      const running = await commands.audioServiceRunning();
+      if (cancelled) return;
+      setDown(!running);
+      timer = setTimeout(() => void check(), 2000);
+    };
+    timer = setTimeout(() => void check(), 3000);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+      setDown(false);
+    };
+  }, [noDevice]);
+  return down;
+}
+
 export function MainPage({ onOpenSettings }: { onOpenSettings: () => void }) {
   const snapshot = useAudioStore((s) => s.snapshot);
   const setMasterVolume = useAudioStore((s) => s.setMasterVolume);
@@ -1313,6 +1339,7 @@ export function MainPage({ onOpenSettings }: { onOpenSettings: () => void }) {
   const autostartPrompt = useSettingsStore((s) => s.settings?.autostartPrompt ?? false);
 
   const device = snapshot?.device;
+  const serviceDown = useAudioServiceDown(snapshot !== null && !device);
   const pinnedApps = useSettingsStore((s) => s.settings?.pinnedApps ?? NO_APPS);
   const hiddenApps = useSettingsStore((s) => s.settings?.hiddenApps ?? NO_APPS);
   const groups = useSettingsStore((s) => s.settings?.groups ?? NO_GROUPS);
@@ -1695,8 +1722,8 @@ export function MainPage({ onOpenSettings }: { onOpenSettings: () => void }) {
             ) : !device ? (
               <EmptyState
                 icon={<VolumeOff size={24} />}
-                title={t.common.noOutputDevice}
-                hint={t.main.noDeviceHint}
+                title={serviceDown ? t.main.serviceDown : t.common.noOutputDevice}
+                hint={serviceDown ? t.main.serviceDownHint : t.main.noDeviceHint}
               />
             ) : entries.length === 0 ? (
               <EmptyState
