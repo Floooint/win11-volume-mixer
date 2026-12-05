@@ -6,6 +6,9 @@ import { reducedMotion } from "@/lib/motion";
 const PANEL_TRANSITION_MS = 180;
 const PANEL_TRANSITION = `height ${PANEL_TRANSITION_MS}ms cubic-bezier(0.33, 1, 0.68, 1)`;
 
+/** 内容只矮了不到这么多（px）时不缩小面板，免得布局取整误差让面板高度来回跳，见 `measure`。 */
+const SHRINK_TOLERANCE = 0.5;
+
 /**
  * 面板上下各留出的透明余量（px），回弹动画为“外部”时列表滚到头面板往外回弹不被窗口裁掉。
  * 与后端 `BOUNCE_PAD`（src-tauri/src/window.rs）一致：只在“外部”时窗口比面板最大高度高出两段余量。
@@ -88,7 +91,13 @@ export function useFitWindowHeight(
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
         if (performance.now() < holdUntil) return;
-        send(Math.ceil(contentHeight()));
+        const content = contentHeight();
+        let height = Math.ceil(content);
+        // 布局按 1/64 px 取整：字号缩放后固定部分高度带小数，面板高度变 1 px，量到的内容高度可能刚好
+        // 越过整数，取整结果在两个值之间来回跳，面板一直上下抖（字号 120% 时实测 764 ↔ 765）。
+        // 只比上次矮 1 px 且差得不多时不变矮；变高照常，内容不会被裁掉，最多多留 1 px。
+        if (height === lastSent - 1 && content > height - SHRINK_TOLERANCE) height = lastSent;
+        send(height);
       });
     };
     const send = (height: number) => {
