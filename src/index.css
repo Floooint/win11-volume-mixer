@@ -670,3 +670,11 @@ html[data-motion] .qs-demo * {
 .audio-bar > span:last-child > span {
   border-radius: 0 0 9999px 9999px;
 }
+
+/* 高对比度主题会把背景色强制换成系统底色，竖条就看不见了；改用系统文字色。 */
+@media (forced-colors: active) {
+  .audio-bar > span > span {
+    forced-color-adjust: none;
+    background-color: CanvasText;
+  }
+}
