@@ -850,7 +850,8 @@ fn suppress_caption_paint<R: Runtime>(window: &WebviewWindow<R>) {
     });
 }
 
-/// 启动时调用：常驻和智能模式下预先创建窗口，首次打开也能立即显示。
+/// 启动时调用：常驻模式下预先创建窗口，首次打开也能立即显示。智能模式不预先创建（不打开就不会开始
+/// 释放计时，窗口会一直占着内存），首次打开靠悬停托盘区预加载。
 /// `show` 为 `true` 时（显示快速入门、需要询问开机自启）创建后立即在托盘位置 `tray` 附近显示。
 pub fn init<R: Runtime>(app: &AppHandle<R>, show: bool, tray: Option<Rect>) -> tauri::Result<()> {
     let policy = policy(app);
@@ -866,7 +867,7 @@ pub fn init<R: Runtime>(app: &AppHandle<R>, show: bool, tray: Option<Rect>) -> t
         }
         create(app)?;
         watch_loading(app, requested_at);
-    } else if policy != WindowPolicy::Silent {
+    } else if policy == WindowPolicy::Resident {
         create(app)?;
     }
     Ok(())
