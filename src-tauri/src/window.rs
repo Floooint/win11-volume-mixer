@@ -75,11 +75,11 @@ pub struct WindowState {
     release_timer: Mutex<Option<JoinHandle<()>>>,
     /// 窗口已创建、前端尚未首次渲染完成。此时打开要等 `ready`，否则会显示空白窗口。
     loading: AtomicBool,
-    /// 光标是否在任务栏上（设置项 `prewarmOnHover` 开启时才跟踪）。
+    /// 光标是否在任务栏的托盘区上（设置项 `prewarmOnHover` 开启时才跟踪）。
     over_taskbar: AtomicBool,
     /// 窗口是为预加载而创建（或保留）的，还没有显示过；打开后清除，之后按运行模式处理。
     prewarmed: AtomicBool,
-    /// 光标移出任务栏后释放预加载窗口的计时器；回到任务栏或打开窗口时取消。
+    /// 预加载计时器：光标进入托盘区后等待停留，或移出后等待释放；进入 / 移出托盘区或打开窗口时取消。
     prewarm_timer: Mutex<Option<JoinHandle<()>>>,
     /// 最近一次托盘图标位置，用于高度变化后重新定位，以及没有托盘位置的打开请求。
     last_tray: Mutex<Option<Rect>>,
@@ -167,7 +167,7 @@ fn start_release_timer<R: Runtime>(window: &tauri::Window<R>) {
     }
 }
 
-/// 光标移出任务栏后，预加载的窗口保留多久再释放。
+/// 光标移出托盘区后，预加载的窗口保留多久再释放。
 const PREWARM_RELEASE: Duration = Duration::from_secs(5);
 
 fn prewarm_enabled<R: Runtime, M: Manager<R>>(manager: &M) -> bool {
@@ -185,10 +185,10 @@ fn cancel_prewarm_timer<R: Runtime, M: Manager<R>>(manager: &M) {
     }
 }
 
-/// 光标进入或离开任务栏（含托盘区域）。只能在主线程调用：创建窗口必须在主线程上，
+/// 光标进入或离开任务栏右侧的托盘区。只能在主线程调用：创建窗口必须在主线程上，
 /// 且不能在窗口过程内（WebView 创建期间会处理消息），因此由 `run_on_main_thread` 转发过来。
 ///
-/// 进入时若没有窗口，在后台创建（不显示），点击托盘图标时即可直接显示；
+/// 进入时若没有窗口，停留设置的时间（`prewarm_delay_ms`）后在后台创建（不显示），点击托盘图标时即可直接显示；
 /// 离开 5 秒后仍未打开则释放。常驻模式和智能模式计时内窗口本来就在，不受影响。
 pub fn taskbar_hover<R: Runtime>(app: &AppHandle<R>, over: bool) {
     let state = state_of(app);
@@ -196,6 +196,8 @@ pub fn taskbar_hover<R: Runtime>(app: &AppHandle<R>, over: bool) {
     if !over {
         if state.prewarmed.load(Ordering::SeqCst) {
             start_prewarm_timer(app);
+        } else {
+            cancel_prewarm_timer(app);
         }
         return;
     }
@@ -203,10 +205,36 @@ pub fn taskbar_hover<R: Runtime>(app: &AppHandle<R>, over: bool) {
     if !prewarm_enabled(app) || main_window(app).is_some() {
         return;
     }
+    let delay = app.state::<Config>().read(|s| s.prewarm_delay_ms);
+    if delay == 0 {
+        prewarm(app);
+        return;
+    }
+    let handle = app.clone();
+    let timer = tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(u64::from(delay))).await;
+        let app = handle.clone();
+        let _ = handle.run_on_main_thread(move || prewarm(&app));
+    });
+    if let Ok(mut t) = state.prewarm_timer.lock() {
+        *t = Some(timer);
+    }
+}
+
+/// 光标在托盘区停留够久后创建预加载窗口。只能在主线程调用。
+fn prewarm<R: Runtime>(app: &AppHandle<R>) {
+    let state = state_of(app);
+    // 等待期间可能已移出托盘区、打开了窗口或关闭了设置。
+    if !state.over_taskbar.load(Ordering::SeqCst)
+        || !prewarm_enabled(app)
+        || main_window(app).is_some()
+    {
+        return;
+    }
     match create(app) {
         Ok(_) => {
             state.prewarmed.store(true, Ordering::SeqCst);
-            eprintln!("[window] 鼠标移到任务栏，预加载窗口");
+            eprintln!("[window] 鼠标停在托盘区，预加载窗口");
         }
         Err(e) => eprintln!("[window] 预加载窗口失败：{e}"),
     }
@@ -226,7 +254,7 @@ fn start_prewarm_timer<R: Runtime>(app: &AppHandle<R>) {
             && let Some(window) = main_window(&handle)
             && !window.is_visible().unwrap_or(true)
         {
-            eprintln!("[window] 鼠标离开任务栏 5 秒，释放预加载的窗口");
+            eprintln!("[window] 鼠标离开托盘区 5 秒，释放预加载的窗口");
             let _ = window.destroy();
         }
     });

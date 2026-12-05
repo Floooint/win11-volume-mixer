@@ -492,10 +492,12 @@ export type Settings_Deserialize = {
 	/**  智能模式下，窗口隐藏多少秒后释放界面。 */
 	smartReleaseSeconds?: number,
 	/**
-	 *  鼠标移到任务栏上时在后台预先创建窗口，点击托盘图标即可直接显示；移出任务栏 5 秒后释放。
-	 *  只对需要新建窗口的情况（静默模式、智能模式释放后）起作用。默认开启。
+	 *  鼠标在任务栏右侧的托盘区停留 `prewarm_delay_ms` 毫秒后在后台预先创建窗口，点击托盘图标即可直接显示；
+	 *  移出托盘区 5 秒后释放。只对需要新建窗口的情况（静默模式、智能模式释放后）起作用。默认开启。
 	 */
 	prewarmOnHover?: boolean,
+	/**  鼠标在托盘区停留多久（毫秒，0–1000）才预加载，默认 0（进入即预加载）。 */
+	prewarmDelayMs?: number,
 	/**  主窗口加载超时（秒，“高级 › 调试”），见 `window::watch_loading`。 */
 	loadTimeoutSeconds?: number,
 	/**  调节系统音量后播放提示音。 */
@@ -652,10 +654,12 @@ export type Settings_Serialize = {
 	/**  智能模式下，窗口隐藏多少秒后释放界面。 */
 	smartReleaseSeconds: number,
 	/**
-	 *  鼠标移到任务栏上时在后台预先创建窗口，点击托盘图标即可直接显示；移出任务栏 5 秒后释放。
-	 *  只对需要新建窗口的情况（静默模式、智能模式释放后）起作用。默认开启。
+	 *  鼠标在任务栏右侧的托盘区停留 `prewarm_delay_ms` 毫秒后在后台预先创建窗口，点击托盘图标即可直接显示；
+	 *  移出托盘区 5 秒后释放。只对需要新建窗口的情况（静默模式、智能模式释放后）起作用。默认开启。
 	 */
 	prewarmOnHover: boolean,
+	/**  鼠标在托盘区停留多久（毫秒，0–1000）才预加载，默认 0（进入即预加载）。 */
+	prewarmDelayMs: number,
 	/**  主窗口加载超时（秒，“高级 › 调试”），见 `window::watch_loading`。 */
 	loadTimeoutSeconds: number,
 	/**  调节系统音量后播放提示音。 */

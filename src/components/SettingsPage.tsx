@@ -582,6 +582,9 @@ const MIN_SECONDS = 10;
 const MAX_SECONDS = 600;
 const SECONDS_PRESETS = presets([10, 30, 60, 120, 300, 600]);
 
+/** 托盘区停留多久后预加载（毫秒），与后端 `PREWARM_DELAY_RANGE` 保持一致。 */
+const MAX_PREWARM_DELAY = 1000;
+
 /** 与后端 `LOAD_TIMEOUT_RANGE` 保持一致。 */
 const MIN_LOAD_TIMEOUT = 1;
 const MAX_LOAD_TIMEOUT = 30;
@@ -972,6 +975,7 @@ const PAGE_DEFAULTS: Partial<Record<PageKey, { keys: (keyof Settings)[]; note?: 
       "windowPolicy",
       "smartReleaseSeconds",
       "prewarmOnHover",
+      "prewarmDelayMs",
       "animationFps",
       "hardwareAcceleration",
       "loadTimeoutSeconds",
@@ -1794,6 +1798,26 @@ export function SettingsPage({
                           onChange={(prewarmOnHover) => save({ prewarmOnHover })}
                         />
                       </SettingRow>
+                      {s.prewarmOnHover && (
+                        <SettingRow
+                          title={t.settings.prewarmDelay}
+                          help={fmt(t.settings.prewarmDelayHelp, { max: MAX_PREWARM_DELAY })}
+                          isDefault={isDefault("prewarmDelayMs")}
+                          onReset={() => reset("prewarmDelayMs")}
+                        >
+                          <span className="flex items-center gap-1.5">
+                            <NumberInput
+                              label={t.settings.prewarmDelayLabel}
+                              value={s.prewarmDelayMs}
+                              min={0}
+                              max={MAX_PREWARM_DELAY}
+                              step={100}
+                              onCommit={(ms) => ms !== null && save({ prewarmDelayMs: ms })}
+                            />
+                            {t.common.milliseconds}
+                          </span>
+                        </SettingRow>
+                      )}
                     </SubSettings>
                   )
                 }

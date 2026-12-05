@@ -6,9 +6,9 @@
 //! - 开启任务栏滚轮后一直注册，收到滚轮时判断光标下的窗口是否属于任务栏。鼠标移动也会送达，
 //!   但只读取一次输入数据就返回，不做其他处理；鼠标不动时没有任何开销。
 //!
-//! 设置项 `prewarmOnHover` 开启时同样保持注册，借鼠标移动判断光标是否进入 / 离开任务栏，
-//! 用于预加载窗口（见 `window::taskbar_hover`）。每次移动只比较光标与缓存的任务栏矩形，
-//! 进入矩形时才用 `WindowFromPoint` 确认（全屏程序可能盖住任务栏）。
+//! 设置项 `prewarmOnHover` 开启时同样保持注册，借鼠标移动判断光标是否进入 / 离开主任务栏右侧的
+//! 托盘区，用于预加载窗口（见 `window::taskbar_hover`）。每次移动只比较光标与缓存的托盘区矩形，
+//! 在矩形内且尚未确认时才用 `WindowFromPoint` 确认（全屏程序可能盖住任务栏）。
 //!
 //! 每格调节的幅度、提示音（有应用发声时可不播放）和是否显示系统音量浮层由设置项
 //! `wheelStep` / `wheelFeedback` / `wheelFeedbackQuietWhenPlaying` /
@@ -59,8 +59,8 @@ const HID_USAGE_GENERIC_MOUSE: u16 = 0x02;
 /// 主任务栏和其他显示器上的任务栏的窗口类名。
 const TASKBAR_CLASSES: [&str; 2] = ["Shell_TrayWnd", "Shell_SecondaryTrayWnd"];
 
-/// 缓存的任务栏矩形多久重新读取一次（任务栏可能移动、显示器可能变化）。
-const TASKBAR_RECTS_TTL: Duration = Duration::from_secs(2);
+/// 缓存的托盘区矩形多久重新读取一次（任务栏可能移动、显示器可能变化）。
+const TRAY_AREA_TTL: Duration = Duration::from_secs(2);
 
 struct Listener {
     /// 接收 `WM_INPUT` 的消息专用窗口，首次使用时创建，之后一直保留。
@@ -70,14 +70,14 @@ struct Listener {
     tray: Option<Rect>,
     /// 任务栏滚轮已开启：一直保持注册。
     taskbar: bool,
-    /// 悬停任务栏时预加载窗口已开启：一直保持注册，跟踪光标是否在任务栏上。
+    /// 悬停任务栏时预加载窗口已开启：一直保持注册，跟踪光标是否在托盘区上。
     prewarm: bool,
-    /// 各任务栏的矩形（物理像素）及读取时间。
-    taskbar_rects: Vec<Rect>,
-    rects_read_at: Option<Instant>,
-    /// 光标是否在某个任务栏矩形内。
-    in_taskbar_rect: bool,
-    /// 已通知窗口模块的“光标在任务栏上”状态。
+    /// 主任务栏托盘区的矩形（物理像素）及读取时间。
+    tray_area: Option<Rect>,
+    tray_area_read_at: Option<Instant>,
+    /// 光标是否在托盘区矩形内。
+    in_tray_area: bool,
+    /// 已通知窗口模块的“光标在托盘区上”状态。
     over_taskbar: bool,
     registered: bool,
     /// 尚未凑满一格的滚轮增量。
@@ -88,7 +88,7 @@ thread_local! {
     static LISTENER: RefCell<Option<Listener>> = const { RefCell::new(None) };
 }
 
-/// 最新的“光标在任务栏上”状态。通知经异步任务转发，先后可能颠倒，执行时以这里为准。
+/// 最新的“光标在托盘区上”状态。通知经异步任务转发，先后可能颠倒，执行时以这里为准。
 static OVER_TASKBAR: AtomicBool = AtomicBool::new(false);
 
 /// 每次滚动加一，延迟播放提示音时据此判断滚轮是否已停止。
@@ -106,9 +106,9 @@ fn with_listener(app: &AppHandle, f: impl FnOnce(&mut Listener)) {
                         tray: None,
                         taskbar: false,
                         prewarm: false,
-                        taskbar_rects: Vec::new(),
-                        rects_read_at: None,
-                        in_taskbar_rect: false,
+                        tray_area: None,
+                        tray_area_read_at: None,
+                        in_tray_area: false,
                         over_taskbar: false,
                         registered: false,
                         remainder: 0,
@@ -163,7 +163,7 @@ pub fn set_prewarm(app: &AppHandle, enabled: bool) {
     with_listener(app, |listener| {
         listener.prewarm = enabled;
         if !enabled {
-            listener.in_taskbar_rect = false;
+            listener.in_tray_area = false;
             listener.over_taskbar = false;
             OVER_TASKBAR.store(false, Ordering::SeqCst);
             crate::window::stop_prewarm(app);
@@ -310,23 +310,24 @@ pub fn toggle_mute(app: &AppHandle) {
 }
 
 impl Listener {
-    /// 光标进入或离开任务栏时通知窗口模块。
+    /// 光标进入或离开托盘区时通知窗口模块。
     fn track_taskbar_hover(&mut self) {
         let Some(pt) = cursor() else {
             return;
         };
         if self
-            .rects_read_at
-            .is_none_or(|t| t.elapsed() > TASKBAR_RECTS_TTL)
+            .tray_area_read_at
+            .is_none_or(|t| t.elapsed() > TRAY_AREA_TTL)
         {
-            self.taskbar_rects = taskbar_rects();
-            self.rects_read_at = Some(Instant::now());
+            self.tray_area = tray_area();
+            self.tray_area_read_at = Some(Instant::now());
         }
-        let in_rect = self.taskbar_rects.iter().any(|rect| contains(rect, pt));
-        if in_rect == self.in_taskbar_rect {
+        let in_rect = self.tray_area.is_some_and(|rect| contains(&rect, pt));
+        // 在矩形内但还没确认在任务栏上（进入时被提示框、全屏程序等盖住）时，每次移动都重新确认。
+        if in_rect == self.in_tray_area && (!in_rect || self.over_taskbar) {
             return;
         }
-        self.in_taskbar_rect = in_rect;
+        self.in_tray_area = in_rect;
         let over = in_rect && over_taskbar(pt);
         if over == self.over_taskbar {
             return;
@@ -345,26 +346,19 @@ impl Listener {
     }
 }
 
-/// 所有任务栏（主任务栏和其他显示器上的任务栏）的窗口矩形。
-fn taskbar_rects() -> Vec<Rect> {
-    let mut rects = Vec::new();
-    for class in [w!("Shell_TrayWnd"), w!("Shell_SecondaryTrayWnd")] {
-        let mut after = None;
-        // SAFETY: 只查找顶层窗口并读取其矩形；窗口随时可能消失，失败时跳过。
-        while let Ok(hwnd) = unsafe { FindWindowExW(None, after, class, None) } {
-            let mut rect = Default::default();
-            if unsafe { GetWindowRect(hwnd, &mut rect) }.is_ok() {
-                rects.push(Rect {
-                    x: rect.left.into(),
-                    y: rect.top.into(),
-                    width: (rect.right - rect.left).into(),
-                    height: (rect.bottom - rect.top).into(),
-                });
-            }
-            after = Some(hwnd);
-        }
-    }
-    rects
+/// 主任务栏右侧托盘区（通知区域，含隐藏图标按钮和时钟）的窗口矩形。其他显示器上的任务栏没有托盘图标。
+fn tray_area() -> Option<Rect> {
+    // SAFETY: 只查找窗口并读取其矩形；窗口随时可能消失，失败时返回 `None`。
+    let taskbar = unsafe { FindWindowExW(None, None, w!("Shell_TrayWnd"), None) }.ok()?;
+    let area = unsafe { FindWindowExW(Some(taskbar), None, w!("TrayNotifyWnd"), None) }.ok()?;
+    let mut rect = Default::default();
+    unsafe { GetWindowRect(area, &mut rect) }.ok()?;
+    Some(Rect {
+        x: rect.left.into(),
+        y: rect.top.into(),
+        width: (rect.right - rect.left).into(),
+        height: (rect.bottom - rect.top).into(),
+    })
 }
 
 fn cursor() -> Option<POINT> {

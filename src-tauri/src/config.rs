@@ -22,10 +22,12 @@ const PATH_ENV: &str = "VOLUME_MIXER_SETTINGS";
 
 /// “智能”模式释放界面前等待的秒数范围。
 pub const SMART_SECONDS_RANGE: std::ops::RangeInclusive<u32> = 10..=600;
-const DEFAULT_SMART_SECONDS: u32 = 300;
+const DEFAULT_SMART_SECONDS: u32 = 60;
 
 /// 主窗口加载超时的秒数范围：打开请求超过这个时间页面还没渲染完成，就销毁窗口，下次打开时重建。
 pub const LOAD_TIMEOUT_RANGE: std::ops::RangeInclusive<u32> = 1..=30;
+/// 托盘区停留多久后预加载（毫秒）的取值范围。
+pub const PREWARM_DELAY_RANGE: std::ops::RangeInclusive<u32> = 0..=1000;
 const DEFAULT_LOAD_TIMEOUT: u32 = 3;
 
 /// 托盘 / 任务栏滚轮每格调节的百分点。
@@ -391,9 +393,11 @@ pub struct Settings {
     pub window_policy: WindowPolicy,
     /// 智能模式下，窗口隐藏多少秒后释放界面。
     pub smart_release_seconds: u32,
-    /// 鼠标移到任务栏上时在后台预先创建窗口，点击托盘图标即可直接显示；移出任务栏 5 秒后释放。
-    /// 只对需要新建窗口的情况（静默模式、智能模式释放后）起作用。默认开启。
+    /// 鼠标在任务栏右侧的托盘区停留 `prewarm_delay_ms` 毫秒后在后台预先创建窗口，点击托盘图标即可直接显示；
+    /// 移出托盘区 5 秒后释放。只对需要新建窗口的情况（静默模式、智能模式释放后）起作用。默认开启。
     pub prewarm_on_hover: bool,
+    /// 鼠标在托盘区停留多久（毫秒，0–1000）才预加载，默认 0（进入即预加载）。
+    pub prewarm_delay_ms: u32,
     /// 主窗口加载超时（秒，“高级 › 调试”），见 `window::watch_loading`。
     pub load_timeout_seconds: u32,
     /// 调节系统音量后播放提示音。
@@ -533,6 +537,7 @@ impl Default for Settings {
             window_policy: WindowPolicy::default(),
             smart_release_seconds: DEFAULT_SMART_SECONDS,
             prewarm_on_hover: true,
+            prewarm_delay_ms: 0,
             load_timeout_seconds: DEFAULT_LOAD_TIMEOUT,
             volume_feedback: true,
             unmute_on_volume_change: true,
@@ -618,6 +623,7 @@ impl Settings {
         self.load_timeout_seconds = self
             .load_timeout_seconds
             .clamp(*LOAD_TIMEOUT_RANGE.start(), *LOAD_TIMEOUT_RANGE.end());
+        self.prewarm_delay_ms = self.prewarm_delay_ms.min(*PREWARM_DELAY_RANGE.end());
         self.animation_fps = self
             .animation_fps
             .map(|fps| fps.clamp(*FPS_RANGE.start(), *FPS_RANGE.end()));
@@ -1172,11 +1178,12 @@ mod tests {
     }
 
     #[test]
-    fn 默认智能模式且等待300秒() {
+    fn 默认智能模式且等待60秒() {
         let settings = Settings::default();
         assert_eq!(settings.window_policy, WindowPolicy::Smart);
-        assert_eq!(settings.smart_release_seconds, 300);
-        assert!(settings.prewarm_on_hover, "默认悬停任务栏时预加载窗口");
+        assert_eq!(settings.smart_release_seconds, 60);
+        assert!(settings.prewarm_on_hover, "默认悬停托盘区时预加载窗口");
+        assert_eq!(settings.prewarm_delay_ms, 0, "默认进入托盘区即预加载");
         assert!(settings.volume_feedback, "默认开启提示音");
         assert!(settings.unmute_on_volume_change, "默认调音量时取消静音");
         assert_eq!(settings.animation_fps, None, "默认跟随显示器刷新率");
@@ -1222,6 +1229,7 @@ mod tests {
             window_policy: WindowPolicy::Smart,
             smart_release_seconds: 60,
             prewarm_on_hover: false,
+            prewarm_delay_ms: 300,
             load_timeout_seconds: 5,
             volume_feedback: false,
             unmute_on_volume_change: false,
@@ -1299,7 +1307,7 @@ mod tests {
         };
         assert_eq!(
             serde_json::to_string(&settings).unwrap(),
-            r##"{"windowPolicy":"smart","smartReleaseSeconds":60,"prewarmOnHover":false,"loadTimeoutSeconds":5,"volumeFeedback":false,"unmuteOnVolumeChange":false,"animationFps":120,"popupDirection":"fromTop","popupStyle":"slideFromEdge","popupSpeed":"slow","popupGuard":false,"windowWidth":400,"windowMinHeightPercent":30,"windowMaxHeightPercent":60,"masterAtBottom":true,"appsReversed":true,"showTitle":true,"showPinButton":true,"showGroupButton":false,"showSceneButton":true,"showSettingsButton":false,"panelDrag":"always","hardwareAcceleration":true,"theme":"dark","accent":"#744DA9","font":"system","corners":"round","fontScale":110,"density":"compact","sliderStyle":"capsule","sliderTrack":"thick","sliderFollowCorners":false,"sliderPressMorph":false,"bounce":false,"motion":"reduced","textOverflow":"ellipsis","pinnedApps":[],"hiddenApps":[],"groups":[],"appAliases":[],"scenes":[],"hiddenOutputs":[],"outputAliases":[],"trayStyle":"number","taskbarWheel":true,"wheelStep":4,"wheelFeedback":false,"wheelFeedbackQuietWhenPlaying":true,"wheelOsd":true,"trayColor":"#FFFFFF","autostartPrompt":false,"autostart":true,"quickstartDone":true,"outputQuickSwitch":true,"favoriteOutputs":[{"id":"dev","name":"耳机","icon":"headset"}],"outputButtonStyle":"compact","outputButtonName":true,"outputButtonIcon":false,"outputMoreButton":true,"shortcutToggleWindow":"Ctrl+Alt+V","shortcutOpenSettings":null,"shortcutNextOutput":null,"shortcutVolumeUp":null,"shortcutVolumeDown":null,"shortcutToggleMute":"Ctrl+Alt+M","wheelModifierMaster":"LCtrl+LAlt","wheelModifierApp":null,"updateCheck":false,"updateLastCheck":1700000000000.0,"updateLatest":"0.6.0","recordAppHistory":false,"seenApps":[],"seenOutputs":[]}"##
+            r##"{"windowPolicy":"smart","smartReleaseSeconds":60,"prewarmOnHover":false,"prewarmDelayMs":300,"loadTimeoutSeconds":5,"volumeFeedback":false,"unmuteOnVolumeChange":false,"animationFps":120,"popupDirection":"fromTop","popupStyle":"slideFromEdge","popupSpeed":"slow","popupGuard":false,"windowWidth":400,"windowMinHeightPercent":30,"windowMaxHeightPercent":60,"masterAtBottom":true,"appsReversed":true,"showTitle":true,"showPinButton":true,"showGroupButton":false,"showSceneButton":true,"showSettingsButton":false,"panelDrag":"always","hardwareAcceleration":true,"theme":"dark","accent":"#744DA9","font":"system","corners":"round","fontScale":110,"density":"compact","sliderStyle":"capsule","sliderTrack":"thick","sliderFollowCorners":false,"sliderPressMorph":false,"bounce":false,"motion":"reduced","textOverflow":"ellipsis","pinnedApps":[],"hiddenApps":[],"groups":[],"appAliases":[],"scenes":[],"hiddenOutputs":[],"outputAliases":[],"trayStyle":"number","taskbarWheel":true,"wheelStep":4,"wheelFeedback":false,"wheelFeedbackQuietWhenPlaying":true,"wheelOsd":true,"trayColor":"#FFFFFF","autostartPrompt":false,"autostart":true,"quickstartDone":true,"outputQuickSwitch":true,"favoriteOutputs":[{"id":"dev","name":"耳机","icon":"headset"}],"outputButtonStyle":"compact","outputButtonName":true,"outputButtonIcon":false,"outputMoreButton":true,"shortcutToggleWindow":"Ctrl+Alt+V","shortcutOpenSettings":null,"shortcutNextOutput":null,"shortcutVolumeUp":null,"shortcutVolumeDown":null,"shortcutToggleMute":"Ctrl+Alt+M","wheelModifierMaster":"LCtrl+LAlt","wheelModifierApp":null,"updateCheck":false,"updateLastCheck":1700000000000.0,"updateLatest":"0.6.0","recordAppHistory":false,"seenApps":[],"seenOutputs":[]}"##
         );
     }
 
@@ -1386,6 +1394,15 @@ mod tests {
         assert_eq!(old.window_policy, WindowPolicy::Resident);
         let old: Settings = serde_json::from_str(r#"{"windowPolicy":"destroy"}"#).unwrap();
         assert_eq!(old.window_policy, WindowPolicy::Silent);
+    }
+
+    #[test]
+    fn 预加载停留时间最多1000毫秒() {
+        let too_large = Settings {
+            prewarm_delay_ms: 5000,
+            ..Settings::default()
+        };
+        assert_eq!(too_large.normalized().prewarm_delay_ms, 1000);
     }
 
     #[test]
