@@ -50,6 +50,7 @@ import {
   Rows3,
   Settings as SettingsIcon,
   Shapes,
+  ShieldCheck,
   SlidersHorizontal,
   SlidersVertical,
   SquareRoundCorner,
@@ -934,6 +935,7 @@ const PAGE_DEFAULTS: Partial<Record<PageKey, { keys: (keyof Settings)[]; note?: 
       "popupDirection",
       "popupStyle",
       "popupSpeed",
+      "popupGuard",
       "volumeFeedback",
       "unmuteOnVolumeChange",
     ],
@@ -1536,6 +1538,19 @@ export function SettingsPage({
                   value={s.popupStyle}
                   options={POPUP_STYLES}
                   onChange={(popupStyle) => save({ popupStyle })}
+                />
+              </SettingRow>
+              <SettingRow
+                icon={ShieldCheck}
+                title={t.settings.popupGuard}
+                help={t.settings.popupGuardHelp}
+                isDefault={isDefault("popupGuard")}
+                onReset={() => reset("popupGuard")}
+              >
+                <Switch
+                  label={t.settings.popupGuard}
+                  checked={s.popupGuard}
+                  onChange={(popupGuard) => save({ popupGuard })}
                 />
               </SettingRow>
             </SettingsGroup>

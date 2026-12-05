@@ -135,8 +135,8 @@ html:not([data-font="system"]) {
  * 主面板的圆角风格（设置“圆角”，html 带 data-corners，见 src/App.tsx）；标准即上面的默认值。
  * 每档分别设定，不按比例推算：按钮（md）、应用行和图标（lg）、卡片（xl）、面板外框各自取合适的值。
  */
-/* 面板滑入期间窗口会从光标下经过：屏蔽点击、悬浮和滚轮，避免误触和弹出提示。 */
-html[data-window="main"][data-entering] #root {
+/* 面板滑入期间窗口会从光标下经过：屏蔽点击、悬浮和滚轮，避免误触和弹出提示。设置中关闭“动画保护”时不屏蔽。 */
+html[data-window="main"][data-entering]:not([data-unguarded]) #root {
   pointer-events: none;
 }
 

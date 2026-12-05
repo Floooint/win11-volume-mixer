@@ -419,6 +419,8 @@ pub struct Settings {
     pub popup_direction: PopupDirection,
     pub popup_style: PopupStyle,
     pub popup_speed: PopupSpeed,
+    /// 动画保护：主面板滑入、滑出期间不响应鼠标，免得面板经过光标时误点。默认开启。
+    pub popup_guard: bool,
     /// 窗口宽度（逻辑像素）。
     pub window_width: u32,
     /// 窗口最小高度，占屏幕高度的百分比：应用少时也不低于它。默认 0，即只受 160 像素的下限限制。
@@ -549,6 +551,7 @@ impl Default for Settings {
             popup_direction: PopupDirection::default(),
             popup_style: PopupStyle::default(),
             popup_speed: PopupSpeed::default(),
+            popup_guard: true,
             window_width: DEFAULT_WIDTH,
             window_min_height_percent: *MIN_HEIGHT_PERCENT_RANGE.start(),
             window_max_height_percent: DEFAULT_MAX_HEIGHT_PERCENT,
@@ -1202,6 +1205,7 @@ mod tests {
             "默认从屏幕边缘滑入"
         );
         assert_eq!(settings.popup_speed, PopupSpeed::Normal);
+        assert!(settings.popup_guard, "默认开启动画保护");
         assert_eq!(settings.panel_drag, PanelDrag::Pinned, "默认定住时可以拖动");
         assert_eq!(settings.window_width, 340);
         assert!(settings.master_at_bottom, "默认系统音量置底，靠近任务栏");
@@ -1239,6 +1243,7 @@ mod tests {
             popup_direction: PopupDirection::FromTop,
             popup_style: PopupStyle::SlideFromEdge,
             popup_speed: PopupSpeed::Slow,
+            popup_guard: false,
             window_width: 400,
             window_min_height_percent: 30,
             window_max_height_percent: 60,
@@ -1308,7 +1313,7 @@ mod tests {
         };
         assert_eq!(
             serde_json::to_string(&settings).unwrap(),
-            r##"{"windowPolicy":"smart","smartReleaseSeconds":60,"prewarmOnHover":false,"loadTimeoutSeconds":5,"volumeFeedback":false,"unmuteOnVolumeChange":false,"animationFps":120,"popupDirection":"fromTop","popupStyle":"slideFromEdge","popupSpeed":"slow","windowWidth":400,"windowMinHeightPercent":30,"windowMaxHeightPercent":60,"masterAtBottom":true,"appsReversed":true,"showTitle":true,"showPinButton":true,"showGroupButton":false,"showSceneButton":true,"showSettingsButton":false,"panelDrag":"always","hardwareAcceleration":true,"theme":"dark","accent":"#744DA9","font":"system","corners":"round","fontScale":110,"density":"compact","sliderStyle":"capsule","sliderTrack":"thick","sliderFollowCorners":false,"sliderPressMorph":false,"bounce":"outer","motion":"reduced","textOverflow":"ellipsis","pinnedApps":[],"hiddenApps":[],"groups":[],"appAliases":[],"scenes":[],"hiddenOutputs":[],"outputAliases":[],"trayStyle":"number","taskbarWheel":true,"wheelStep":4,"wheelFeedback":false,"wheelFeedbackQuietWhenPlaying":true,"wheelOsd":true,"trayColor":"#FFFFFF","autostartPrompt":false,"autostart":true,"quickstartDone":true,"outputQuickSwitch":true,"favoriteOutputs":[{"id":"dev","name":"耳机","icon":"headset"}],"outputButtonStyle":"compact","outputButtonName":true,"outputButtonIcon":false,"outputMoreButton":true,"shortcutToggleWindow":"Ctrl+Alt+V","shortcutOpenSettings":null,"shortcutNextOutput":null,"shortcutVolumeUp":null,"shortcutVolumeDown":null,"shortcutToggleMute":"Ctrl+Alt+M","wheelModifierMaster":"LCtrl+LAlt","wheelModifierApp":null,"updateCheck":false,"updateLastCheck":1700000000000.0,"updateLatest":"0.6.0","recordAppHistory":false,"seenApps":[],"seenOutputs":[]}"##
+            r##"{"windowPolicy":"smart","smartReleaseSeconds":60,"prewarmOnHover":false,"loadTimeoutSeconds":5,"volumeFeedback":false,"unmuteOnVolumeChange":false,"animationFps":120,"popupDirection":"fromTop","popupStyle":"slideFromEdge","popupSpeed":"slow","popupGuard":false,"windowWidth":400,"windowMinHeightPercent":30,"windowMaxHeightPercent":60,"masterAtBottom":true,"appsReversed":true,"showTitle":true,"showPinButton":true,"showGroupButton":false,"showSceneButton":true,"showSettingsButton":false,"panelDrag":"always","hardwareAcceleration":true,"theme":"dark","accent":"#744DA9","font":"system","corners":"round","fontScale":110,"density":"compact","sliderStyle":"capsule","sliderTrack":"thick","sliderFollowCorners":false,"sliderPressMorph":false,"bounce":"outer","motion":"reduced","textOverflow":"ellipsis","pinnedApps":[],"hiddenApps":[],"groups":[],"appAliases":[],"scenes":[],"hiddenOutputs":[],"outputAliases":[],"trayStyle":"number","taskbarWheel":true,"wheelStep":4,"wheelFeedback":false,"wheelFeedbackQuietWhenPlaying":true,"wheelOsd":true,"trayColor":"#FFFFFF","autostartPrompt":false,"autostart":true,"quickstartDone":true,"outputQuickSwitch":true,"favoriteOutputs":[{"id":"dev","name":"耳机","icon":"headset"}],"outputButtonStyle":"compact","outputButtonName":true,"outputButtonIcon":false,"outputMoreButton":true,"shortcutToggleWindow":"Ctrl+Alt+V","shortcutOpenSettings":null,"shortcutNextOutput":null,"shortcutVolumeUp":null,"shortcutVolumeDown":null,"shortcutToggleMute":"Ctrl+Alt+M","wheelModifierMaster":"LCtrl+LAlt","wheelModifierApp":null,"updateCheck":false,"updateLastCheck":1700000000000.0,"updateLatest":"0.6.0","recordAppHistory":false,"seenApps":[],"seenOutputs":[]}"##
         );
     }
 

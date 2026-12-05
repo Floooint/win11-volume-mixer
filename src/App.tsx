@@ -31,6 +31,7 @@ function WindowShell({ children }: { children: ReactNode }) {
   const sliderStyle = useSettingsStore((s) => s.settings?.sliderStyle ?? "classic");
   const sliderTrack = useSettingsStore((s) => s.settings?.sliderTrack ?? "standard");
   const motion = useSettingsStore((s) => s.settings?.motion ?? "full");
+  const popupGuard = useSettingsStore((s) => s.settings?.popupGuard ?? true);
   useLayoutEffect(() => {
     const root = document.documentElement;
     if (corners === "standard") delete root.dataset.corners;
@@ -46,7 +47,10 @@ function WindowShell({ children }: { children: ReactNode }) {
     }
     if (motion === "full") delete root.dataset.motion;
     else root.dataset.motion = motion;
-  }, [corners, fontScale, density, sliderStyle, sliderTrack, motion]);
+    // 关闭动画保护时，面板滑入、滑出期间也响应鼠标（见 src/index.css）。
+    if (popupGuard) delete root.dataset.unguarded;
+    else root.dataset.unguarded = "";
+  }, [corners, fontScale, density, sliderStyle, sliderTrack, motion, popupGuard]);
   useSettingsSync();
   useEffect(() => connect(), [connect]);
   useEffect(() => void loadSettings(), [loadSettings]);

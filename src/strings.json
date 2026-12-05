@@ -323,6 +323,8 @@
     "popupStyles": { "slide": "轻微滑入", "slideFromEdge": "从屏幕边缘滑入", "none": "无动画" },
     "popupSpeed": "动画速度",
     "popupSpeeds": { "fast": "快", "normal": "标准", "slow": "慢" },
+    "popupGuard": "动画保护",
+    "popupGuardHelp": "面板弹出、收起的动画期间不响应鼠标，防止面板经过光标时误点。\n如果反复出现面板打开后点不了的情况，[b]关闭[/]它",
     "panelDrag": "面板拖动",
     "panelDragHelp": "按住标题栏把主面板拖到别处。[b]定住时[/]只在用标题栏的图钉定住后可以拖动。面板收起后再打开，仍回到托盘旁边",
     "panelDrags": { "never": "关", "pinned": "定住时", "always": "开" },

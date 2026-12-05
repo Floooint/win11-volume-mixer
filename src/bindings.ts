@@ -515,6 +515,8 @@ export type Settings_Deserialize = {
 	popupDirection?: PopupDirection,
 	popupStyle?: PopupStyle,
 	popupSpeed?: PopupSpeed,
+	/**  动画保护：主面板滑入、滑出期间不响应鼠标，免得面板经过光标时误点。默认开启。 */
+	popupGuard?: boolean,
 	/**  窗口宽度（逻辑像素）。 */
 	windowWidth?: number,
 	/**  窗口最小高度，占屏幕高度的百分比：应用少时也不低于它。默认 0，即只受 160 像素的下限限制。 */
@@ -669,6 +671,8 @@ export type Settings_Serialize = {
 	popupDirection: PopupDirection,
 	popupStyle: PopupStyle,
 	popupSpeed: PopupSpeed,
+	/**  动画保护：主面板滑入、滑出期间不响应鼠标，免得面板经过光标时误点。默认开启。 */
+	popupGuard: boolean,
 	/**  窗口宽度（逻辑像素）。 */
 	windowWidth: number,
 	/**  窗口最小高度，占屏幕高度的百分比：应用少时也不低于它。默认 0，即只受 160 像素的下限限制。 */
