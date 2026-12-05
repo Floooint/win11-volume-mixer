@@ -12,7 +12,7 @@ import { useSettingsStore } from "@/stores/settings";
 /*
  * 弹性边界：滑块到头后还往外拖、滚滚轮或按方向键时，看得见的轨道和拖柄整体往外带出一点，
  * 松开后弹回。带出的距离（px）写到 `target` 元素的 --edge-stretch 上，要平移的元素加 STRETCH_CLASS。
- * 设置“回弹动画”为关时不生效（滑块不分内部、外部），界面动效为减弱或关闭时也不生效。
+ * 设置“回弹动画”为关时不生效，界面动效为减弱或关闭时也不生效。
  */
 
 /**
@@ -29,8 +29,6 @@ const TUNING = {
    * 列表、页面滚到头：比滑块上限大、阻尼略小，弹回时稍微越过原位（2026-12-03 试过 12 / 800 / 20 / 350，
    * 一格约 7.6px、弹回越过原位约 2.3px，用户觉得太弹；2026-12-04 用户要求在 6 / 400 / 24 / 110 基础上阻力小一点、
    * 上限加 2–3px：一格 2.5 → 3.7px，快速连滚最多 4.6 → 6.9px，弹回越过原位 0.2 → 0.5px）。
-   * `max` 不能大于后端 `BOUNCE_PAD`（src-tauri/src/window.rs）和前端 `PANEL_BOUNCE_PAD`：
-   * 回弹动画为“外部”时整个主面板往外弹，超出窗口留的余量会被裁掉。
    */
   "--list-stretch": { max: 9, stiffness: 200, damping: 21, kick: 150 },
 } as const;
@@ -61,7 +59,7 @@ export function useElasticEdge(
   /** 写到哪个变量上：滑块横向（STRETCH_CLASS），滚到头竖向（STRETCH_Y_CLASS）。 */
   stretchVar: StretchVar = "--edge-stretch",
 ) {
-  const on = useSettingsStore((s) => (s.settings?.bounce ?? "inner") !== "off");
+  const on = useSettingsStore((s) => s.settings?.bounce ?? true);
   const { max, stiffness, damping, kick: kickSpeed } = TUNING[stretchVar];
   const onRef = useRef(on);
   onRef.current = on;
@@ -176,7 +174,7 @@ function innerCanScroll(from: Element, root: Element, down: boolean): boolean {
 /**
  * 列表、页面滚到顶或底后还往外滚：`target`（加 STRETCH_Y_CLASS）往外带一下再弹回。
  * 返回的 `onWheel` 放在滚动区上。滑块上的滚轮调音量（已 preventDefault）、里面嵌套的列表还能滚时不算。
- * 设置“回弹动画”为关时不生效；内部 / 外部由调用处选 `target`（滚动区里的内容 / 整个面板）。
+ * 设置“回弹动画”为关时不生效。
  */
 export function useOverscrollBounce(target: RefObject<HTMLElement | null>) {
   const edge = useElasticEdge(target, "--list-stretch");

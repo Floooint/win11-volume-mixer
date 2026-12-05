@@ -20,7 +20,7 @@ use tauri_specta::Event;
 use crate::animation::{self, Generation, Motion};
 use crate::audio::{AudioService, AudioSnapshot, Command};
 use crate::config::{
-    Bounce, Config, PopupDirection, PopupStyle, Settings, ThemeMode, WIDTH_RANGE, WindowPolicy,
+    Config, PopupDirection, PopupStyle, Settings, ThemeMode, WIDTH_RANGE, WindowPolicy,
 };
 use crate::timing::{OpenTiming, TimingMark};
 use webview2_com::Microsoft::Web::WebView2::Win32::{
@@ -34,12 +34,6 @@ pub const MAIN: &str = "main";
 
 /// 窗口与任务栏之间的间距（物理像素，按 DPI 缩放前为 12 px）。
 const MARGIN: f64 = 12.0;
-
-/// 面板上下各留出的透明余量（逻辑像素），回弹动画为“外部”时列表滚到头面板往外回弹不被窗口裁掉。
-/// 与前端 `PANEL_BOUNCE_PAD`（src/hooks/use-fit-window-height.ts）一致，不能大于 `MARGIN`：
-/// 余量伸进窗口与任务栏、屏幕边缘之间的间距里，面板本身的位置不变。也不能小于列表回弹最多带出的距离
-/// （src/lib/elastic.ts 的 `TUNING`），否则回弹时面板被窗口裁掉。
-const BOUNCE_PAD: f64 = 11.0;
 
 /// 点击托盘图标时，窗口会先因失焦而隐藏，紧接着收到点击事件。
 /// 在这个时间窗口内的点击视为“关闭”，不再重新打开。
@@ -330,8 +324,6 @@ struct Panel {
     anchor: PanelAnchor,
     /// 面板高度（物理像素）。
     height: u32,
-    /// 面板上下的回弹余量（物理像素），见 `BOUNCE_PAD`。
-    pad: u32,
 }
 
 /// 窗口中可见的部分（面板），相对窗口左上角，物理像素。滑入 / 滑出按它计算，
@@ -791,7 +783,8 @@ fn disable_system_transitions<R: Runtime>(window: &WebviewWindow<R>) {
 
 /// 不让系统在主窗口顶部画标题栏。无边框窗口仍带 `WS_CAPTION`（tao 靠 `WM_NCCALCSIZE` 去掉标题栏占的区域），
 /// 激活状态改变（`WM_NCACTIVATE`，如打开、关闭设置窗口）时系统的默认处理会把标题栏画到窗口顶部。
-/// 窗口里面板以外是透明的，回弹动画为“外部”时面板上方留有余量，标题栏就从那里露出来，收起再打开才消失。
+/// 窗口里面板以外是透明的，可见区域包含面板以外的部分时（原来回弹动画为“外部”时面板上方留有余量），
+/// 标题栏就从那里露出来，收起再打开才消失。
 /// `lParam` 为 -1 时系统不重绘非客户区；tao 处理这条消息时只看 `wParam`（窗口是否激活），不受影响。
 fn suppress_caption_paint<R: Runtime>(window: &WebviewWindow<R>) {
     use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
@@ -978,8 +971,6 @@ fn present<R: Runtime>(window: &WebviewWindow<R>, tray: Option<Rect>) {
         let (screen, work_area) = monitor_rects(monitor);
         (tray, screen, work_area, monitor.scale_factor())
     });
-    // 每次重新读取：新建的窗口在滑入期间才第一次调整面板（之前面板占满窗口，没有余量）。
-    let owner = window.clone();
     let place = move |size: PhysicalSize<u32>| {
         layout.map(|(tray, screen, work_area, scale)| {
             let (x, y) = position_near_tray(
@@ -990,7 +981,7 @@ fn present<R: Runtime>(window: &WebviewWindow<R>, tray: Option<Rect>) {
                 work_area,
                 scale,
             );
-            PhysicalPosition::new(x.round() as i32, y.round() as i32 + pad_shift(&owner))
+            PhysicalPosition::new(x.round() as i32, y.round() as i32)
         })
     };
     let size = window.outer_size().unwrap_or_default();
@@ -1338,21 +1329,14 @@ fn try_fit_height<R: Runtime>(window: &WebviewWindow<R>, content: f64) -> tauri:
     let panel_height = fitted_height(content, scale, screen.height, work_area.height, limits);
     let anchor = current_anchor(tray, &monitor);
     let fit = WindowFit { anchor };
-    // 回弹动画为“外部”时整个面板会往外弹，才留余量；其他档位窗口与面板一样高，上下点击照常穿透。
-    let outer = window.state::<Config>().read(|s| s.bounce) == Bounce::Outer;
-    let pad = if outer {
-        (BOUNCE_PAD * scale).round() as u32
-    } else {
-        0
-    };
-    // 窗口固定为面板的最大高度，加上下的回弹余量。
+    // 窗口固定为面板的最大高度。
     let height = fitted_height(
         f64::INFINITY,
         scale,
         screen.height,
         work_area.height,
         limits,
-    ) + 2 * pad;
+    );
     // `set_size` 设置的是内容区尺寸，而 `outer_size` 含边框。若用读回的外框宽度去设置，
     // 每次调整都会多出边框宽度，窗口越来越宽。因此宽度始终使用配置中的固定值。
     let width = (logical_width(window) * scale).round() as u32;
@@ -1362,7 +1346,6 @@ fn try_fit_height<R: Runtime>(window: &WebviewWindow<R>, content: f64) -> tauri:
         *panel = Panel {
             anchor,
             height: panel_height,
-            pad,
         };
     }
 
@@ -1386,7 +1369,6 @@ fn try_fit_height<R: Runtime>(window: &WebviewWindow<R>, content: f64) -> tauri:
         Panel {
             anchor,
             height: shown,
-            pad,
         },
         width,
         height,
@@ -1396,7 +1378,6 @@ fn try_fit_height<R: Runtime>(window: &WebviewWindow<R>, content: f64) -> tauri:
         let panel = Panel {
             anchor,
             height: panel_height,
-            pad,
         };
         std::thread::spawn(move || {
             std::thread::sleep(animation::RESIZE.duration + REGION_SHRINK_SLACK);
@@ -1450,8 +1431,7 @@ fn set_panel_region(hwnd: isize, panel: Panel, width: u32, window_height: u32) {
     use windows::Win32::Foundation::HWND;
     use windows::Win32::Graphics::Gdi::{CreateRectRgn, DeleteObject, HGDIOBJ, SetWindowRgn};
     let window_height = window_height as i32;
-    // 连同上下的回弹余量（透明）。
-    let height = (panel.height as i32 + 1 + 2 * panel.pad as i32).min(window_height);
+    let height = (panel.height as i32 + 1).min(window_height);
     let (top, bottom) = match panel.anchor {
         PanelAnchor::Top => (0, height),
         PanelAnchor::Bottom | PanelAnchor::Fill => (window_height - height, window_height),
@@ -1479,17 +1459,16 @@ fn visible_part<R: Runtime, M: Manager<R>>(manager: &M, size: PhysicalSize<u32>)
         .lock()
         .map(|p| *p)
         .unwrap_or_default();
-    let pad = panel.pad as i32;
-    let panel_height = (panel.height as i32).min(height - 2 * pad);
+    let panel_height = (panel.height as i32).min(height);
     match panel.anchor {
         PanelAnchor::Fill => Visible::whole((width, height)),
         PanelAnchor::Bottom => Visible {
-            top: height - pad - panel_height,
+            top: height - panel_height,
             width,
             height: panel_height,
         },
         PanelAnchor::Top => Visible {
-            top: pad,
+            top: 0,
             width,
             height: panel_height,
         },
@@ -1642,23 +1621,8 @@ fn target_near_tray<R: Runtime>(
     );
     Ok(Some(PhysicalPosition::new(
         x.round() as i32,
-        y.round() as i32 + pad_shift(window),
+        y.round() as i32,
     )))
-}
-
-/// 按面板贴着的边把窗口往外移出回弹余量（`BOUNCE_PAD`），面板本身仍按 `position_near_tray` 贴近托盘：
-/// 窗口比面板高出上下两段余量，贴底时窗口下移一段，贴顶时上移一段。
-fn pad_shift<R: Runtime, M: Manager<R>>(manager: &M) -> i32 {
-    let panel = state_of(manager)
-        .panel
-        .lock()
-        .map(|p| *p)
-        .unwrap_or_default();
-    match panel.anchor {
-        PanelAnchor::Bottom => panel.pad as i32,
-        PanelAnchor::Top => -(panel.pad as i32),
-        PanelAnchor::Fill => 0,
-    }
 }
 
 pub fn pin_mode<R: Runtime, M: Manager<R>>(manager: &M) -> PinMode {

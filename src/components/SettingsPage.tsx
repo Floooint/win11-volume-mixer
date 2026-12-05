@@ -79,7 +79,6 @@ import {
   type PopupDirection,
   type PopupSpeed,
   type PanelDrag,
-  type Bounce,
   type PopupStyle,
   type SavedApp,
   type Settings_Serialize as Settings,
@@ -502,12 +501,6 @@ const POPUP_DIRECTIONS: SelectOption<PopupDirection>[] = [
   { value: "fromTop", label: t.settings.popupDirections.fromTop, icon: ArrowDown },
   { value: "fromLeft", label: t.settings.popupDirections.fromLeft, icon: ArrowRight },
   { value: "fromRight", label: t.settings.popupDirections.fromRight, icon: ArrowLeft },
-];
-
-const BOUNCES: SelectOption<Bounce>[] = [
-  { value: "off", label: t.settings.bounces.off, icon: CircleOff },
-  { value: "inner", label: t.settings.bounces.inner, icon: FoldVertical },
-  { value: "outer", label: t.settings.bounces.outer, icon: UnfoldVertical },
 ];
 
 const PANEL_DRAGS: SelectOption<PanelDrag>[] = [
@@ -1149,12 +1142,9 @@ export function SettingsPage({
   const pageChanged =
     !!settings && !!defaults && !!pageDefaults?.keys.some((key) => settings[key] !== defaults[key]);
   const [confirmingReset, setConfirmingReset] = useState(false);
-  // 页面滚到顶或底后还往外滚：内部为右侧内容在滚动区里弹，外部为整个窗口内容（含标题栏）弹。
-  // 只有回弹的元素带平移：带 translate 的元素会成为 fixed 子元素（确认框）的定位基准。
-  const bounce = settings?.bounce ?? "inner";
-  const rootRef = useRef<HTMLDivElement>(null);
+  // 页面滚到顶或底后还往外滚：右侧内容在滚动区里弹。
   const pageRef = useRef<HTMLDivElement>(null);
-  const onPageWheel = useOverscrollBounce(bounce === "outer" ? rootRef : pageRef);
+  const onPageWheel = useOverscrollBounce(pageRef);
   /** 把本页的设置恢复为默认值，一次保存。 */
   const resetPage = () => {
     setConfirmingReset(false);
@@ -1340,10 +1330,9 @@ export function SettingsPage({
                 isDefault={isDefault("bounce")}
                 onReset={() => reset("bounce")}
               >
-                <NotchSlider
+                <Switch
                   label={t.settings.bounce}
-                  value={s.bounce}
-                  options={BOUNCES}
+                  checked={s.bounce}
                   onChange={(bounce) => save({ bounce })}
                 />
               </SettingRow>
@@ -1903,8 +1892,7 @@ export function SettingsPage({
   };
 
   return (
-    // 外部回弹时整页平移，由外层的 <main>（App.tsx 的 WindowShell，overflow-hidden）裁掉，窗口不出现滚动条。
-    <div ref={rootRef} className={cn("relative flex h-full flex-col", bounce === "outer" && STRETCH_Y_CLASS)}>
+    <div className="relative flex h-full flex-col">
       {/* 按住标题栏空白处可以拖动窗口（子元素要各自标上才算）。 */}
       <header
         data-tauri-drag-region
@@ -1994,7 +1982,7 @@ export function SettingsPage({
           >
             <div
               ref={pageRef}
-              className={cn("flex min-w-0 flex-col pr-2 pb-4 pl-3", bounce === "inner" && STRETCH_Y_CLASS)}
+              className={cn("flex min-w-0 flex-col pr-2 pb-4 pl-3", STRETCH_Y_CLASS)}
             >
               {settings && content(settings)}
               {error && <p className="mt-2 px-1 text-xs text-destructive">{error}</p>}

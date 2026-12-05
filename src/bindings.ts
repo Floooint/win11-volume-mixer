@@ -227,15 +227,6 @@ export type AudioSnapshot = {
 /**  设备切换或需要整体重建时推送完整状态。 */
 export type AudioSnapshotEvent = AudioSnapshot;
 
-/**  回弹动画：滑块到头还往外调、点击或滚轮调节时的回弹，以及列表、页面滚到头后继续滚动时的回弹。 */
-export type Bounce = 
-/**  都不回弹。 */
-"off" | 
-/**  滚到头时只有滚动区里的内容弹；滑块照常回弹。 */
-"inner" | 
-/**  滚到头时整个主面板 / 设置窗口内容弹（主窗口上下多留透明余量，见 `window::BOUNCE_PAD`）；滑块照常回弹。 */
-"outer";
-
 /**
  *  主面板的圆角风格。每一档里面板、卡片、应用行、按钮的圆角分别设定（见 src/index.css），
  *  不让用户自由调数值：套在一起的控件内外圆角要对得上，任意数值很难都好看。
@@ -562,7 +553,11 @@ export type Settings_Deserialize = {
 	sliderFollowCorners?: boolean,
 	/**  按住音量滑块时拖柄稍微缩小，松手后回弹放大。 */
 	sliderPressMorph?: boolean,
-	bounce?: Bounce,
+	/**
+	 *  回弹动画：滑块到头还往外调、点击或滚轮调节时的回弹，以及列表、页面滚到头后继续滚动时
+	 *  滚动区里的内容回弹。
+	 */
+	bounce?: boolean,
 	motion?: MotionLevel,
 	textOverflow?: TextOverflow,
 	/**  置顶的应用，按显示顺序排列（可拖拽调整）。 */
@@ -718,7 +713,11 @@ export type Settings_Serialize = {
 	sliderFollowCorners: boolean,
 	/**  按住音量滑块时拖柄稍微缩小，松手后回弹放大。 */
 	sliderPressMorph: boolean,
-	bounce: Bounce,
+	/**
+	 *  回弹动画：滑块到头还往外调、点击或滚轮调节时的回弹，以及列表、页面滚到头后继续滚动时
+	 *  滚动区里的内容回弹。
+	 */
+	bounce: boolean,
 	motion: MotionLevel,
 	textOverflow: TextOverflow,
 	/**  置顶的应用，按显示顺序排列（可拖拽调整）。 */

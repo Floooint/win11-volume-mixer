@@ -52,11 +52,7 @@ import { PlayingIcon } from "@/components/PlayingIcon";
 import { UndoToast } from "@/components/UndoToast";
 import { VolumeRow } from "@/components/VolumeRow";
 import { type DragState, type DropTarget, sameTarget, useAppDrag } from "@/hooks/use-app-drag";
-import {
-  announceHeightAnimation,
-  PANEL_BOUNCE_PAD,
-  useFitWindowHeight,
-} from "@/hooks/use-fit-window-height";
+import { announceHeightAnimation, useFitWindowHeight } from "@/hooks/use-fit-window-height";
 import { type MenuItem, menuData, onMenuAction } from "@/lib/context-menu";
 import { closeAppDetails, closeAppDetailsOnPointerDown, toggleAppDetails } from "@/lib/app-details";
 import { STRETCH_Y_CLASS, useOverscrollBounce } from "@/lib/elastic";
@@ -1578,10 +1574,8 @@ export function MainPage({ onOpenSettings }: { onOpenSettings: () => void }) {
   const contentRef = useRef<HTMLDivElement>(null);
   useFitWindowHeight(rootRef, scrollRef, contentRef);
 
-  // 列表滚到顶或底后还往外滚：内部为列表在滚动区里弹，外部为整个面板弹（窗口上下留有余量，
-  // 见 PANEL_BOUNCE_PAD）。只有回弹的元素带平移：带 translate 的元素会成为 fixed 子元素的定位基准。
-  const bounce = useSettingsStore((s) => s.settings?.bounce ?? "inner");
-  const onListWheel = useOverscrollBounce(bounce === "outer" ? rootRef : contentRef);
+  // 列表滚到顶或底后还往外滚：列表在滚动区里弹。
+  const onListWheel = useOverscrollBounce(contentRef);
 
   // 倒序时列表可滚动，默认停在底部，先看到正在播放的应用。
   const loaded = snapshot !== null;
@@ -1593,10 +1587,7 @@ export function MainPage({ onOpenSettings }: { onOpenSettings: () => void }) {
   return (
     // 外层占满窗口，面板贴着底边或顶边，高度由 useFitWindowHeight 设置；窗口里面板以外的部分透明、
     // 点击穿透（见 src-tauri/src/window.rs 的 fit_height）。面板自己画底色、圆角和边框。
-    <div
-      className="flex h-full flex-col justify-end"
-      style={bounce === "outer" ? { paddingBlock: PANEL_BOUNCE_PAD } : undefined}
-    >
+    <div className="flex h-full flex-col justify-end">
       <div
         ref={rootRef}
         data-panel
@@ -1605,10 +1596,7 @@ export function MainPage({ onOpenSettings }: { onOpenSettings: () => void }) {
         style={{
           minHeight: `min(max(160px, ${(window.screen.height * minHeightPercent) / 100}px), 100%)`,
         }}
-        className={cn(
-          "relative flex h-full max-h-full flex-col overflow-hidden rounded-panel border border-border bg-background",
-          bounce === "outer" && STRETCH_Y_CLASS,
-        )}
+        className="relative flex h-full max-h-full flex-col overflow-hidden rounded-panel border border-border bg-background"
       >
         {/* 标题和按钮都隐藏时不显示标题栏，只留出上边距。 */}
         {showTitle || hasHeaderButtons ? (
@@ -1699,7 +1687,7 @@ export function MainPage({ onOpenSettings }: { onOpenSettings: () => void }) {
         >
           <div
             ref={contentRef}
-            className={cn(device && masterAtBottom ? "pb-2" : "pb-3", bounce === "inner" && STRETCH_Y_CLASS)}
+            className={cn(device && masterAtBottom ? "pb-2" : "pb-3", STRETCH_Y_CLASS)}
           >
             {snapshot === null && loadError ? (
               <EmptyState

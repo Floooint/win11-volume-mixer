@@ -33,7 +33,7 @@ export function useSliderSpring(
   initial: number,
   edge: ReturnType<typeof useElasticEdge>,
 ) {
-  const on = useSettingsStore((s) => (s.settings?.bounce ?? "inner") !== "off");
+  const on = useSettingsStore((s) => s.settings?.bounce ?? true);
   const shown = useRef(initial);
   const speed = useRef(0);
   const target = useRef(initial);
