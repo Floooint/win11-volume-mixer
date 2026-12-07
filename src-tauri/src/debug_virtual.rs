@@ -55,6 +55,7 @@ impl Virtual {
             },
             active: false,
             session_count: 1,
+            other_outputs: Vec::new(),
         }));
         snapshot.outputs = self.decorate_outputs(snapshot.outputs);
         snapshot

@@ -169,6 +169,8 @@ export type AppAudio = {
 	/**  是否有会话正在播放。 */
 	active: boolean,
 	sessionCount: number,
+	/**  应用在默认设备以外的哪些输出设备上播放（给应用另选了输出设备时），按标识排序。都在默认设备上时为空。 */
+	otherOutputs: string[],
 };
 
 /**  浮窗显示的内容。 */

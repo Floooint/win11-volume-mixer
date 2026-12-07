@@ -10,6 +10,8 @@ pub struct SessionData<'a> {
     pub app: &'a AppInfo,
     pub volume: VolumeState,
     pub active: bool,
+    /// 会话不在默认设备上时为所在设备的标识。
+    pub other_output: Option<&'a str>,
 }
 
 /// 聚合规则：音量取各会话最大值；所有会话都静音才算静音；任一会话活跃即活跃。
@@ -28,14 +30,23 @@ pub fn aggregate<'a>(sessions: impl IntoIterator<Item = SessionData<'a>>) -> Vec
             },
             active: false,
             session_count: 0,
+            other_outputs: Vec::new(),
         });
         app.volume.volume = app.volume.volume.max(session.volume.volume);
         app.volume.muted &= session.volume.muted;
         app.active |= session.active;
         app.session_count += 1;
+        if let Some(id) = session.other_output
+            && !app.other_outputs.iter().any(|o| o == id)
+        {
+            app.other_outputs.push(id.to_owned());
+        }
     }
 
     let mut apps: Vec<_> = apps.into_values().collect();
+    for app in &mut apps {
+        app.other_outputs.sort();
+    }
     apps.sort_by(|a, b| {
         b.active
             .cmp(&a.active)
@@ -136,7 +147,28 @@ mod tests {
             app,
             volume: vol(volume, muted),
             active,
+            other_output: None,
         }
+    }
+
+    #[test]
+    fn 记下默认设备以外的输出设备() {
+        let discord = info("discord", "Discord");
+        let on = |device| SessionData {
+            other_output: Some(device),
+            ..session(&discord, 1.0, false, true)
+        };
+        let apps = aggregate([
+            on("headset"),
+            session(&discord, 1.0, false, false),
+            on("cable"),
+            on("headset"),
+        ]);
+        assert_eq!(apps[0].other_outputs, ["cable", "headset"], "去重并排序");
+
+        let edge = info("edge", "Edge");
+        let apps = aggregate([session(&edge, 1.0, false, true)]);
+        assert!(apps[0].other_outputs.is_empty());
     }
 
     #[test]

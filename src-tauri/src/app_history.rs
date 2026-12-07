@@ -367,6 +367,7 @@ mod tests {
             },
             active: false,
             session_count: 1,
+            other_outputs: Vec::new(),
         }
     }
 

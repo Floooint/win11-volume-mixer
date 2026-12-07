@@ -671,6 +671,23 @@ function canRemember(appId: string) {
   return !appId.startsWith("pid:");
 }
 
+/**
+ * 应用在默认设备以外播放时，所在设备的名称（用户起的名称优先），用“、”连接；都在默认设备上时为空。
+ * 返回字符串，行组件只在名称变化时重新渲染。
+ */
+function useOtherOutputNames(ids: string[]) {
+  const outputs = useAudioStore((s) => s.snapshot?.outputs);
+  const outputAliases = useSettingsStore((s) => s.settings?.outputAliases ?? NO_OUTPUT_ALIASES);
+  return ids
+    .map(
+      (id) =>
+        outputAliases.find((a) => a.id === id)?.alias ??
+        outputs?.find((o) => o.id === id)?.name ??
+        t.names.unknownDevice,
+    )
+    .join("、");
+}
+
 /** 列表中一个应用所在的位置，决定右键菜单和拖动手柄。 */
 type Placement = { kind: "pinned" } | { kind: "group"; group: AppGroup } | { kind: "list" };
 const PINNED: Placement = { kind: "pinned" };
@@ -725,6 +742,7 @@ const AppItem = memo(function AppItem({
   const remember = canRemember(app.appId);
   const inGroup = placement.kind === "group";
   const name = alias ?? app.name;
+  const otherOutputs = useOtherOutputNames(app.otherOutputs);
   const startDrag = (e: React.PointerEvent) => onDragStart(app.appId, name, placement.kind, e);
 
   const groupMenu: MenuItem = {
@@ -807,7 +825,12 @@ const AppItem = memo(function AppItem({
       <VolumeRow
         name={name}
         detail={
-          app.sessionCount > 1 ? fmt(t.common.soundCount, { count: app.sessionCount }) : undefined
+          [
+            otherOutputs && fmt(t.common.outputTo, { name: otherOutputs }),
+            app.sessionCount > 1 && fmt(t.common.soundCount, { count: app.sessionCount }),
+          ]
+            .filter(Boolean)
+            .join(" · ") || undefined
         }
         // 键盘：滑块上按 Enter 与点击这一行相同。
         onEnter={(row) => {

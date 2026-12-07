@@ -31,6 +31,7 @@
     "delete": "删除",
     "retry": "重试",
     "soundCount": "{count} 个声音",
+    "outputTo": "输出到 {name}",
     "appCount": "{count} 个应用",
     "seconds": "秒",
     "milliseconds": "毫秒",

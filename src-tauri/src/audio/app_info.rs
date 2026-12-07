@@ -35,7 +35,7 @@ pub struct AppInfo {
 }
 
 pub fn resolve(control: &IAudioSessionControl2) -> AppInfo {
-    if unsafe { control.IsSystemSoundsSession() } == S_OK {
+    if is_system_sounds(control) {
         return AppInfo {
             app_id: SYSTEM_APP_ID.into(),
             name: crate::strings::t().names.system_sounds.clone(),
@@ -53,6 +53,10 @@ pub fn resolve(control: &IAudioSessionControl2) -> AppInfo {
         .filter(|name| !name.is_empty() && !name.starts_with('@'));
 
     from_process(pid, display_name)
+}
+
+pub fn is_system_sounds(control: &IAudioSessionControl2) -> bool {
+    (unsafe { control.IsSystemSoundsSession() }) == S_OK
 }
 
 /// 进程所属应用的 AppId，规则与 `from_process` 相同：打包应用为包系列名，否则为小写的 exe 路径，

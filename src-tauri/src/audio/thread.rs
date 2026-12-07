@@ -8,8 +8,8 @@ use std::time::{Duration, Instant};
 
 use tokio::sync::oneshot;
 use windows::Win32::Media::Audio::{
-    IAudioSessionControl2, IAudioSessionEnumerator, IAudioSessionNotification, IMMDeviceEnumerator,
-    IMMNotificationClient, MMDeviceEnumerator,
+    IAudioSessionControl2, IAudioSessionEnumerator, IMMDeviceEnumerator, IMMNotificationClient,
+    MMDeviceEnumerator,
 };
 use windows::Win32::System::Com::{
     CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
@@ -18,9 +18,9 @@ use windows_core::Interface;
 
 use super::aggregate::{self, SessionData};
 use super::app_info;
-use super::device::{Device, DeviceNotifier};
+use super::device::{self as device, Device, DeviceNotifier, SessionSource};
 use super::outputs;
-use super::session::{self, SessionNotifier, TrackedSession};
+use super::session::{self, TrackedSession};
 use super::types::{AudioSnapshot, DeviceInfo, OutputDevice, OutputRole, VolumeState};
 use super::{Command, MasterStatus, Msg, Reply, Update};
 use crate::error::{AppError, AppResult, ErrorCode};
@@ -118,8 +118,9 @@ struct State {
     device: Option<Device>,
     /// 输出设备列表，设备变化时重新读取。
     outputs: Vec<OutputDevice>,
-    session_notifier: Option<IAudioSessionNotification>,
-    /// 以会话实例标识为键。
+    /// 所有可用输出设备上的会话来源。没有默认设备时为空。
+    sources: Vec<SessionSource>,
+    /// 以会话实例标识为键，包括默认设备以外的设备上的会话。
     sessions: HashMap<String, TrackedSession>,
     /// 最近一次推送或返回给前端的状态，用于计算差异。
     last: AudioSnapshot,
@@ -148,7 +149,7 @@ impl State {
             device_notifier,
             device: None,
             outputs: Vec::new(),
-            session_notifier: None,
+            sources: Vec::new(),
             sessions: HashMap::new(),
             last: AudioSnapshot {
                 device: None,
@@ -256,7 +257,14 @@ impl State {
             }
             // 之前打开设备失败（如开机时音频服务还没就绪），设备变化时重试。
             Msg::OutputsChanged if self.device.is_none() => self.rebuild_device(),
-            Msg::OutputsChanged | Msg::DeviceRenamed { .. } => {
+            // 设备增减时，会话来源也要跟着增减。
+            Msg::OutputsChanged => {
+                self.refresh_outputs();
+                let result = self.sync_sources().and_then(|()| self.refresh_sessions());
+                self.log_err(result);
+                self.mark_dirty(false);
+            }
+            Msg::DeviceRenamed { .. } => {
                 self.refresh_outputs();
                 self.mark_dirty(false);
             }
@@ -497,6 +505,8 @@ impl State {
                 app: &session.app,
                 volume,
                 active: session.is_active(),
+                other_output: (session.device_id != device.id)
+                    .then_some(session.device_id.as_str()),
             })
         }));
         AudioSnapshot {
@@ -518,16 +528,32 @@ impl State {
 
     fn open_device(&mut self) -> windows_core::Result<()> {
         self.device = Device::open_default(&self.enumerator, &self.tx)?;
-        if let Some(device) = &self.device {
-            let notifier: IAudioSessionNotification = SessionNotifier {
-                tx: self.tx.clone(),
-            }
-            .into();
-            unsafe { device.sessions.RegisterSessionNotification(&notifier)? };
-            self.session_notifier = Some(notifier);
-        }
+        self.sync_sources()?;
         // 注册新会话通知后必须枚举一次，通知才会开始触发。
         self.refresh_sessions()
+    }
+
+    /// 让会话来源与当前可用的输出设备一致：为新设备注册新会话通知，去掉已断开的设备。
+    /// 之后需要调用 `refresh_sessions`。
+    fn sync_sources(&mut self) -> windows_core::Result<()> {
+        if self.device.is_none() {
+            self.sources.clear();
+            return Ok(());
+        }
+        let outputs = device::active_outputs(&self.enumerator)?;
+        self.sources
+            .retain(|s| outputs.iter().any(|(id, _)| *id == s.device_id));
+        for (id, output) in outputs {
+            if self.sources.iter().any(|s| s.device_id == id) {
+                continue;
+            }
+            // 单个设备失败（通常是刚好被拔出）不影响其他设备。
+            match SessionSource::open(&output, id, &self.tx) {
+                Ok(source) => self.sources.push(source),
+                Err(e) => eprintln!("[audio] 无法读取输出设备上的会话：{e}"),
+            }
+        }
+        Ok(())
     }
 
     fn rebuild_device(&mut self) {
@@ -564,23 +590,48 @@ impl State {
 
     fn close_device(&mut self) {
         self.sessions.clear();
-        if let (Some(device), Some(notifier)) = (&self.device, &self.session_notifier) {
-            let _ = unsafe { device.sessions.UnregisterSessionNotification(notifier) };
-        }
-        self.session_notifier = None;
+        self.sources.clear();
         self.device = None;
     }
 
-    /// 重新枚举会话：为新会话注册回调，移除已消失的会话。
+    /// 重新枚举所有输出设备上的会话：为新会话注册回调，移除已消失的会话。
+    /// 单个设备枚举失败时保留它上面已跟踪的会话，只返回第一个错误。
     fn refresh_sessions(&mut self) -> windows_core::Result<()> {
-        let Some(device) = &self.device else {
+        let Some(default_id) = self.device.as_ref().map(|d| d.id.clone()) else {
             self.sessions.clear();
             return Ok(());
         };
-        let list = unsafe { device.sessions.GetSessionEnumerator()? };
-        let count = unsafe { list.GetCount()? };
-
         let mut seen = HashSet::new();
+        let mut first_error = None;
+        for i in 0..self.sources.len() {
+            let device_id = self.sources[i].device_id.clone();
+            let result = self.refresh_source(i, device_id != default_id, &mut seen);
+            if let Err(e) = result {
+                self.sessions
+                    .iter()
+                    .filter(|(_, s)| s.device_id == device_id)
+                    .for_each(|(id, _)| {
+                        seen.insert(id.clone());
+                    });
+                first_error.get_or_insert(e);
+            }
+        }
+        self.sessions.retain(|id, _| seen.contains(id));
+        first_error.map_or(Ok(()), Err)
+    }
+
+    /// 枚举第 `index` 个会话来源，把看到的会话记入 `seen`。系统声音始终跟随默认设备，其他设备上的
+    /// 系统声音会话（`skip_system`）不显示，否则每个设备都会多出一个系统声音。
+    fn refresh_source(
+        &mut self,
+        index: usize,
+        skip_system: bool,
+        seen: &mut HashSet<String>,
+    ) -> windows_core::Result<()> {
+        let source = &self.sources[index];
+        let list = unsafe { source.sessions.GetSessionEnumerator()? };
+        let count = unsafe { list.GetCount()? };
+        let device_id = source.device_id.clone();
         for i in 0..count {
             // 单个会话读取失败（通常是刚好退出）只跳过它，不影响其他会话的跟踪和清理。
             let (control, id) = match read_session(&list, i) {
@@ -591,18 +642,20 @@ impl State {
                     continue;
                 }
             };
+            if skip_system && app_info::is_system_sounds(&control) {
+                continue;
+            }
             seen.insert(id.clone());
             if self.sessions.contains_key(&id) {
                 continue;
             }
-            match TrackedSession::new(control, id.clone(), &self.tx) {
+            match TrackedSession::new(control, id.clone(), device_id.clone(), &self.tx) {
                 Ok(tracked) => {
                     self.sessions.insert(id, tracked);
                 }
                 Err(e) => eprintln!("[audio] 无法跟踪会话：{e}"),
             }
         }
-        self.sessions.retain(|id, _| seen.contains(id));
         Ok(())
     }
 

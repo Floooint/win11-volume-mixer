@@ -52,6 +52,7 @@ function stoppedApp(info: Pick<AppAudio, "appId" | "name"> & Partial<AppAudio>):
     volume: { volume: 1, muted: false },
     active: false,
     sessionCount: 0,
+    otherOutputs: [],
   };
 }
 

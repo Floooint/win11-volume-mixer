@@ -36,6 +36,8 @@ pub struct AppAudio {
     /// 是否有会话正在播放。
     pub active: bool,
     pub session_count: u32,
+    /// 应用在默认设备以外的哪些输出设备上播放（给应用另选了输出设备时），按标识排序。都在默认设备上时为空。
+    pub other_outputs: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]

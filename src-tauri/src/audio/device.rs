@@ -1,4 +1,4 @@
-//! 默认输出设备、系统总音量，以及设备变化通知。
+//! 默认输出设备、系统总音量，各输出设备上的会话来源，以及设备变化通知。
 
 use std::sync::mpsc::Sender;
 
@@ -8,20 +8,20 @@ use windows::Win32::Media::Audio::Endpoints::{
     IAudioEndpointVolume, IAudioEndpointVolumeCallback, IAudioEndpointVolumeCallback_Impl,
 };
 use windows::Win32::Media::Audio::{
-    AUDIO_VOLUME_NOTIFICATION_DATA, DEVICE_STATE, EDataFlow, ERole, IAudioSessionManager2,
-    IMMDevice, IMMDeviceEnumerator, IMMNotificationClient, IMMNotificationClient_Impl,
-    eCommunications, eConsole, eRender,
+    AUDIO_VOLUME_NOTIFICATION_DATA, DEVICE_STATE, DEVICE_STATE_ACTIVE, EDataFlow, ERole,
+    IAudioSessionManager2, IAudioSessionNotification, IMMDevice, IMMDeviceEnumerator,
+    IMMNotificationClient, IMMNotificationClient_Impl, eCommunications, eConsole, eRender,
 };
 use windows::Win32::System::Com::{CLSCTX_ALL, STGM_READ};
 use windows_core::{PCWSTR, Result, implement};
 
+use super::session::SessionNotifier;
 use super::types::VolumeState;
 use super::{EVENT_CONTEXT, Msg, take_pwstr};
 
 pub struct Device {
     pub id: String,
     pub name: String,
-    pub sessions: IAudioSessionManager2,
     endpoint: IAudioEndpointVolume,
     volume_callback: IAudioEndpointVolumeCallback,
 }
@@ -42,7 +42,6 @@ impl Device {
         let name = friendly_name(&device)
             .unwrap_or_else(|_| crate::strings::t().names.unknown_device.clone());
         let endpoint: IAudioEndpointVolume = unsafe { device.Activate(CLSCTX_ALL, None)? };
-        let sessions: IAudioSessionManager2 = unsafe { device.Activate(CLSCTX_ALL, None)? };
 
         let volume_callback: IAudioEndpointVolumeCallback =
             VolumeCallback { tx: tx.clone() }.into();
@@ -51,7 +50,6 @@ impl Device {
         Ok(Some(Self {
             id,
             name,
-            sessions,
             endpoint,
             volume_callback,
         }))
@@ -85,6 +83,47 @@ impl Drop for Device {
                 .UnregisterControlChangeNotify(&self.volume_callback)
         };
     }
+}
+
+/// 一个输出设备上的会话及新会话通知。除了默认设备，给应用另选了输出设备（系统设置或应用自己选的）时，
+/// 应用的会话在那个设备上，也要从这里列出。
+pub struct SessionSource {
+    pub device_id: String,
+    pub sessions: IAudioSessionManager2,
+    notifier: IAudioSessionNotification,
+}
+
+impl SessionSource {
+    /// 注册新会话通知后，必须调用一次 `GetSessionEnumerator`，通知才会开始触发。
+    pub fn open(device: &IMMDevice, device_id: String, tx: &Sender<Msg>) -> Result<Self> {
+        let sessions: IAudioSessionManager2 = unsafe { device.Activate(CLSCTX_ALL, None)? };
+        let notifier: IAudioSessionNotification = SessionNotifier { tx: tx.clone() }.into();
+        unsafe { sessions.RegisterSessionNotification(&notifier)? };
+        Ok(Self {
+            device_id,
+            sessions,
+            notifier,
+        })
+    }
+}
+
+impl Drop for SessionSource {
+    fn drop(&mut self) {
+        let _ = unsafe { self.sessions.UnregisterSessionNotification(&self.notifier) };
+    }
+}
+
+/// 所有可用的输出设备（不含已断开、已禁用的）及其标识。单个设备读取失败（通常是刚好被拔出）只跳过它。
+pub fn active_outputs(enumerator: &IMMDeviceEnumerator) -> Result<Vec<(String, IMMDevice)>> {
+    let collection = unsafe { enumerator.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE)? };
+    let count = unsafe { collection.GetCount()? };
+    Ok((0..count)
+        .filter_map(|i| {
+            let device = unsafe { collection.Item(i) }.ok()?;
+            let id = unsafe { take_pwstr(device.GetId().ok()?) };
+            Some((id, device))
+        })
+        .collect())
 }
 
 pub fn friendly_name(device: &IMMDevice) -> Result<String> {

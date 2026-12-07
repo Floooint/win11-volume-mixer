@@ -16,6 +16,8 @@ use super::{EVENT_CONTEXT, Msg, take_pwstr};
 
 pub struct TrackedSession {
     pub app: AppInfo,
+    /// 会话所在的输出设备。
+    pub device_id: String,
     pub state: AudioSessionState,
     control: IAudioSessionControl2,
     volume: ISimpleAudioVolume,
@@ -26,6 +28,7 @@ impl TrackedSession {
     pub fn new(
         control: IAudioSessionControl2,
         session_id: String,
+        device_id: String,
         tx: &Sender<Msg>,
     ) -> Result<Self> {
         let volume: ISimpleAudioVolume = control.cast()?;
@@ -48,6 +51,7 @@ impl TrackedSession {
 
         Ok(Self {
             app,
+            device_id,
             state,
             control,
             volume,
