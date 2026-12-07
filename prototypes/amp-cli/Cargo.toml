@@ -1,0 +1,24 @@
+[package]
+name = "amp-cli"
+version = "0.1.0"
+edition = "2024"
+description = "增幅器原型：用进程回环录下单个应用的声音，放大、限幅后播放"
+publish = false
+
+[dependencies.windows]
+version = "0.62"
+features = [
+  "Win32_Foundation",
+  "Win32_Media_Audio",
+  "Win32_Media_Multimedia",
+  "Win32_Security",
+  "Win32_System_Com",
+  "Win32_System_Com_StructuredStorage",
+  "Win32_System_Performance",
+  "Win32_System_ProcessStatus",
+  "Win32_System_Threading",
+  "Win32_System_Variant",
+]
+
+[dependencies.windows-core]
+version = "0.62"
