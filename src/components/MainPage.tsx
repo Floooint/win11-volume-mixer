@@ -50,6 +50,7 @@ import { BUTTON_STYLES, FavoriteIcon, OutputPicker, SelectionPill } from "@/comp
 import { OverflowText } from "@/components/OverflowText";
 import { PlayingIcon } from "@/components/PlayingIcon";
 import { UndoToast } from "@/components/UndoToast";
+import { BoostBar } from "@/components/BoostBar";
 import { VolumeRow } from "@/components/VolumeRow";
 import { type DragState, type DropTarget, sameTarget, useAppDrag } from "@/hooks/use-app-drag";
 import { announceHeightAnimation, useFitWindowHeight } from "@/hooks/use-fit-window-height";
@@ -58,7 +59,7 @@ import { closeAppDetails, closeAppDetailsOnPointerDown, toggleAppDetails } from 
 import { STRETCH_Y_CLASS, useOverscrollBounce } from "@/lib/elastic";
 import { cn } from "@/lib/utils";
 import { useAudioStore } from "@/stores/audio";
-import { useSettingsStore } from "@/stores/settings";
+import { AMP_BOOST_MIN, ampBoostMax, useSettingsStore } from "@/stores/settings";
 import { fmt, t } from "@/lib/strings";
 
 const PIN_MODES: Record<PinMode, { next: PinMode; label: string }> = {
@@ -226,6 +227,13 @@ function MasterSection({
   const buttonStyle = useSettingsStore((s) => s.settings?.outputButtonStyle ?? "segmented");
   const compact = quick && buttonStyle === "compact";
   const hiddenOutputs = useSettingsStore((s) => s.settings?.hiddenOutputs ?? NO_OUTPUTS);
+  // 增幅器整体增幅模式下，总音量下方显示整体增幅条。
+  const overallBoost = useSettingsStore((s) =>
+    s.settings?.ampEnabled && s.settings.ampMode === "overall" ? s.settings.ampOverallBoost : null,
+  );
+  const boostMax = useSettingsStore((s) => (s.settings ? ampBoostMax(s.settings) : AMP_BOOST_MIN));
+  const previewAmpBoost = useSettingsStore((s) => s.previewAmpBoost);
+  const commitAmpBoost = useSettingsStore((s) => s.commitAmpBoost);
   const outputAliases = useSettingsStore((s) => s.settings?.outputAliases ?? NO_OUTPUT_ALIASES);
   const aliases = new Map(outputAliases.map((a) => [a.id, a.alias]));
   const deviceName = aliases.get(device.id) ?? device.name;
@@ -469,6 +477,17 @@ function MasterSection({
           onVolumeChange={onVolumeChange}
           onMuteChange={onMuteChange}
           onVolumeCommit={() => void commands.playVolumeFeedback()}
+          below={
+            overallBoost !== null && (
+              <BoostBar
+                label={t.amp.overallBoost}
+                value={overallBoost}
+                max={boostMax}
+                onChange={(v) => previewAmpBoost(null, v)}
+                onCommit={(v) => void commitAmpBoost(null, v)}
+              />
+            )
+          }
         />
       </div>
       {!atBottom && list}
@@ -739,6 +758,17 @@ const AppItem = memo(function AppItem({
   const setAppVolume = useAudioStore((s) => s.setAppVolume);
   const setAppMute = useAudioStore((s) => s.setAppMute);
   const setMemberVolume = useSettingsStore((s) => s.setMemberVolume);
+  // 增幅器单应用模式下的增幅（百分比），没加入增幅器时为 `undefined`。
+  // 系统声音不放大（见 src-tauri/src/audio/boost.rs），不出现加入增幅器的菜单。
+  const ampApps = useSettingsStore((s) =>
+    s.settings?.ampEnabled && s.settings.ampMode === "apps" && app.appId !== "system"
+      ? s.settings.ampApps
+      : null,
+  );
+  const boost = ampApps?.find((a) => a.appId === app.appId)?.boost;
+  const boostMax = useSettingsStore((s) => (s.settings ? ampBoostMax(s.settings) : AMP_BOOST_MIN));
+  const previewAmpBoost = useSettingsStore((s) => s.previewAmpBoost);
+  const commitAmpBoost = useSettingsStore((s) => s.commitAmpBoost);
   const remember = canRemember(app.appId);
   const inGroup = placement.kind === "group";
   const name = alias ?? app.name;
@@ -788,6 +818,12 @@ const AppItem = memo(function AppItem({
         remember && { separator: true },
         remember && { label: t.common.rename, action: `rename-app:${app.appId}` },
         remember && alias && { label: t.common.resetName, action: `reset-name:${app.appId}` },
+        remember && ampApps && { separator: true },
+        remember &&
+          ampApps &&
+          (boost === undefined
+            ? { label: t.amp.menuAdd, action: `amp-add:${app.appId}` }
+            : { label: t.amp.menuRemove, action: `amp-remove:${app.appId}` }),
         { separator: true },
         { label: t.main.manageAllApps, action: "open-apps" },
       ])}
@@ -873,6 +909,18 @@ const AppItem = memo(function AppItem({
             : undefined
         }
         onMuteChange={(m) => setAppMute(app.appId, m)}
+        below={
+          boost !== undefined && (
+            <BoostBar
+              label={fmt(t.amp.boostLabel, { name })}
+              value={boost}
+              max={boostMax}
+              onChange={(v) => previewAmpBoost(app.appId, v)}
+              onCommit={(v) => void commitAmpBoost(app.appId, v)}
+              valueOnHover
+            />
+          )
+        }
       />
     </motion.li>
   );
@@ -1365,6 +1413,8 @@ export function MainPage({ onOpenSettings }: { onOpenSettings: () => void }) {
   const pinApp = useSettingsStore((s) => s.pinApp);
   const unpinApp = useSettingsStore((s) => s.unpinApp);
   const hideApp = useSettingsStore((s) => s.hideApp);
+  const addAmpApp = useSettingsStore((s) => s.addAmpApp);
+  const removeAmpApp = useSettingsStore((s) => s.removeAmpApp);
   const createGroup = useSettingsStore((s) => s.createGroup);
   const addToGroup = useSettingsStore((s) => s.addToGroup);
   const removeFromGroup = useSettingsStore((s) => s.removeFromGroup);
@@ -1546,6 +1596,12 @@ export function MainPage({ onOpenSettings }: { onOpenSettings: () => void }) {
           case "open-apps":
             void commands.openSettingsWindow("apps");
             break;
+          case "amp-add":
+            void addAmpApp(savedOf(arg));
+            break;
+          case "amp-remove":
+            void removeAmpApp(arg);
+            break;
           case "reset-output-name":
             void renameOutput(savedOutput(arg), null);
             break;
@@ -1580,6 +1636,8 @@ export function MainPage({ onOpenSettings }: { onOpenSettings: () => void }) {
       deleteScene,
       renameOutput,
       setDefaultOutput,
+      addAmpApp,
+      removeAmpApp,
     ],
   );
 

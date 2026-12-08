@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useId, useRef } from "react";
+import { createPortal } from "react-dom";
 import { Ripple } from "@/components/Ripple";
 import { cn } from "@/lib/utils";
 
@@ -47,7 +48,8 @@ export function ConfirmDialog({
     }
   };
 
-  return (
+  // 放到 body 下：放在页面里时，页面淡入动画的 transform 会让 `fixed` 只盖住页面那一块。
+  return createPortal(
     <div
       onKeyDown={onKeyDown}
       // 点在窗口外的遮罩上取消。
@@ -88,6 +90,7 @@ export function ConfirmDialog({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

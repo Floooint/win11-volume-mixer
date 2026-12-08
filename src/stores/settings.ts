@@ -72,6 +72,13 @@ type SettingsState = {
    * 之后拖动组音量时仍按比例缩放。`volumes` 为（应用标识，新音量）。
    */
   syncGroupMembers: (volumes: [string, number][]) => Promise<void>;
+  /** 加入 / 移出增幅器（单应用模式），新加入的增幅为 100%（不放大）。 */
+  addAmpApp: (app: SavedApp) => Promise<void>;
+  removeAmpApp: (appId: string) => Promise<void>;
+  /** 拖动增幅条：只改增益和界面，不写设置文件。`appId` 为 `null` 时是整体增幅。增幅为百分比。 */
+  previewAmpBoost: (appId: string | null, boost: number) => void;
+  /** 增幅条松手：写进设置。 */
+  commitAmpBoost: (appId: string | null, boost: number) => Promise<void>;
 };
 
 /** 预览设置（不保存）时发给其他窗口的事件，由前端之间直接收发，后端不参与。 */
@@ -119,6 +126,18 @@ function restoreAt<T extends { id: string }>(items: T[], item: T, index: number)
 /** 实际音量换算为组音量 100% 时的音量。组音量为 0 时无法换算，按 100%。 */
 function fullVolume(volume: number, groupVolume: number): number {
   return groupVolume > 0 ? Math.min(1, volume / groupVolume) : 1;
+}
+
+/** 与后端 `config::AMP_BOOST_MIN` 一致：100% 即原音量。 */
+export const AMP_BOOST_MIN = 100;
+
+/** 增幅条当前允许的最大值（百分比），与后端 `Settings::amp_boost_max` 一致。 */
+export const ampBoostMax = (s: Settings) => (s.ampAllowExtended ? 2000 : 1000);
+
+function ampBoostPatch(s: Settings, appId: string | null, boost: number): Partial<Settings> {
+  return appId === null
+    ? { ampOverallBoost: boost }
+    : { ampApps: s.ampApps.map((a) => (a.appId === appId ? { ...a, boost } : a)) };
 }
 
 export const useSettingsStore = create<SettingsState>((set, get) => ({
@@ -335,6 +354,25 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       const now = get().settings;
       if (now) void get().save({ scenes: restoreAt(now.scenes, scene, index) });
     });
+  },
+  addAmpApp: async (app) => {
+    const s = get().settings;
+    if (!s || s.ampApps.some((a) => a.appId === app.appId)) return;
+    await get().save({ ampApps: [...s.ampApps, { ...app, boost: AMP_BOOST_MIN }] });
+  },
+  removeAmpApp: async (appId) => {
+    const s = get().settings;
+    if (s) await get().save({ ampApps: without(s.ampApps, appId) });
+  },
+  previewAmpBoost: (appId, boost) => {
+    const s = get().settings;
+    if (!s) return;
+    get().preview(ampBoostPatch(s, appId, boost));
+    void commands.setAmpBoost(appId, boost);
+  },
+  commitAmpBoost: async (appId, boost) => {
+    const s = get().settings;
+    if (s) await get().save(ampBoostPatch(s, appId, boost));
   },
   syncGroupMembers: async (volumes) => {
     const s = get().settings;

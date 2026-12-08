@@ -344,6 +344,34 @@ pub struct SeenApp {
     pub last_seen: f64,
 }
 
+/// 增幅器的两种模式，只能开一个（2026-12-07 用户决定）。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum AmpMode {
+    /// 只放大加入增幅器的应用，各自一个增幅值。
+    #[default]
+    Apps,
+    /// 除本程序和系统声音外所有应用用同一个增幅值。
+    Overall,
+}
+
+/// 加入增幅器的应用。记下名称，应用没在运行时设置页也能显示。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct AmpApp {
+    pub app_id: String,
+    pub name: String,
+    /// 增幅（百分比，按总音量：100 为原音量，200 为 2 倍）。
+    pub boost: u32,
+}
+
+/// 增幅的下限、默认上限和打开“允许最高 2000%”后的上限（百分比）。
+pub const AMP_BOOST_MIN: u32 = 100;
+pub const AMP_BOOST_MAX: u32 = 1000;
+pub const AMP_BOOST_MAX_EXTENDED: u32 = 2000;
+/// 压低比例（百分比）的范围。
+pub const AMP_DUCK_RANGE: std::ops::RangeInclusive<u32> = 1..=30;
+
 /// 最多记录的应用数，超出时去掉最久没出现的。
 pub const MAX_SEEN_APPS: usize = 50;
 
@@ -529,6 +557,18 @@ pub struct Settings {
     pub seen_apps: Vec<SeenApp>,
     /// 连接过的输出设备，新的在前，最多 `MAX_SEEN_OUTPUTS` 个。只由后端修改，`set_settings` 不覆盖。
     pub seen_outputs: Vec<SeenOutput>,
+    /// 启用增幅器（Beta），默认关闭。见 `audio/boost.rs`。
+    pub amp_enabled: bool,
+    pub amp_mode: AmpMode,
+    /// 单应用模式下加入增幅器的应用。
+    pub amp_apps: Vec<AmpApp>,
+    /// 整体增幅模式的增幅（百分比）。
+    pub amp_overall_boost: u32,
+    /// 允许增幅最高到 2000%（默认最高 1000%）。
+    pub amp_allow_extended: bool,
+    pub amp_limiter: crate::audio::LimiterMode,
+    /// 放大时把原声压到用户音量的百分之几（调试用）。
+    pub amp_duck_percent: u32,
 }
 
 impl Default for Settings {
@@ -610,6 +650,13 @@ impl Default for Settings {
             record_app_history: true,
             seen_apps: Vec::new(),
             seen_outputs: Vec::new(),
+            amp_enabled: false,
+            amp_mode: AmpMode::default(),
+            amp_apps: Vec::new(),
+            amp_overall_boost: AMP_BOOST_MIN,
+            amp_allow_extended: false,
+            amp_limiter: crate::audio::LimiterMode::default(),
+            amp_duck_percent: 3,
         }
     }
 }
@@ -695,7 +742,26 @@ impl Settings {
         self.seen_outputs
             .retain(|output| seen.insert(output.id.clone()));
         self.seen_outputs.truncate(MAX_SEEN_OUTPUTS);
+        let max = self.amp_boost_max();
+        self.amp_overall_boost = self.amp_overall_boost.clamp(AMP_BOOST_MIN, max);
+        let mut seen = std::collections::HashSet::new();
+        self.amp_apps.retain_mut(|app| {
+            app.boost = app.boost.clamp(AMP_BOOST_MIN, max);
+            !app.app_id.starts_with("pid:") && seen.insert(app.app_id.clone())
+        });
+        self.amp_duck_percent = self
+            .amp_duck_percent
+            .clamp(*AMP_DUCK_RANGE.start(), *AMP_DUCK_RANGE.end());
         self
+    }
+
+    /// 当前允许的最大增幅（百分比）。
+    pub fn amp_boost_max(&self) -> u32 {
+        if self.amp_allow_extended {
+            AMP_BOOST_MAX_EXTENDED
+        } else {
+            AMP_BOOST_MAX
+        }
     }
 }
 
@@ -776,6 +842,15 @@ fn unit_or_full(value: f64) -> f64 {
 /// 是否为 `#RRGGBB` 格式，防止设置文件中的异常值被写进 CSS。
 fn is_hex_color(color: &str) -> bool {
     color.len() == 7 && color.starts_with('#') && color[1..].chars().all(|c| c.is_ascii_hexdigit())
+}
+
+/// 增幅器的崩溃恢复文件，和设置文件放在一起。
+const AMP_RECOVERY_FILE: &str = "amp-restore.json";
+
+/// 当前设置中增幅器的部分，交给音频线程。
+pub fn amp_config(config: &Config) -> crate::audio::AmpConfig {
+    let recovery = config.path().map(|p| p.with_file_name(AMP_RECOVERY_FILE));
+    config.read(|s| crate::audio::AmpConfig::from_settings(s, recovery))
 }
 
 /// 设置的内存副本，Tauri 全局状态。
@@ -970,7 +1045,7 @@ fn read_settings(p: &Path) -> std::io::Result<Option<Settings>> {
 }
 
 /// 先写入同目录的临时文件并刷到磁盘，再替换原文件：中途崩溃或断电时原文件保持完整。
-fn write_atomic(path: &Path, contents: &[u8]) -> std::io::Result<()> {
+pub(crate) fn write_atomic(path: &Path, contents: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
     let tmp = path.with_extension("json.tmp");
     let mut file = fs::File::create(&tmp)?;
@@ -1304,10 +1379,21 @@ mod tests {
             record_app_history: false,
             seen_apps: Vec::new(),
             seen_outputs: Vec::new(),
+            amp_enabled: true,
+            amp_mode: AmpMode::Overall,
+            amp_apps: vec![AmpApp {
+                app_id: "music".into(),
+                name: "Music".into(),
+                boost: 250,
+            }],
+            amp_overall_boost: 300,
+            amp_allow_extended: false,
+            amp_limiter: crate::audio::LimiterMode::Soft,
+            amp_duck_percent: 3,
         };
         assert_eq!(
             serde_json::to_string(&settings).unwrap(),
-            r##"{"windowPolicy":"smart","smartReleaseSeconds":60,"prewarmOnHover":false,"prewarmDelayMs":300,"loadTimeoutSeconds":5,"volumeFeedback":false,"unmuteOnVolumeChange":false,"animationFps":120,"popupDirection":"fromTop","popupStyle":"slideFromEdge","popupSpeed":"slow","popupGuard":false,"windowWidth":400,"windowMinHeightPercent":30,"windowMaxHeightPercent":60,"masterAtBottom":true,"appsReversed":true,"showTitle":true,"showPinButton":true,"showGroupButton":false,"showSceneButton":true,"showSettingsButton":false,"panelDrag":"always","hardwareAcceleration":true,"theme":"dark","accent":"#744DA9","font":"system","corners":"round","fontScale":110,"density":"compact","sliderStyle":"capsule","sliderTrack":"thick","sliderFollowCorners":false,"sliderPressMorph":false,"bounce":false,"motion":"reduced","textOverflow":"ellipsis","pinnedApps":[],"hiddenApps":[],"groups":[],"appAliases":[],"scenes":[],"hiddenOutputs":[],"outputAliases":[],"trayStyle":"number","taskbarWheel":true,"wheelStep":4,"wheelFeedback":false,"wheelFeedbackQuietWhenPlaying":true,"wheelOsd":true,"trayColor":"#FFFFFF","autostartPrompt":false,"autostart":true,"quickstartDone":true,"outputQuickSwitch":true,"favoriteOutputs":[{"id":"dev","name":"耳机","icon":"headset"}],"outputButtonStyle":"compact","outputButtonName":true,"outputButtonIcon":false,"outputMoreButton":true,"shortcutToggleWindow":"Ctrl+Alt+V","shortcutOpenSettings":null,"shortcutNextOutput":null,"shortcutVolumeUp":null,"shortcutVolumeDown":null,"shortcutToggleMute":"Ctrl+Alt+M","wheelModifierMaster":"LCtrl+LAlt","wheelModifierApp":null,"updateCheck":false,"updateLastCheck":1700000000000.0,"updateLatest":"0.6.0","recordAppHistory":false,"seenApps":[],"seenOutputs":[]}"##
+            r##"{"windowPolicy":"smart","smartReleaseSeconds":60,"prewarmOnHover":false,"prewarmDelayMs":300,"loadTimeoutSeconds":5,"volumeFeedback":false,"unmuteOnVolumeChange":false,"animationFps":120,"popupDirection":"fromTop","popupStyle":"slideFromEdge","popupSpeed":"slow","popupGuard":false,"windowWidth":400,"windowMinHeightPercent":30,"windowMaxHeightPercent":60,"masterAtBottom":true,"appsReversed":true,"showTitle":true,"showPinButton":true,"showGroupButton":false,"showSceneButton":true,"showSettingsButton":false,"panelDrag":"always","hardwareAcceleration":true,"theme":"dark","accent":"#744DA9","font":"system","corners":"round","fontScale":110,"density":"compact","sliderStyle":"capsule","sliderTrack":"thick","sliderFollowCorners":false,"sliderPressMorph":false,"bounce":false,"motion":"reduced","textOverflow":"ellipsis","pinnedApps":[],"hiddenApps":[],"groups":[],"appAliases":[],"scenes":[],"hiddenOutputs":[],"outputAliases":[],"trayStyle":"number","taskbarWheel":true,"wheelStep":4,"wheelFeedback":false,"wheelFeedbackQuietWhenPlaying":true,"wheelOsd":true,"trayColor":"#FFFFFF","autostartPrompt":false,"autostart":true,"quickstartDone":true,"outputQuickSwitch":true,"favoriteOutputs":[{"id":"dev","name":"耳机","icon":"headset"}],"outputButtonStyle":"compact","outputButtonName":true,"outputButtonIcon":false,"outputMoreButton":true,"shortcutToggleWindow":"Ctrl+Alt+V","shortcutOpenSettings":null,"shortcutNextOutput":null,"shortcutVolumeUp":null,"shortcutVolumeDown":null,"shortcutToggleMute":"Ctrl+Alt+M","wheelModifierMaster":"LCtrl+LAlt","wheelModifierApp":null,"updateCheck":false,"updateLastCheck":1700000000000.0,"updateLatest":"0.6.0","recordAppHistory":false,"seenApps":[],"seenOutputs":[],"ampEnabled":true,"ampMode":"overall","ampApps":[{"appId":"music","name":"Music","boost":250}],"ampOverallBoost":300,"ampAllowExtended":false,"ampLimiter":"soft","ampDuckPercent":3}"##
         );
     }
 
@@ -1417,6 +1503,38 @@ mod tests {
             ..Settings::default()
         };
         assert_eq!(too_large.normalized().smart_release_seconds, 600);
+    }
+
+    #[test]
+    fn 增幅被限制在范围内且应用去重() {
+        let app = |id: &str, boost| AmpApp {
+            app_id: id.into(),
+            name: id.into(),
+            boost,
+        };
+        let settings = Settings {
+            amp_apps: vec![
+                app("a", 50),
+                app("a", 300),
+                app("b", 1500),
+                app("pid:9", 200),
+            ],
+            amp_overall_boost: 5000,
+            amp_duck_percent: 0,
+            ..Settings::default()
+        }
+        .normalized();
+        assert_eq!(settings.amp_apps, vec![app("a", 100), app("b", 1000)]);
+        assert_eq!(settings.amp_overall_boost, 1000);
+        assert_eq!(settings.amp_duck_percent, 1);
+
+        let settings = Settings {
+            amp_allow_extended: true,
+            amp_overall_boost: 5000,
+            ..Settings::default()
+        }
+        .normalized();
+        assert_eq!(settings.amp_overall_boost, 2000);
     }
 
     #[test]

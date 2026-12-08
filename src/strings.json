@@ -482,6 +482,48 @@
     }
   },
 
+  "amp": {
+    "page": "增幅器(Beta)",
+    "enable": "启用增幅器(Beta)",
+    "enableDescription": "把应用的声音放大到超过 100%",
+    "enableTitle": "启用增幅器？",
+    "enableBody": "被放大的声音会晚约 45 ms：看视频基本察觉不到，玩游戏能感觉到。\n[warn]放大太多可能失真[/]，不保证所有应用都能放大。\nWindows 音量合成器里，被放大的应用显示为原音量的 {duck}%。",
+    "enableConfirm": "启用",
+    "mode": "模式",
+    "modeHelp": "两种模式只能开一个\n[b]单应用增幅[/]：只放大加入增幅器的应用，各自调增幅\n[b]整体增幅[/]：除系统声音外的所有应用一起放大",
+    "modes": {
+      "apps": "单应用增幅",
+      "overall": "整体增幅"
+    },
+    "overallBoost": "整体增幅",
+    "overallBoostHelp": "100% 为原音量，200% 为 2 倍",
+    "boost": "增幅",
+    "boostLabel": "{name} 的增幅",
+    "boostInputLabel": "{label}（{min}–{max}）",
+    "allowExtended": "允许最高 2000%",
+    "allowExtendedHelp": "默认最高 1000%",
+    "allowExtendedTitle": "允许增幅到 2000%？",
+    "allowExtendedBody": "[warn]声音太大可能伤害听力[/]，也更容易失真。",
+    "allowExtendedConfirm": "允许",
+    "limiter": "限幅方式",
+    "limiterHelp": "放大后超过最大音量的部分怎么处理\n[b]预读限幅[/]：提前把音量压下来，不爆音，声音多晚 2 ms\n[b]软削波[/]：没有延迟，放大多了会失真\n[b]不限幅[/]：超出的部分直接削掉，[warn]容易爆音[/]",
+    "limiters": {
+      "lookahead": "预读限幅（推荐）",
+      "soft": "软削波",
+      "none": "不限幅"
+    },
+    "duck": "原声压低到",
+    "duckHelp": "放大时把应用原来的声音压到原音量的百分之几（调试用）",
+    "apps": "加入的应用",
+    "appsEmpty": "还没有加入应用：从下面选，或在主面板右键应用“加入增幅器”",
+    "add": "加入应用",
+    "noCandidates": "没有可加入的应用：应用用过声音后才会出现在这里",
+    "remove": "移出增幅器",
+    "notRunning": "未运行",
+    "menuAdd": "加入增幅器",
+    "menuRemove": "移出增幅器"
+  },
+
   "about": {
     "tagline": "面向 Windows 11 的轻量级托盘音量控制工具",
     "sponsorText": "[wave][rainbow]如果你感觉软件还不错，\n可以找我免费定制软件，\n或者可以请我喝杯奶茶！[/][/]",

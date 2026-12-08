@@ -134,6 +134,35 @@ pub async fn set_group_volume(
         .await
 }
 
+/// 本程序自己的应用标识（小写的 exe 路径，规则同 `app_info`）。增幅器“加入应用”的列表据此排除
+/// 本程序：本程序的声音不放大（见 `audio/boost.rs`）。
+#[tauri::command]
+#[specta::specta]
+pub fn get_own_app_id() -> Option<String> {
+    std::env::current_exe()
+        .ok()
+        .map(|p| p.to_string_lossy().to_lowercase())
+}
+
+/// 拖动增幅条时调用：只改增益，不写设置文件，松手后前端保存设置。`app_id` 为空时是整体增幅。
+/// `boost` 为百分比。
+#[tauri::command]
+#[specta::specta]
+pub async fn set_amp_boost(
+    audio: State<'_, AudioService>,
+    app_id: Option<String>,
+    boost: u32,
+) -> AppResult<()> {
+    let boost = boost.clamp(
+        crate::config::AMP_BOOST_MIN,
+        crate::config::AMP_BOOST_MAX_EXTENDED,
+    ) as f32
+        / 100.0;
+    audio
+        .request(|reply| Command::SetAmpBoost(app_id, boost, reply))
+        .await
+}
+
 #[tauri::command]
 #[specta::specta]
 pub async fn set_group_mute(
@@ -242,6 +271,9 @@ pub fn set_settings(
     });
     let app = window.app_handle();
     crate::shortcuts::apply(app);
+    let amp = crate::config::amp_config(&config);
+    app.state::<AudioService>()
+        .post(|_| Command::SetAmp(Box::new(amp)));
     // 另一个窗口（主窗口 / 设置窗口）据此同步。保存失败时推送的即原来的设置，界面也随之恢复。
     if let Err(e) = crate::events::SettingsChangedEvent.emit(app) {
         eprintln!("[commands] 推送设置变化失败：{e}");

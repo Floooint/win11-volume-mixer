@@ -2,13 +2,18 @@
 //! COM 回调只把事件转成 [`Msg`] 发回音频线程。规则见 docs/architecture.md。
 
 mod aggregate;
+mod amp;
 mod app_info;
+mod boost;
 mod device;
+mod limiter;
 mod outputs;
 mod session;
 mod thread;
 mod types;
 
+pub use boost::AmpConfig;
+pub use limiter::LimiterMode;
 pub use thread::AudioService;
 use tokio::sync::oneshot;
 #[cfg(test)]
@@ -71,6 +76,11 @@ pub enum Command {
     SetDefaultOutput(String, OutputRole, Reply<()>),
     /// 是否有应用正在发声（不含系统声音、已静音或音量为 0 的），用于决定是否播放滚轮提示音。
     AnyAppPlaying(Reply<bool>),
+    /// 增幅器设置变化（保存设置后）。
+    SetAmp(Box<AmpConfig>),
+    /// 拖动增幅条时只改增益，不写设置文件，松手后由保存设置（`SetAmp`）记下。
+    /// 应用为 `None` 时是整体增幅。增幅为倍数。
+    SetAmpBoost(Option<String>, f32, Reply<()>),
     Shutdown,
 }
 

@@ -1,0 +1,257 @@
+//! 增幅器的规则：哪些应用要放大、哪些进程能放大，以及崩溃恢复文件。不调用 Core Audio，便于单元测试。
+//!
+//! 进程回环录的是乘过会话音量之后的声音，静音后就录不到（原型 README）。所以放大时把会话音量压到
+//! “用户设的音量 × 压低比例”，录下来再乘 增幅 / 压低比例：听到的 = 用户设的音量 × 增幅，原声只剩
+//! 压低比例那么大（3% 约低 30 dB）。按比例压（不是压到固定值），调应用音量时增益不变，音量 0 时也没有残留。
+
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+use super::app_info::SYSTEM_APP_ID;
+use super::limiter::LimiterMode;
+use crate::config::{AmpMode, Settings};
+
+/// 音频线程用到的增幅器设置。
+#[derive(Debug, Clone, PartialEq)]
+pub struct AmpConfig {
+    pub enabled: bool,
+    /// 整体增幅模式的增幅倍数；单应用模式为 `None`。
+    pub overall: Option<f32>,
+    /// 单应用模式：应用 → 增幅倍数。
+    pub apps: HashMap<String, f32>,
+    pub limiter: LimiterMode,
+    /// 压低比例（0–1）。
+    pub duck: f32,
+    /// 崩溃恢复文件，无法保存设置时为 `None`。
+    pub recovery: Option<PathBuf>,
+}
+
+impl Default for AmpConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            overall: None,
+            apps: HashMap::new(),
+            limiter: LimiterMode::default(),
+            duck: 0.03,
+            recovery: None,
+        }
+    }
+}
+
+impl AmpConfig {
+    pub fn from_settings(settings: &Settings, recovery: Option<PathBuf>) -> Self {
+        let multiplier = |percent: u32| percent as f32 / 100.0;
+        Self {
+            enabled: settings.amp_enabled,
+            overall: (settings.amp_mode == AmpMode::Overall)
+                .then(|| multiplier(settings.amp_overall_boost)),
+            apps: settings
+                .amp_apps
+                .iter()
+                .map(|a| (a.app_id.clone(), multiplier(a.boost)))
+                .collect(),
+            limiter: settings.amp_limiter,
+            duck: settings.amp_duck_percent as f32 / 100.0,
+            recovery,
+        }
+    }
+
+    /// 应用的增幅倍数，不放大时为 `None`。系统声音不放大：整体增幅也不含它（2026-12-08 用户决定）。
+    pub fn boost_of(&self, app_id: &str) -> Option<f32> {
+        if !self.enabled || app_id == SYSTEM_APP_ID {
+            return None;
+        }
+        match self.overall {
+            Some(boost) => Some(boost),
+            None => self.apps.get(app_id).copied(),
+        }
+    }
+}
+
+/// 一个被压低的应用：用户设的音量和压低比例。写进恢复文件，程序被强制结束后下次启动时还原。
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Ducked {
+    pub volume: f32,
+    pub ratio: f32,
+}
+
+impl Ducked {
+    /// 压低后的会话音量。
+    pub fn level(&self) -> f32 {
+        self.volume * self.ratio
+    }
+}
+
+/// 两个会话音量是否相同（Windows 存的是浮点，读回来可能有微小误差）。
+pub fn same_volume(a: f32, b: f32) -> bool {
+    (a - b).abs() < 0.0005
+}
+
+pub fn load_recovery(path: &Path) -> HashMap<String, Ducked> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => serde_json::from_str(&text).unwrap_or_else(|e| {
+            eprintln!("[amp] 恢复文件无法解析，忽略：{e}");
+            HashMap::new()
+        }),
+        Err(_) => HashMap::new(),
+    }
+}
+
+/// 没有压低的应用时删掉文件。
+pub fn save_recovery(path: &Path, ducked: &HashMap<String, Ducked>) {
+    let result = if ducked.is_empty() {
+        match std::fs::remove_file(path) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        }
+    } else {
+        serde_json::to_vec_pretty(ducked)
+            .map_err(std::io::Error::other)
+            .and_then(|json| crate::config::write_atomic(path, &json))
+    };
+    if let Err(e) = result {
+        eprintln!("[amp] 无法写入恢复文件：{e}");
+    }
+}
+
+/// `pid` 的各级父进程（不含自己）。父进程退出后 PID 可能被复用而形成环，最多找 64 级。
+fn ancestors(pid: u32, parents: &HashMap<u32, u32>) -> Vec<u32> {
+    let mut found = Vec::new();
+    let mut current = pid;
+    while let Some(&parent) = parents.get(&current) {
+        if parent == 0 || parent == pid || found.contains(&parent) || found.len() >= 64 {
+            break;
+        }
+        found.push(parent);
+        current = parent;
+    }
+    found
+}
+
+/// 不能放大的会话进程。进程回环录的是整个进程树，所以这些进程不能录：
+/// - 本程序在它的进程树里（如资源管理器）：会把放大后的声音再录进去，越放越大；
+/// - 它的进程树里有别的应用的会话进程（如启动器和它打开的游戏）：别的应用会被多播一遍。
+///
+/// `sessions` 为会话进程 → 所属应用。
+pub fn blocked_pids(
+    sessions: &HashMap<u32, String>,
+    parents: &HashMap<u32, u32>,
+    own: u32,
+) -> HashSet<u32> {
+    let mut blocked: HashSet<u32> = ancestors(own, parents)
+        .into_iter()
+        .filter(|pid| sessions.contains_key(pid))
+        .collect();
+    for (&pid, app_id) in sessions {
+        for ancestor in ancestors(pid, parents) {
+            if sessions.get(&ancestor).is_some_and(|a| a != app_id) {
+                blocked.insert(ancestor);
+            }
+        }
+    }
+    blocked
+}
+
+/// 录 `pid` 的声音时实际要录的进程：同一应用里最上层的会话进程，录它的进程树就带上了 `pid`。
+/// 这样同一应用的父子进程不会被录两遍。
+pub fn capture_root(pid: u32, sessions: &HashMap<u32, String>, parents: &HashMap<u32, u32>) -> u32 {
+    let Some(app_id) = sessions.get(&pid) else {
+        return pid;
+    };
+    ancestors(pid, parents)
+        .into_iter()
+        .rev()
+        .find(|a| sessions.get(a) == Some(app_id))
+        .unwrap_or(pid)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::AmpApp;
+
+    fn map(pairs: &[(u32, &str)]) -> HashMap<u32, String> {
+        pairs.iter().map(|&(p, a)| (p, a.to_string())).collect()
+    }
+
+    #[test]
+    fn 按设置决定放大哪些应用() {
+        let mut settings = Settings {
+            amp_enabled: true,
+            amp_apps: vec![AmpApp {
+                app_id: "music".into(),
+                name: "Music".into(),
+                boost: 250,
+            }],
+            ..Settings::default()
+        };
+        let config = AmpConfig::from_settings(&settings, None);
+        assert_eq!(config.boost_of("music"), Some(2.5));
+        assert_eq!(config.boost_of("edge"), None);
+        assert!((config.duck - 0.03).abs() < 1e-6);
+
+        settings.amp_mode = AmpMode::Overall;
+        settings.amp_overall_boost = 300;
+        let config = AmpConfig::from_settings(&settings, None);
+        assert_eq!(config.boost_of("edge"), Some(3.0));
+        assert_eq!(config.boost_of(SYSTEM_APP_ID), None);
+
+        settings.amp_enabled = false;
+        assert_eq!(
+            AmpConfig::from_settings(&settings, None).boost_of("edge"),
+            None
+        );
+    }
+
+    #[test]
+    fn 本程序的上级进程和含其他应用的进程树不能放大() {
+        // 1 资源管理器 → 2 本程序；1 → 3 启动器 → 4 游戏；5 浏览器 → 6 浏览器音频进程。
+        let parents = HashMap::from([(2, 1), (3, 1), (4, 3), (6, 5), (1, 0)]);
+        let sessions = map(&[
+            (1, "explorer"),
+            (3, "launcher"),
+            (4, "game"),
+            (5, "browser"),
+            (6, "browser"),
+        ]);
+        let blocked = blocked_pids(&sessions, &parents, 2);
+        assert_eq!(blocked, HashSet::from([1, 3]));
+    }
+
+    #[test]
+    fn 同一应用的子进程从最上层的会话进程录() {
+        let parents = HashMap::from([(6, 5), (7, 6), (5, 1)]);
+        let sessions = map(&[(5, "browser"), (7, "browser"), (1, "explorer")]);
+        assert_eq!(capture_root(7, &sessions, &parents), 5);
+        assert_eq!(capture_root(5, &sessions, &parents), 5);
+    }
+
+    #[test]
+    fn 父进程表有环时不会死循环() {
+        let parents = HashMap::from([(1, 2), (2, 3), (3, 1)]);
+        assert_eq!(ancestors(1, &parents), vec![2, 3]);
+    }
+
+    #[test]
+    fn 恢复文件读写() {
+        let dir = std::env::temp_dir().join(format!("amp-recovery-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("amp-restore.json");
+        let ducked = HashMap::from([(
+            "music".to_string(),
+            Ducked {
+                volume: 0.5,
+                ratio: 0.03,
+            },
+        )]);
+        save_recovery(&path, &ducked);
+        assert_eq!(load_recovery(&path), ducked);
+        save_recovery(&path, &HashMap::new());
+        assert!(!path.exists());
+        assert!(load_recovery(&path).is_empty());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}

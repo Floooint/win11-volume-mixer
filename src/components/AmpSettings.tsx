@@ -1,0 +1,394 @@
+import { Plus, Search, X, Zap } from "lucide-react";
+import { useEffect, useState } from "react";
+import { type AmpMode, type AppAudio, commands, type LimiterMode, type SavedApp } from "@/bindings";
+import { AppAvatar } from "@/components/AppAvatar";
+import { BoostBar } from "@/components/BoostBar";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { Expand } from "@/components/Expand";
+import { IconButton } from "@/components/IconButton";
+import { OverflowText } from "@/components/OverflowText";
+import { RichText } from "@/components/RichText";
+import { Ripple } from "@/components/Ripple";
+import {
+  NumberInput,
+  Select,
+  type SelectOption,
+  SettingRow,
+  SettingsCard,
+  SettingsGroup,
+  SubSettings,
+  Switch,
+} from "@/components/SettingControls";
+import { formatLastSeen } from "@/lib/time";
+import { cn } from "@/lib/utils";
+import { fmt, t } from "@/lib/strings";
+import { useAudioStore } from "@/stores/audio";
+import { ampBoostMax, useSettingsStore } from "@/stores/settings";
+
+const MODES: SelectOption<AmpMode>[] = [
+  { value: "apps", label: t.amp.modes.apps },
+  { value: "overall", label: t.amp.modes.overall },
+];
+
+const LIMITERS: SelectOption<LimiterMode>[] = [
+  { value: "lookahead", label: t.amp.limiters.lookahead },
+  { value: "soft", label: t.amp.limiters.soft },
+  { value: "none", label: t.amp.limiters.none },
+];
+
+/** 与后端 `config::AMP_DUCK_RANGE` 一致。 */
+const DUCK_RANGE = [1, 30] as const;
+
+/** 增幅器不放大系统声音和本程序，以 PID 标识的应用重启后标识会变，都不能加入。 */
+const canAdd = (appId: string, own: string | null) =>
+  appId !== "system" && appId !== own && !appId.startsWith("pid:");
+
+/** 可以加入的应用：正在运行的，或用过声音的（`seenApps`）。 */
+type Candidate = {
+  appId: string;
+  name: string;
+  icon: string | null;
+  processName: string | null;
+  /** 正在运行时为 `null`。 */
+  lastSeen: number | null;
+};
+
+/**
+ * “+ 加入应用”：点开后在卡片里展开搜索框和应用列表（正在运行的在前，再是应用记录），点一项即加入并收起。
+ * 搜索框里按 Esc 收起。
+ */
+function AddAppPicker({
+  candidates,
+  onAdd,
+}: {
+  candidates: Candidate[];
+  onAdd: (app: SavedApp) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const close = () => {
+    setOpen(false);
+    setQuery("");
+  };
+  const words = query.trim().toLowerCase();
+  const shown = candidates.filter(
+    (c) => !words || [c.name, c.processName].some((s) => s?.toLowerCase().includes(words)),
+  );
+  return (
+    <div>
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => (open ? close() : setOpen(true))}
+        className={cn(
+          "relative isolate inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-primary hover:bg-accent",
+          "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+        )}
+      >
+        <Ripple />
+        <Plus size={13} aria-hidden className={cn("transition-transform", open && "rotate-45")} />
+        {t.amp.add}
+      </button>
+      <Expand open={open} fitWindow={false}>
+        <div className="flex flex-col gap-1.5 pt-1.5 pb-0.5">
+          <label className="flex h-8 items-center gap-2 rounded-md border border-input bg-background px-2.5 text-muted-foreground focus-within:border-primary">
+            <Search size={14} aria-hidden className="shrink-0" />
+            <input
+              type="search"
+              autoFocus
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key !== "Escape") return;
+                // 只收起列表，不关闭设置窗口。
+                e.preventDefault();
+                close();
+              }}
+              placeholder={t.settings.appList.search}
+              aria-label={t.settings.appList.search}
+              className="min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
+            />
+          </label>
+          {shown.length === 0 ? (
+            <p className="px-1 py-1 text-xs text-muted-foreground">
+              {candidates.length === 0 ? t.amp.noCandidates : t.settings.appList.noMatch}
+            </p>
+          ) : (
+            <ul className="scroll-area flex max-h-56 flex-col overflow-y-auto">
+              {shown.map((c) => (
+                <li key={c.appId}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onAdd({ appId: c.appId, name: c.name });
+                      close();
+                    }}
+                    className={cn(
+                      "relative isolate flex w-full items-center gap-2.5 rounded-md px-1.5 py-1 text-left hover:bg-accent",
+                      "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset",
+                    )}
+                  >
+                    <Ripple />
+                    <AppAvatar key={c.icon ?? ""} app={avatarOf(c.appId, c.name, c.icon)} />
+                    <OverflowText className="min-w-0 flex-1 text-sm">{c.name}</OverflowText>
+                    <span className="shrink-0 text-xs text-muted-foreground">
+                      {c.lastSeen === null
+                        ? t.settings.appList.running
+                        : fmt(t.settings.appList.lastSeen, { time: formatLastSeen(c.lastSeen) })}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </Expand>
+    </div>
+  );
+}
+
+/** 没在运行的应用只有记下的信息，拼成 `AppAvatar` 要的样子。 */
+const avatarOf = (appId: string, name: string, icon: string | null): AppAudio => ({
+  appId,
+  name,
+  icon,
+  processName: null,
+  exePath: null,
+  volume: { volume: 1, muted: false },
+  active: false,
+  sessionCount: 0,
+  otherOutputs: [],
+});
+
+/**
+ * 设置页“增幅器（Beta）”：总开关（打开前确认风险），模式、限幅等，以及单应用模式下加入的应用
+ * （从正在运行和用过声音的应用中挑，每个一条增幅条）。规则见 src-tauri/src/audio/boost.rs。
+ */
+export function AmpSettings() {
+  const settings = useSettingsStore((s) => s.settings);
+  const defaults = useSettingsStore((s) => s.defaults);
+  const save = useSettingsStore((s) => s.save);
+  const addAmpApp = useSettingsStore((s) => s.addAmpApp);
+  const removeAmpApp = useSettingsStore((s) => s.removeAmpApp);
+  const previewAmpBoost = useSettingsStore((s) => s.previewAmpBoost);
+  const commitAmpBoost = useSettingsStore((s) => s.commitAmpBoost);
+  const running = useAudioStore((s) => s.snapshot?.apps);
+  const [confirming, setConfirming] = useState<"enable" | "extended" | null>(null);
+  const [own, setOwn] = useState<string | null>(null);
+  useEffect(() => {
+    void commands.getOwnAppId().then(setOwn);
+  }, []);
+  if (!settings) return null;
+  const s = settings;
+
+  type Key = keyof typeof s;
+  const isDefault = (key: Key) => !defaults || s[key] === defaults[key];
+  const reset = (key: Key) => defaults && void save({ [key]: defaults[key] });
+  const max = ampBoostMax(s);
+
+  const aliases = new Map(s.appAliases.map((a) => [a.appId, a.alias]));
+  const runningIds = new Set(running?.map((a) => a.appId));
+  const icons = new Map<string, string | null>([
+    ...s.seenApps.map((a) => [a.appId, a.icon] as const),
+    ...(running ?? []).map((a) => [a.appId, a.icon] as const),
+  ]);
+  const added = new Set(s.ampApps.map((a) => a.appId));
+  // 正在运行的按名称排，记录按上次出现的时间（新的在前，后端已排好）。
+  const candidates = new Map<string, Candidate>();
+  const runningSorted = [...(running ?? [])].sort((a, b) =>
+    (aliases.get(a.appId) ?? a.name).localeCompare(aliases.get(b.appId) ?? b.name, "zh-CN"),
+  );
+  for (const app of runningSorted) {
+    candidates.set(app.appId, { ...app, name: aliases.get(app.appId) ?? app.name, lastSeen: null });
+  }
+  for (const app of s.seenApps) {
+    if (!candidates.has(app.appId)) {
+      candidates.set(app.appId, { ...app, name: aliases.get(app.appId) ?? app.name });
+    }
+  }
+  const addable = [...candidates.values()].filter((c) => canAdd(c.appId, own) && !added.has(c.appId));
+  const nameOf = (appId: string) => aliases.get(appId);
+
+  return (
+    <>
+      <SettingsGroup>
+        <SettingRow
+          icon={Zap}
+          title={t.amp.enable}
+          description={t.amp.enableDescription}
+          isDefault={isDefault("ampEnabled")}
+          onReset={() => reset("ampEnabled")}
+          // 关闭时收起子设置，同“输出设备快捷切换”。
+          subOpen={s.ampEnabled}
+          sub={
+            <SubSettings>
+              <SettingRow
+                title={t.amp.mode}
+                help={t.amp.modeHelp}
+                isDefault={isDefault("ampMode")}
+                onReset={() => reset("ampMode")}
+              >
+                <Select
+                  label={t.amp.mode}
+                  value={s.ampMode}
+                  options={MODES}
+                  onChange={(ampMode) => void save({ ampMode })}
+                />
+              </SettingRow>
+              {s.ampMode === "overall" && (
+                <SettingRow
+                  title={t.amp.overallBoost}
+                  help={t.amp.overallBoostHelp}
+                  below={
+                    <BoostBar
+                      label={t.amp.overallBoost}
+                      value={s.ampOverallBoost}
+                      max={max}
+                      onChange={(v) => previewAmpBoost(null, v)}
+                      onCommit={(v) => void commitAmpBoost(null, v)}
+                    />
+                  }
+                />
+              )}
+              <SettingRow
+                title={t.amp.allowExtended}
+                help={t.amp.allowExtendedHelp}
+                isDefault={isDefault("ampAllowExtended")}
+                onReset={() => reset("ampAllowExtended")}
+              >
+                <Switch
+                  label={t.amp.allowExtended}
+                  checked={s.ampAllowExtended}
+                  onChange={(on) =>
+                    on ? setConfirming("extended") : void save({ ampAllowExtended: false })
+                  }
+                />
+              </SettingRow>
+              <SettingRow
+                title={t.amp.limiter}
+                help={t.amp.limiterHelp}
+                isDefault={isDefault("ampLimiter")}
+                onReset={() => reset("ampLimiter")}
+              >
+                <Select
+                  label={t.amp.limiter}
+                  value={s.ampLimiter}
+                  options={LIMITERS}
+                  onChange={(ampLimiter) => void save({ ampLimiter })}
+                />
+              </SettingRow>
+              <SettingRow
+                title={t.amp.duck}
+                help={t.amp.duckHelp}
+                isDefault={isDefault("ampDuckPercent")}
+                onReset={() => reset("ampDuckPercent")}
+              >
+                <span className="flex items-center gap-1.5">
+                  <NumberInput
+                    label={t.amp.duck}
+                    value={s.ampDuckPercent}
+                    min={DUCK_RANGE[0]}
+                    max={DUCK_RANGE[1]}
+                    step={1}
+                    onCommit={(v) => v !== null && void save({ ampDuckPercent: v })}
+                  />
+                  %
+                </span>
+              </SettingRow>
+            </SubSettings>
+          }
+        >
+          <Switch
+            label={t.amp.enable}
+            checked={s.ampEnabled}
+            onChange={(on) => (on ? setConfirming("enable") : void save({ ampEnabled: false }))}
+          />
+        </SettingRow>
+      </SettingsGroup>
+      {s.ampEnabled && s.ampMode === "apps" && (
+        <SettingsGroup label={t.amp.apps}>
+          <SettingsCard>
+            <div className="flex flex-col gap-2">
+              {s.ampApps.length === 0 ? (
+                <p className="text-xs text-muted-foreground">{t.amp.appsEmpty}</p>
+              ) : (
+                <ul className="flex flex-col gap-2">
+                  {s.ampApps.map((app) => {
+                    const name = nameOf(app.appId) ?? app.name;
+                    return (
+                      <li key={app.appId} className="flex items-center gap-2.5">
+                        <AppAvatar
+                          key={icons.get(app.appId) ?? ""}
+                          app={avatarOf(app.appId, name, icons.get(app.appId) ?? null)}
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <OverflowText className="text-sm">{name}</OverflowText>
+                            <span className="flex shrink-0 items-center gap-1">
+                              {!runningIds.has(app.appId) && (
+                                <span className="text-xs text-muted-foreground">
+                                  {t.amp.notRunning}
+                                </span>
+                              )}
+                              <IconButton
+                                label={`${t.amp.remove}：${name}`}
+                                onClick={() => void removeAmpApp(app.appId)}
+                                className="size-6"
+                              >
+                                <X size={13} />
+                              </IconButton>
+                            </span>
+                          </div>
+                          <BoostBar
+                            label={fmt(t.amp.boostLabel, { name })}
+                            value={app.boost}
+                            max={max}
+                            onChange={(v) => previewAmpBoost(app.appId, v)}
+                            onCommit={(v) => void commitAmpBoost(app.appId, v)}
+                          />
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+              <AddAppPicker candidates={addable} onAdd={(app) => void addAmpApp(app)} />
+            </div>
+          </SettingsCard>
+        </SettingsGroup>
+      )}
+      {confirming === "enable" && (
+        <ConfirmDialog
+          title={t.amp.enableTitle}
+          confirmLabel={t.amp.enableConfirm}
+          cancelLabel={t.common.cancel}
+          onConfirm={() => {
+            setConfirming(null);
+            void save({ ampEnabled: true });
+          }}
+          onCancel={() => setConfirming(null)}
+        >
+          <p className="whitespace-pre-line">
+            <RichText text={fmt(t.amp.enableBody, { duck: s.ampDuckPercent })} />
+          </p>
+        </ConfirmDialog>
+      )}
+      {confirming === "extended" && (
+        <ConfirmDialog
+          title={t.amp.allowExtendedTitle}
+          confirmLabel={t.amp.allowExtendedConfirm}
+          cancelLabel={t.common.cancel}
+          onConfirm={() => {
+            setConfirming(null);
+            void save({ ampAllowExtended: true });
+          }}
+          onCancel={() => setConfirming(null)}
+        >
+          <p>
+            <RichText text={t.amp.allowExtendedBody} />
+          </p>
+        </ConfirmDialog>
+      )}
+    </>
+  );
+}

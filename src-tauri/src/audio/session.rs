@@ -16,6 +16,8 @@ use super::{EVENT_CONTEXT, Msg, take_pwstr};
 
 pub struct TrackedSession {
     pub app: AppInfo,
+    /// 会话所属的进程，系统声音为 0。增幅器按进程录音。
+    pub pid: u32,
     /// 会话所在的输出设备。
     pub device_id: String,
     pub state: AudioSessionState,
@@ -33,6 +35,7 @@ impl TrackedSession {
     ) -> Result<Self> {
         let volume: ISimpleAudioVolume = control.cast()?;
         let app = app_info::resolve(&control);
+        let pid = unsafe { control.GetProcessId() }.unwrap_or(0);
 
         // 先注册回调再读取状态：反过来的话，两步之间的状态变化（开始播放、过期）会丢失。
         let events: IAudioSessionEvents = SessionEvents {
@@ -51,6 +54,7 @@ impl TrackedSession {
 
         Ok(Self {
             app,
+            pid,
             device_id,
             state,
             control,

@@ -167,6 +167,26 @@ fn snapshot_exe_name(pid: u32) -> Option<String> {
     found.filter(|name| !name.is_empty())
 }
 
+/// 所有进程的父进程（进程 → 父进程），增幅器据此判断录一个进程的进程树时会带上哪些进程。
+/// 父进程退出后 PID 可能被复用，结果只作参考（见 `boost::ancestors` 的环路保护）。
+pub fn parent_pids() -> std::collections::HashMap<u32, u32> {
+    let mut parents = std::collections::HashMap::new();
+    let Ok(snapshot) = (unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) }) else {
+        return parents;
+    };
+    let mut entry = PROCESSENTRY32W {
+        dwSize: size_of::<PROCESSENTRY32W>() as u32,
+        ..Default::default()
+    };
+    let mut ok = unsafe { Process32FirstW(snapshot, &mut entry) }.is_ok();
+    while ok {
+        parents.insert(entry.th32ProcessID, entry.th32ParentProcessID);
+        ok = unsafe { Process32NextW(snapshot, &mut entry) }.is_ok();
+    }
+    let _ = unsafe { CloseHandle(snapshot) };
+    parents
+}
+
 /// 仅打包（UWP / MSIX）应用有包家族名。
 fn package_family_name(process: HANDLE) -> Option<String> {
     let mut buf = [0u16; 256];

@@ -17,7 +17,9 @@ use windows::Win32::System::Com::{
 use windows_core::Interface;
 
 use super::aggregate::{self, SessionData};
+use super::amp::Engine;
 use super::app_info;
+use super::boost::{self, AmpConfig, Ducked};
 use super::device::{self as device, Device, DeviceNotifier, SessionSource};
 use super::outputs;
 use super::session::{self, TrackedSession};
@@ -36,6 +38,9 @@ const SWITCH_COOLDOWN: Duration = Duration::from_millis(500);
 const DEVICE_SETTLE_DELAYS: [Duration; 2] =
     [Duration::from_millis(300), Duration::from_millis(1200)];
 
+/// 只改了压低应用的音量（拖动音量条）时，恢复文件最多这么久写一次。增减压低的应用时立即写。
+const RECOVERY_SAVE_DELAY: Duration = Duration::from_millis(500);
+
 /// 音频服务句柄，由 Tauri 作为全局状态管理。
 pub struct AudioService {
     tx: Sender<Msg>,
@@ -44,12 +49,12 @@ pub struct AudioService {
 
 impl AudioService {
     /// 启动音频线程。`emit` 在音频线程上调用，用于把变化推送给前端。
-    pub fn start(emit: impl Fn(Update) + Send + 'static) -> Self {
+    pub fn start(amp: AmpConfig, emit: impl Fn(Update) + Send + 'static) -> Self {
         let (tx, rx) = mpsc::channel();
         let thread_tx = tx.clone();
         let thread = thread::Builder::new()
             .name("audio".into())
-            .spawn(move || run(thread_tx, rx, Box::new(emit)))
+            .spawn(move || run(thread_tx, rx, amp, Box::new(emit)))
             .expect("无法创建音频线程");
         Self {
             tx,
@@ -89,13 +94,13 @@ fn thread_down() -> AppError {
     )
 }
 
-fn run(tx: Sender<Msg>, rx: Receiver<Msg>, emit: Box<dyn Fn(Update) + Send>) {
+fn run(tx: Sender<Msg>, rx: Receiver<Msg>, amp: AmpConfig, emit: Box<dyn Fn(Update) + Send>) {
     if let Err(e) = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.ok() {
         eprintln!("[audio] COM 初始化失败：{e}");
         return;
     }
     // State 必须在 CoUninitialize 之前析构，以便注销所有回调。
-    match State::new(tx, emit) {
+    match State::new(tx, amp, emit) {
         Ok(mut state) => state.event_loop(&rx),
         Err(e) => eprintln!("[audio] 音频模块初始化失败：{e}"),
     }
@@ -133,10 +138,28 @@ struct State {
     deferred_switch: Option<(String, OutputRole, Reply<()>)>,
     /// 最近一次推送给托盘的输出设备列表。
     reported_outputs: Option<Vec<OutputDevice>>,
+    amp: AmpConfig,
+    /// 被压低的应用（含已退出、等下次出现再还原的），同时写进恢复文件。
+    ducked: HashMap<String, Ducked>,
+    /// 已压低的会话，用来区分新出现的会话和被外部改了音量的会话。
+    ducked_sessions: HashSet<String>,
+    /// 放大中的进程（录音的进程树的根）。
+    engines: HashMap<u32, Engine>,
+    /// 放大线程出错退出的进程和设备，不再重试，直到它不再需要放大。
+    failed_engines: HashSet<(u32, String)>,
+    /// 不能放大的会话进程（见 `boost::blocked_pids`）和父进程表，会话增减时重新计算。
+    blocked_pids: HashSet<u32>,
+    parents: HashMap<u32, u32>,
+    /// 恢复文件该写入的时间。
+    recovery_due: Option<Instant>,
 }
 
 impl State {
-    fn new(tx: Sender<Msg>, emit: Box<dyn Fn(Update) + Send>) -> windows_core::Result<Self> {
+    fn new(
+        tx: Sender<Msg>,
+        amp: AmpConfig,
+        emit: Box<dyn Fn(Update) + Send>,
+    ) -> windows_core::Result<Self> {
         let enumerator: IMMDeviceEnumerator =
             unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)? };
         let device_notifier: IMMNotificationClient = DeviceNotifier { tx: tx.clone() }.into();
@@ -161,11 +184,25 @@ impl State {
             last_switch: None,
             deferred_switch: None,
             reported_outputs: None,
+            // 上次运行被强制结束时留下的压低记录，下面同步时还原（不再放大的）或接着用。
+            ducked: amp
+                .recovery
+                .as_deref()
+                .map(boost::load_recovery)
+                .unwrap_or_default(),
+            amp,
+            ducked_sessions: HashSet::new(),
+            engines: HashMap::new(),
+            failed_engines: HashSet::new(),
+            blocked_pids: HashSet::new(),
+            parents: HashMap::new(),
+            recovery_due: None,
         };
         // 打开设备失败时按“没有设备”继续运行，之后设备变化时会重试；
         // 若直接返回错误，音频线程会退出，程序只能重启才能恢复。
         let result = state.open_device();
         state.log_err(result);
+        state.sync_amp(true);
         state.refresh_outputs();
         state.last = state.snapshot();
         // 启动时推送一次完整状态：应用和设备记录（`app_history`）据此知道已在运行的应用和
@@ -177,12 +214,16 @@ impl State {
 
     fn event_loop(&mut self, rx: &Receiver<Msg>) {
         loop {
-            let first = match self.pending.deadline {
+            let deadline = match (self.pending.deadline, self.recovery_due) {
+                (Some(a), Some(b)) => Some(a.min(b)),
+                (a, b) => a.or(b),
+            };
+            let first = match deadline {
                 Some(deadline) => {
                     match rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
                         Ok(msg) => msg,
                         Err(RecvTimeoutError::Timeout) => {
-                            self.flush();
+                            self.flush_due();
                             continue;
                         }
                         Err(RecvTimeoutError::Disconnected) => return,
@@ -201,13 +242,18 @@ impl State {
                     return;
                 }
             }
-            if self
-                .pending
-                .deadline
-                .is_some_and(|deadline| Instant::now() >= deadline)
-            {
-                self.flush();
-            }
+            self.flush_due();
+        }
+    }
+
+    /// 推送到期的变化、写入到期的恢复文件。
+    fn flush_due(&mut self) {
+        let now = Instant::now();
+        if self.pending.deadline.is_some_and(|d| now >= d) {
+            self.flush();
+        }
+        if self.recovery_due.is_some_and(|d| now >= d) {
+            self.save_recovery();
         }
     }
 
@@ -224,10 +270,15 @@ impl State {
                 }
             }
             Msg::SessionVolumeChanged { is_self: true } => {}
-            Msg::SessionVolumeChanged { is_self: false } => self.mark_dirty(false),
+            // 被压低的应用在音量合成器里被改了音量时，当作用户设的新音量，再压回去。
+            Msg::SessionVolumeChanged { is_self: false } => {
+                self.sync_amp(false);
+                self.mark_dirty(false);
+            }
             Msg::SessionCreated => {
                 let result = self.refresh_sessions();
                 self.log_err(result);
+                self.sync_amp(true);
                 self.mark_dirty(false);
             }
             // 过期的会话不移除，只是不显示：应用之后在同一会话上重新打开音频流（如切换输出设备后
@@ -237,10 +288,13 @@ impl State {
                 if let Some(session) = self.sessions.get_mut(&session_id) {
                     session.state = state;
                 }
+                // 开始、停止出声时开、关放大线程。
+                self.sync_amp(false);
                 self.mark_dirty(false);
             }
             Msg::SessionDisconnected { session_id } => {
                 self.sessions.remove(&session_id);
+                self.sync_amp(true);
                 self.mark_dirty(false);
             }
             // 当前设备改名时需要重建（列表和托盘显示设备名），其他设备改名只更新输出设备列表。
@@ -262,6 +316,7 @@ impl State {
                 self.refresh_outputs();
                 let result = self.sync_sources().and_then(|()| self.refresh_sessions());
                 self.log_err(result);
+                self.sync_amp(true);
                 self.mark_dirty(false);
             }
             Msg::DeviceRenamed { .. } => {
@@ -311,7 +366,7 @@ impl State {
                 let _ = reply.send(result);
             }
             Command::SetAppVolume(app_id, volume, reply) => {
-                let result = self.for_app_sessions(&app_id, |s| s.set_volume(volume));
+                let result = self.set_app_volume(&app_id, volume);
                 self.reply_after_set(reply, result, |last| {
                     patch_app(last, &app_id, |v| v.volume = volume);
                 });
@@ -319,10 +374,16 @@ impl State {
             Command::AdjustProcessVolume(pid, delta, reply) => {
                 // 发声的常常是另一个进程（如浏览器的子进程），按应用标识找，不按进程找。
                 let app_id = app_info::app_id_of(pid);
-                let result = self.for_app_sessions(&app_id, |s| {
-                    let volume = (s.volume()?.volume + delta).clamp(0.0, 1.0);
-                    s.set_volume(volume)
-                });
+                let result = match self.ducked.get(&app_id) {
+                    Some(entry) => {
+                        let volume = (entry.volume + delta).clamp(0.0, 1.0);
+                        self.set_app_volume(&app_id, volume)
+                    }
+                    None => self.for_app_sessions(&app_id, |s| {
+                        let volume = (s.volume()?.volume + delta).clamp(0.0, 1.0);
+                        s.set_volume(volume)
+                    }),
+                };
                 // 不同步基准状态：变化由下一次差异推送给前端。
                 self.mark_dirty(false);
                 let _ = reply.send(result);
@@ -330,10 +391,10 @@ impl State {
             Command::SetGroupVolume(apps, volume, reply) => {
                 // 组内应用可能刚好退出，只要有一个成功就算成功。
                 let scaled = aggregate::scaled_volumes(&apps, volume);
-                let results: Vec<_> = scaled
-                    .iter()
-                    .map(|&(app_id, v)| self.for_app_sessions(app_id, |s| s.set_volume(v)))
-                    .collect();
+                let mut results = Vec::new();
+                for &(app_id, v) in &scaled {
+                    results.push(self.set_app_volume(app_id, v));
+                }
                 self.reply_after_set(reply, any_ok(results), |last| {
                     for &(app_id, volume) in &scaled {
                         patch_app(last, app_id, |v| v.volume = volume);
@@ -392,6 +453,31 @@ impl State {
                         && s.volume().is_ok_and(|v| !v.muted && v.volume > 0.0)
                 });
                 let _ = reply.send(Ok(playing));
+            }
+            Command::SetAmp(config) => {
+                let recovery = self.amp.recovery.take();
+                self.amp = *config;
+                // 设置里只有设置文件的位置，恢复文件的位置在启动时就定了。
+                self.amp.recovery = self.amp.recovery.take().or(recovery);
+                self.sync_amp(true);
+                // 还原、压低后主界面显示的音量会变。
+                self.mark_dirty(false);
+            }
+            Command::SetAmpBoost(app_id, boost, reply) => {
+                match app_id {
+                    Some(app_id) => {
+                        if let Some(b) = self.amp.apps.get_mut(&app_id) {
+                            *b = boost;
+                        }
+                    }
+                    None => {
+                        if let Some(b) = &mut self.amp.overall {
+                            *b = boost;
+                        }
+                    }
+                }
+                self.sync_amp(false);
+                let _ = reply.send(Ok(()));
             }
             Command::Shutdown => unreachable!("在 handle 中处理"),
         }
@@ -495,8 +581,11 @@ impl State {
                     })
             }
         };
-        let apps = aggregate::aggregate(self.sessions.values().filter_map(|session| {
-            if session.is_expired() {
+        let own = std::process::id();
+        let mut apps = aggregate::aggregate(self.sessions.values().filter_map(|session| {
+            // 本程序自己的会话（提示音、增幅器放大后的声音）不显示：它的音量会乘到所有放大的声音上，
+            // 调低、静音后被放大的应用看起来正常却没声（2026-12-08 用户决定一直隐藏）。
+            if session.is_expired() || session.pid == own {
                 return None;
             }
             // 读取失败通常是会话刚好退出，跳过即可。
@@ -509,6 +598,12 @@ impl State {
                     .then_some(session.device_id.as_str()),
             })
         }));
+        // 被压低的应用显示用户设的音量，不显示压低后的。
+        for app in &mut apps {
+            if let Some(entry) = self.ducked.get(&app.app_id) {
+                app.volume.volume = entry.volume;
+            }
+        }
         AudioSnapshot {
             device: Some(DeviceInfo {
                 id: device.id.clone(),
@@ -560,6 +655,7 @@ impl State {
         self.close_device();
         let result = self.open_device();
         self.log_err(result);
+        self.sync_amp(true);
         self.refresh_outputs();
         self.report_master();
         self.mark_dirty(true);
@@ -680,6 +776,185 @@ impl State {
         any_ok(results)
     }
 
+    /// 设置应用音量。被压低的应用记下用户设的音量，会话音量写压低后的值。
+    fn set_app_volume(&mut self, app_id: &str, volume: f32) -> AppResult<()> {
+        let Some(entry) = self.ducked.get_mut(app_id) else {
+            return self.for_app_sessions(app_id, |s| s.set_volume(volume));
+        };
+        entry.volume = volume;
+        let level = entry.level();
+        self.mark_recovery(false);
+        self.for_app_sessions(app_id, |s| s.set_volume(level))
+    }
+
+    /// 让会话音量和放大线程与增幅器设置一致：要放大的应用压低、开放大线程，不再放大的还原。
+    /// `tree_changed`：会话有增减，要重新读父进程表。
+    fn sync_amp(&mut self, tree_changed: bool) {
+        // 没开增幅器、也没有要还原的应用时什么都不用做（平时音量变化都会走到这里）。
+        if !self.amp.enabled && self.ducked.is_empty() && self.engines.is_empty() {
+            return;
+        }
+        let own = std::process::id();
+        // 会话进程 → 所属应用（不含本程序和系统声音）。
+        let session_pids: HashMap<u32, String> = self
+            .sessions
+            .values()
+            .filter(|s| s.pid != 0 && s.pid != own)
+            .map(|s| (s.pid, s.app.app_id.clone()))
+            .collect();
+        if !self.amp.enabled {
+            self.parents.clear();
+            self.blocked_pids.clear();
+        } else if tree_changed {
+            self.parents = app_info::parent_pids();
+            let blocked = boost::blocked_pids(&session_pids, &self.parents, own);
+            if blocked != self.blocked_pids && !blocked.is_empty() {
+                eprintln!("[amp] 这些进程的进程树里有本程序或别的应用，不能放大：{blocked:?}");
+            }
+            self.blocked_pids = blocked;
+        }
+        let blocked_apps: HashSet<&str> = session_pids
+            .iter()
+            .filter(|(pid, _)| self.blocked_pids.contains(pid))
+            .map(|(_, app_id)| app_id.as_str())
+            .collect();
+        let target = |app_id: &str| {
+            self.amp
+                .boost_of(app_id)
+                .filter(|_| !blocked_apps.contains(app_id))
+        };
+
+        // 按应用分组：会话标识和当前音量。
+        let mut apps: HashMap<&str, Vec<(&str, f32)>> = HashMap::new();
+        for (id, session) in &self.sessions {
+            if session.pid == own {
+                continue;
+            }
+            // 读不到音量通常是会话刚好退出，跳过。
+            if let Ok(v) = session.volume() {
+                apps.entry(session.app.app_id.as_str())
+                    .or_default()
+                    .push((id.as_str(), v.volume));
+            }
+        }
+
+        let mut writes: Vec<(String, f32)> = Vec::new();
+        let mut structural = false;
+        let mut changed = false;
+        for (app_id, sessions) in &apps {
+            match (target(app_id), self.ducked.get(*app_id).copied()) {
+                (Some(_), entry) => {
+                    // 第一次压低：用户设的音量取各会话的最大值（与主界面显示的一致）。
+                    let mut entry = entry.unwrap_or_else(|| {
+                        structural = true;
+                        Ducked {
+                            volume: sessions.iter().fold(0.0, |m, &(_, v)| m.max(v)),
+                            ratio: self.amp.duck,
+                        }
+                    });
+                    // 已压低的会话音量变了：在音量合成器等处被改了，当作用户设的新音量。
+                    if let Some(&(_, v)) = sessions.iter().find(|&&(id, v)| {
+                        self.ducked_sessions.contains(id) && !boost::same_volume(v, entry.level())
+                    }) {
+                        entry.volume = v;
+                        changed = true;
+                    }
+                    if entry.ratio != self.amp.duck {
+                        entry.ratio = self.amp.duck;
+                        changed = true;
+                    }
+                    for &(id, v) in sessions {
+                        if !boost::same_volume(v, entry.level()) {
+                            writes.push((id.to_owned(), entry.level()));
+                        }
+                    }
+                    self.ducked.insert((*app_id).to_owned(), entry);
+                }
+                // 不再放大：还原压低过的会话。没压低过、音量也不是压低值的（用户在本程序没运行时改过）不动。
+                (None, Some(entry)) => {
+                    for &(id, v) in sessions {
+                        if self.ducked_sessions.contains(id) || boost::same_volume(v, entry.level())
+                        {
+                            writes.push((id.to_owned(), entry.volume));
+                        }
+                    }
+                    self.ducked.remove(*app_id);
+                    structural = true;
+                }
+                (None, None) => {}
+            }
+        }
+        for (id, volume) in writes {
+            if let Some(session) = self.sessions.get(&id)
+                && let Err(e) = session.set_volume(volume)
+            {
+                eprintln!("[amp] 无法设置会话音量：{e}");
+            }
+        }
+        self.ducked_sessions = self
+            .sessions
+            .iter()
+            .filter(|(_, s)| self.ducked.contains_key(&s.app.app_id) && s.pid != own)
+            .map(|(id, _)| id.clone())
+            .collect();
+        // 放大线程：要放大的应用里正在出声的进程，从同一应用最上层的会话进程录。
+        let mut wanted: HashMap<u32, (String, f32)> = HashMap::new();
+        for session in self.sessions.values() {
+            if session.pid == 0 || session.pid == own || !session.is_active() {
+                continue;
+            }
+            let Some(boost) = target(&session.app.app_id) else {
+                continue;
+            };
+            let root = boost::capture_root(session.pid, &session_pids, &self.parents);
+            wanted
+                .entry(root)
+                .or_insert_with(|| (session.device_id.clone(), boost / self.amp.duck));
+        }
+        let failed = &mut self.failed_engines;
+        failed.retain(|(pid, device)| wanted.get(pid).is_some_and(|(d, _)| d == device));
+        self.engines.retain(|pid, engine| {
+            if engine.is_done() {
+                failed.insert((*pid, engine.device_id.clone()));
+                return false;
+            }
+            wanted
+                .get(pid)
+                .is_some_and(|(device, _)| *device == engine.device_id)
+        });
+        for (pid, (device, gain)) in wanted {
+            match self.engines.get(&pid) {
+                Some(engine) => engine.set(gain, self.amp.limiter),
+                None if !self.failed_engines.contains(&(pid, device.clone())) => {
+                    let engine = Engine::start(pid, device, gain, self.amp.limiter);
+                    self.engines.insert(pid, engine);
+                }
+                None => {}
+            }
+        }
+        if structural || changed {
+            self.mark_recovery(structural);
+        }
+    }
+
+    /// 恢复文件要更新。`now`：增减了压低的应用，马上写；只改了音量的稍后写，拖动音量条时不频繁写文件。
+    fn mark_recovery(&mut self, now: bool) {
+        let due = Instant::now()
+            + if now {
+                Duration::ZERO
+            } else {
+                RECOVERY_SAVE_DELAY
+            };
+        self.recovery_due = Some(self.recovery_due.map_or(due, |d| d.min(due)));
+    }
+
+    fn save_recovery(&mut self) {
+        self.recovery_due = None;
+        if let Some(path) = &self.amp.recovery {
+            boost::save_recovery(path, &self.ducked);
+        }
+    }
+
     fn log_err(&self, result: windows_core::Result<()>) {
         if let Err(e) = result {
             eprintln!("[audio] {e}");
@@ -689,6 +964,10 @@ impl State {
 
 impl Drop for State {
     fn drop(&mut self) {
+        // 退出时还原所有被压低的应用；已退出的应用留在恢复文件里，下次出现时还原。
+        self.amp.enabled = false;
+        self.sync_amp(false);
+        self.save_recovery();
         self.close_device();
         let _ = unsafe {
             self.enumerator
@@ -728,6 +1007,8 @@ enum VolumeTarget {
     App(String),
     /// 以组内应用标识区分不同的组。
     Group(Vec<String>),
+    /// 应用或整体（`None`）的增幅。
+    Boost(Option<String>),
 }
 
 /// 同一批消息中，同一目标的音量请求只执行最后一个，其余直接回复成功。
@@ -739,6 +1020,7 @@ fn coalesce_requests(batch: Vec<Msg>) -> Vec<Msg> {
         Msg::Command(Command::SetGroupVolume(apps, ..)) => Some(VolumeTarget::Group(
             apps.iter().map(|(app_id, _)| app_id.clone()).collect(),
         )),
+        Msg::Command(Command::SetAmpBoost(app_id, ..)) => Some(VolumeTarget::Boost(app_id.clone())),
         _ => None,
     };
 
@@ -774,7 +1056,8 @@ fn coalesce_requests(batch: Vec<Msg>) -> Vec<Msg> {
                 if let Msg::Command(
                     Command::SetMasterVolume(_, reply)
                     | Command::SetAppVolume(_, _, reply)
-                    | Command::SetGroupVolume(_, _, reply),
+                    | Command::SetGroupVolume(_, _, reply)
+                    | Command::SetAmpBoost(_, _, reply),
                 ) = msg
                 {
                     let _ = reply.send(Ok(()));

@@ -92,6 +92,7 @@ import {
 import { AboutPage } from "@/components/AboutPage";
 import { useUpdateStatus } from "@/lib/update";
 import { isTextInput } from "@/lib/keyboard-nav";
+import { AmpSettings } from "@/components/AmpSettings";
 import { AppsSettings } from "@/components/AppsSettings";
 import { ColorPicker, CustomSwatch } from "@/components/ColorPicker";
 import { IconButton } from "@/components/IconButton";
@@ -946,6 +947,7 @@ const PAGE_DEFAULTS: Partial<Record<PageKey, { keys: (keyof Settings)[]; note?: 
     ],
     note: t.settings.resetPageNotes.outputs,
   },
+  amp: { keys: ["ampMode", "ampAllowExtended", "ampLimiter", "ampDuckPercent"] },
   tray: {
     keys: [
       "trayStyle",
@@ -1073,6 +1075,7 @@ type PageKey =
   | "main"
   | "outputs"
   | "apps"
+  | "amp"
   | "tray"
   | "shortcuts"
   | "advanced"
@@ -1085,6 +1088,7 @@ const PAGES: { key: PageKey; label: string; icon: LucideIcon }[] = [
   { key: "main", label: t.settings.pages.main, icon: AppWindow },
   { key: "outputs", label: t.common.outputDevices, icon: Speaker },
   { key: "apps", label: t.settings.pages.apps, icon: LayoutGrid },
+  { key: "amp", label: t.amp.page, icon: Zap },
   { key: "tray", label: t.settings.pages.tray, icon: PanelBottom },
   { key: "shortcuts", label: t.settings.pages.shortcuts, icon: Keyboard },
   { key: "advanced", label: t.settings.pages.advanced, icon: Wrench },
@@ -1616,6 +1620,8 @@ export function SettingsPage({
           </>
         );
       }
+      case "amp":
+        return <AmpSettings />;
       case "tray":
         return (
           <>

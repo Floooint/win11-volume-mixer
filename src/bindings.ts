@@ -18,6 +18,16 @@ export const commands = {
 	setGroupVolume: (apps: ([string, number])[], volume: number) => typedError<null, AppError>(__TAURI_INVOKE("set_group_volume", { apps: apps.map(i=>i), volume })),
 	setGroupMute: (appIds: string[], muted: boolean) => typedError<null, AppError>(__TAURI_INVOKE("set_group_mute", { appIds, muted })),
 	/**
+	 *  拖动增幅条时调用：只改增益，不写设置文件，松手后前端保存设置。`app_id` 为空时是整体增幅。
+	 *  `boost` 为百分比。
+	 */
+	setAmpBoost: (appId: string | null, boost: number) => typedError<null, AppError>(__TAURI_INVOKE("set_amp_boost", { appId, boost })),
+	/**
+	 *  本程序自己的应用标识（小写的 exe 路径，规则同 `app_info`）。增幅器“加入应用”的列表据此排除
+	 *  本程序：本程序的声音不放大（见 `audio/boost.rs`）。
+	 */
+	getOwnAppId: () => __TAURI_INVOKE<string | null>("get_own_app_id"),
+	/**
 	 *  切换默认输出设备。播放设备变化后推送 `audio://snapshot`（新设备的完整状态），
 	 *  只有通话设备变化时推送 `audio://outputs`。
 	 */
@@ -144,6 +154,21 @@ export type AccentColors = {
 	light: string,
 	dark: string,
 };
+
+/**  加入增幅器的应用。记下名称，应用没在运行时设置页也能显示。 */
+export type AmpApp = {
+	appId: string,
+	name: string,
+	/**  增幅（百分比，按总音量：100 为原音量，200 为 2 倍）。 */
+	boost: number,
+};
+
+/**  增幅器的两种模式，只能开一个（2026-12-07 用户决定）。 */
+export type AmpMode = 
+/**  只放大加入增幅器的应用，各自一个增幅值。 */
+"apps" | 
+/**  除本程序和系统声音外所有应用用同一个增幅值。 */
+"overall";
 
 /**  重命名的应用。`name` 为原来的应用名，应用没在运行时设置页也能显示。 */
 export type AppAlias = {
@@ -292,6 +317,8 @@ export type GroupMember = {
 	/**  该应用在组音量 100% 时的音量（0–1）。实际音量 = 此值 × 组音量。 */
 	fullVolume: number,
 };
+
+export type LimiterMode = "lookahead" | "soft" | "none";
 
 /**  系统总音量被外部修改。 */
 export type MasterChangedEvent = VolumeState;
@@ -649,6 +676,18 @@ export type Settings_Deserialize = {
 	seenApps?: SeenApp[],
 	/**  连接过的输出设备，新的在前，最多 `MAX_SEEN_OUTPUTS` 个。只由后端修改，`set_settings` 不覆盖。 */
 	seenOutputs?: SeenOutput[],
+	/**  启用增幅器（Beta），默认关闭。见 `audio/boost.rs`。 */
+	ampEnabled?: boolean,
+	ampMode?: AmpMode,
+	/**  单应用模式下加入增幅器的应用。 */
+	ampApps?: AmpApp[],
+	/**  整体增幅模式的增幅（百分比）。 */
+	ampOverallBoost?: number,
+	/**  允许增幅最高到 2000%（默认最高 1000%）。 */
+	ampAllowExtended?: boolean,
+	ampLimiter?: LimiterMode,
+	/**  放大时把原声压到用户音量的百分之几（调试用）。 */
+	ampDuckPercent?: number,
 };
 
 export type Settings_Serialize = {
@@ -811,6 +850,18 @@ export type Settings_Serialize = {
 	seenApps: SeenApp[],
 	/**  连接过的输出设备，新的在前，最多 `MAX_SEEN_OUTPUTS` 个。只由后端修改，`set_settings` 不覆盖。 */
 	seenOutputs: SeenOutput[],
+	/**  启用增幅器（Beta），默认关闭。见 `audio/boost.rs`。 */
+	ampEnabled: boolean,
+	ampMode: AmpMode,
+	/**  单应用模式下加入增幅器的应用。 */
+	ampApps: AmpApp[],
+	/**  整体增幅模式的增幅（百分比）。 */
+	ampOverallBoost: number,
+	/**  允许增幅最高到 2000%（默认最高 1000%）。 */
+	ampAllowExtended: boolean,
+	ampLimiter: LimiterMode,
+	/**  放大时把原声压到用户音量的百分之几（调试用）。 */
+	ampDuckPercent: number,
 };
 
 /**  快捷键对应的操作。 */

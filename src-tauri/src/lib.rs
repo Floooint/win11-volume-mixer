@@ -43,6 +43,8 @@ fn specta_builder() -> Builder<tauri::Wry> {
             commands::set_app_mute,
             commands::set_group_volume,
             commands::set_group_mute,
+            commands::set_amp_boost,
+            commands::get_own_app_id,
             commands::set_default_output,
             commands::window_ready,
             commands::report_open_timing,
@@ -176,7 +178,8 @@ pub fn run() {
             autostart::repair(app.handle());
 
             let handle = app.handle().clone();
-            app.manage(AudioService::start(move |update| match update {
+            let amp = config::amp_config(&app.state::<config::Config>());
+            app.manage(AudioService::start(amp, move |update| match update {
                 Update::MasterStatus(status) => tray::show_status(&handle, status),
                 Update::TrayOutputs(outputs) => tray::show_outputs(&handle, outputs),
                 update => {

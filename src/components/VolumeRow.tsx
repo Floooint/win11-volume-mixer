@@ -34,6 +34,8 @@ type VolumeRowProps = {
   className?: string;
   /** 焦点在这一行的滑块上时按 Enter（应用行开关详情、分组展开 / 折叠），参数为这一行的根元素。 */
   onEnter?: (row: HTMLElement) => void;
+  /** 音量条下方的内容，如增幅条。 */
+  below?: ReactNode;
 };
 
 /**
@@ -150,6 +152,7 @@ export function VolumeRow({
   valueAlwaysVisible = false,
   className,
   onEnter,
+  below,
 }: VolumeRowProps) {
   const rowRef = useRef<HTMLDivElement>(null);
   const inactive = active === false;
@@ -242,6 +245,7 @@ export function VolumeRow({
           />
           {valueAfterSlider && value}
         </div>
+        {below}
       </div>
     </div>
   );
