@@ -12,7 +12,10 @@ export type DragState = {
   name: string;
   /** 应用原来所在的位置类型，用于提示。 */
   from: DropTarget["kind"];
-  /** 光标相对视口的位置，浮动卡片跟随它移动。 */
+  /**
+   * 光标相对视口的位置：开始拖动或放下位置变化时的位置，不随每次移动更新。
+   * 浮动卡片以它为初始位置，之后自己跟随光标（见 MainPage 的 `DragBadge`）。
+   */
   x: number;
   y: number;
   /** 光标所在的放下位置；不在任何位置上时为 `null`。 */
@@ -45,6 +48,7 @@ function swallowNextClick() {
 
 /**
  * 应用拖放：从拖动手柄上按下并移动后开始拖动，松手时在光标所在的放下位置调用 `onDrop`。
+ * 拖动中只在放下位置变化时更新状态（重新渲染整个主面板），找放下位置每帧最多一次。
  * 放下位置用 `data-drop="pinned" | "list" | "group:<id>"` 标记。按 Esc、窗口失焦或
  * 丢失指针（pointercancel、移动时已没有按键按下）时取消。
  */
@@ -67,7 +71,21 @@ export function useAppDrag(onDrop: (appId: string, target: DropTarget) => void) 
       dragRef.current = next;
       setDrag(next);
     };
+    /** 等待下一帧找放下位置；`point` 为最近一次移动的光标位置。 */
+    let frame = 0;
+    let point = { x: 0, y: 0 };
+    const locate = () => {
+      frame = 0;
+      const start = pending.current;
+      if (!start) return;
+      const target = dropTargetAt(point.x, point.y);
+      const current = dragRef.current;
+      if (current && sameDropTarget(current.target, target)) return;
+      update({ appId: start.appId, name: start.name, from: start.from, ...point, target });
+    };
     const cancel = () => {
+      cancelAnimationFrame(frame);
+      frame = 0;
       pending.current = null;
       if (dragRef.current) update(null);
     };
@@ -85,18 +103,15 @@ export function useAppDrag(onDrop: (appId: string, target: DropTarget) => void) 
       ) {
         return;
       }
-      update({
-        appId: start.appId,
-        name: start.name,
-        from: start.from,
-        x: e.clientX,
-        y: e.clientY,
-        target: dropTargetAt(e.clientX, e.clientY),
-      });
+      point = { x: e.clientX, y: e.clientY };
+      if (!frame) frame = requestAnimationFrame(locate);
     };
     const end = (e: PointerEvent) => {
       const start = pending.current;
-      const dragged = dragRef.current !== null;
+      // 已超过拖动距离、还没等到下一帧开始拖动时松手，也算拖动。
+      const dragged = dragRef.current !== null || frame !== 0;
+      cancelAnimationFrame(frame);
+      frame = 0;
       pending.current = null;
       if (!dragged) return;
       update(null);
@@ -116,6 +131,7 @@ export function useAppDrag(onDrop: (appId: string, target: DropTarget) => void) 
     window.addEventListener("blur", cancel);
     window.addEventListener("keydown", onKey, true);
     return () => {
+      cancelAnimationFrame(frame);
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", end);
       window.removeEventListener("pointercancel", cancel);
@@ -141,4 +157,9 @@ export function useAppDrag(onDrop: (appId: string, target: DropTarget) => void) 
 export function sameTarget(a: DropTarget | null, b: DropTarget): boolean {
   if (!a || a.kind !== b.kind) return false;
   return a.kind !== "group" || (b.kind === "group" && a.groupId === b.groupId);
+}
+
+/** 同 `sameTarget`，两边都可以是 `null`（不在任何放下位置上）。 */
+function sameDropTarget(a: DropTarget | null, b: DropTarget | null): boolean {
+  return b ? sameTarget(a, b) : !a;
 }

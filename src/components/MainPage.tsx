@@ -15,6 +15,7 @@ import {
   type Ref,
   type RefObject,
   memo,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -201,8 +202,10 @@ function AutostartPrompt() {
  * 列表是浮在卡片上方（置顶时在下方）的浮层，不改变窗口高度：展开时若让窗口跟着变高，
  * 窗口每帧都要重排 WebView，动画会卡顿，内容区还会短暂露出空白。
  * 点击列表外、按 Esc 或窗口失焦时收起。
+ *
+ * 用 `memo`：调应用音量、拖动应用时主面板每次都重新渲染，总音量的数据没变就跳过。
  */
-function MasterSection({
+const MasterSection = memo(function MasterSection({
   device,
   outputs,
   atBottom,
@@ -494,7 +497,7 @@ function MasterSection({
       {!atBottom && list}
     </section>
   );
-}
+});
 
 /**
  * 输出设备快捷切换（设置中开启后代替设备名）：每个常用设备一个按钮，点击同时用于播放和通话，
@@ -731,6 +734,7 @@ const AppItem = memo(function AppItem({
   dragging,
   detailsDisabled,
   onDragStart,
+  layoutKey,
   ref,
 }: {
   app: AppAudio;
@@ -754,6 +758,11 @@ const AppItem = memo(function AppItem({
     from: Placement["kind"],
     e: React.PointerEvent,
   ) => void;
+  /**
+   * 列表结构（见 MainPage 的 `layoutKey`），变化时才测量位置、播放位置动画。
+   * 组内应用不传，跟着分组重新渲染时都测量。
+   */
+  layoutKey?: string;
   ref?: Ref<HTMLLIElement>;
 }) {
   const setAppVolume = useAudioStore((s) => s.setAppVolume);
@@ -792,6 +801,7 @@ const AppItem = memo(function AppItem({
       ref={ref}
       // 只动画位置：用 transform 实现，不改变测得的内容高度。
       layout="position"
+      layoutDependency={layoutKey}
       initial={{ opacity: 0, scale: 0.97 }}
       animate={{ opacity: dragging ? 0.4 : 1, scale: 1 }}
       exit={{ opacity: 0, scale: 0.97 }}
@@ -951,8 +961,10 @@ function DropHint({ active, label }: { active: boolean; label?: string }) {
 /**
  * 一个分组：标题行（折叠按钮、名称、组音量）和展开后的组内应用。
  * 组音量按比例缩放组内应用：各应用音量 = 它在组音量 100% 时的音量 × 组音量。
+ *
+ * 用 `memo`（比较方法见 `sameGroupProps`）：调其他应用的音量、拖动应用时跳过重新渲染。
  */
-function GroupItem({
+const GroupItem = memo(function GroupItem({
   group,
   apps,
   groups,
@@ -960,9 +972,11 @@ function GroupItem({
   renaming,
   onRenameDone,
   scrollAreaRef,
-  drag,
+  dragAppId,
+  dropActive,
   onDragStart,
   hiddenCount,
+  layoutKey,
   ref,
 }: {
   group: AppGroup;
@@ -974,7 +988,10 @@ function GroupItem({
   renaming: Renaming | null;
   onRenameDone: (name: string | null) => void;
   scrollAreaRef: RefObject<HTMLElement | null>;
-  drag: DragState | null;
+  /** 正在拖动的应用，没有拖动时为 `null`。 */
+  dragAppId: string | null;
+  /** 拖动的应用正停在这个分组上。 */
+  dropActive: boolean;
   /** `useAppDrag` 的 `start`。 */
   onDragStart: (
     appId: string,
@@ -984,6 +1001,8 @@ function GroupItem({
   ) => void;
   /** 组内被隐藏的应用数。 */
   hiddenCount: number;
+  /** 列表结构（见 MainPage 的 `layoutKey`），变化时才测量位置、播放位置动画。 */
+  layoutKey: string;
   ref?: Ref<HTMLLIElement>;
 }) {
   const setGroupVolume = useAudioStore((s) => s.setGroupVolume);
@@ -993,8 +1012,8 @@ function GroupItem({
   const running = group.apps.filter((m) => apps.some((a) => a.appId === m.appId));
   const muted = apps.length > 0 && apps.every((a) => a.volume.muted);
   const active = apps.some((a) => a.active);
-  const target: DropTarget = { kind: "group", groupId: group.id };
-  const isSource = !!drag && group.apps.some((m) => m.appId === drag.appId);
+  const dragging = dragAppId !== null;
+  const isSource = dragging && group.apps.some((m) => m.appId === dragAppId);
   // 拖动组滑块时本地记下组音量，松手后才写入设置（设置每次保存都会写文件）。
   const [dragVolume, setDragVolume] = useState<number | null>(null);
   const groupVolume = dragVolume ?? group.volume;
@@ -1006,6 +1025,7 @@ function GroupItem({
     <motion.li
       ref={ref}
       layout="position"
+      layoutDependency={layoutKey}
       initial={{ opacity: 0, scale: 0.97 }}
       animate={{ opacity: 1, scale: 1 }}
       exit={{ opacity: 0, scale: 0.97 }}
@@ -1034,10 +1054,8 @@ function GroupItem({
       )}
     >
       {/* 点击卡片（含展开按钮）时整张卡片显示波纹。 */}
-      <Ripple disabled={!!drag} />
-      {drag && !isSource && (
-        <DropHint active={sameTarget(drag.target, target)} label={t.main.dropIntoGroup} />
-      )}
+      <Ripple disabled={dragging} />
+      {dragging && !isSource && <DropHint active={dropActive} label={t.main.dropIntoGroup} />}
       {renaming?.kind === "group" && renaming.id === group.id && (
         <RenameField
           label={t.main.groupName}
@@ -1140,8 +1158,8 @@ function GroupItem({
                     placement={placement}
                     groups={groups}
                     scrollAreaRef={scrollAreaRef}
-                    dragging={drag?.appId === app.appId}
-                    detailsDisabled={!!drag || renaming !== null}
+                    dragging={dragAppId === app.appId}
+                    detailsDisabled={dragging || renaming !== null}
                     onDragStart={onDragStart}
                   />
                 ))}
@@ -1152,6 +1170,17 @@ function GroupItem({
       </AnimatePresence>
     </motion.li>
   );
+}, sameGroupProps);
+
+/**
+ * `GroupItem` 的 `memo` 比较：组内应用（`apps`）每次都是新数组，逐个比较其中的应用对象；
+ * 其他属性直接比较，传进来时都要保持不变（`aliases` 缓存、`onRenameDone` 用同一个函数）。
+ */
+function sameGroupProps<P extends { apps: AppAudio[] }>(prev: P, next: P): boolean {
+  for (const key of Object.keys(next) as (keyof P)[]) {
+    if (key !== "apps" && !Object.is(prev[key], next[key])) return false;
+  }
+  return prev.apps.length === next.apps.length && prev.apps.every((a, i) => a === next.apps[i]);
 }
 
 /** 拖动时出现的置顶区。 */
@@ -1175,10 +1204,24 @@ function PinnedDropZone({ drag }: { drag: DragState }) {
 
 /** 跟随光标的小标签，显示正在拖动的应用；落在普通区域时提示“松手放回列表”。 */
 function DragBadge({ drag }: { drag: DragState }) {
+  const ref = useRef<HTMLDivElement>(null);
+  // 跟随光标时直接改位置，不经过 React：拖动状态只在放下位置变化时更新（见 `useAppDrag`）。
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const place = (x: number, y: number) => {
+      el.style.left = `${x + 12}px`;
+      el.style.top = `${y + 12}px`;
+    };
+    place(drag.x, drag.y);
+    const onMove = (e: PointerEvent) => place(e.clientX, e.clientY);
+    window.addEventListener("pointermove", onMove);
+    return () => window.removeEventListener("pointermove", onMove);
+  }, [drag.x, drag.y]);
   return (
     <div
+      ref={ref}
       aria-hidden
-      style={{ left: drag.x + 12, top: drag.y + 12 }}
       className="pointer-events-none fixed z-50 max-w-48 truncate rounded-md border border-border bg-popover px-2 py-1 text-xs text-popover-foreground shadow-md"
     >
       <span className="font-medium">{drag.name}</span>
@@ -1423,7 +1466,8 @@ export function MainPage({ onOpenSettings }: { onOpenSettings: () => void }) {
   const deleteGroup = useSettingsStore((s) => s.deleteGroup);
   const renameApp = useSettingsStore((s) => s.renameApp);
   const appAliases = useSettingsStore((s) => s.settings?.appAliases ?? NO_ALIASES);
-  const aliases = new Map(appAliases.map((a) => [a.appId, a.alias]));
+  // 缓存：传给 `GroupItem`，每次新建会让它无法跳过渲染。
+  const aliases = useMemo(() => new Map(appAliases.map((a) => [a.appId, a.alias])), [appAliases]);
   const scenes = useSettingsStore((s) => s.settings?.scenes ?? NO_SCENES);
   const createScene = useSettingsStore((s) => s.createScene);
   const updateScene = useSettingsStore((s) => s.updateScene);
@@ -1508,13 +1552,24 @@ export function MainPage({ onOpenSettings }: { onOpenSettings: () => void }) {
   };
   const { drag, start: startDrag } = useAppDrag(moveTo);
 
+  // 列表结构：顺序、增减、会改变行高的内容（“输出到 …”一行、分组里的应用），以及拖动时出现的置顶区。
+  // 传给各行作为 Motion 的 `layoutDependency`，只在它变化时测量位置、播放位置动画；只调音量时
+  // 只重新渲染那一行，不再测量所有行（见下方 `AnimatePresence` 的 `presenceAffectsLayout`）。
+  const rowKey = (app: AppAudio) => (app.otherOutputs.length > 0 ? `${app.appId}+` : app.appId);
+  const layoutKey =
+    entries
+      .map((e) =>
+        e.kind === "group" ? `${e.group.id}(${groupApps(e.group).map(rowKey).join()})` : rowKey(e.app),
+      )
+      .join("|") + (drag ? "|drag" : "");
+
   const [renaming, setRenaming] = useState<Renaming | null>(null);
   const renameOutput = useSettingsStore((s) => s.renameOutput);
   const savedOutput = (id: string) => ({
     id,
     name: snapshot?.outputs.find((o) => o.id === id)?.name ?? id,
   });
-  const finishRename = (name: string | null) => {
+  const renameDone = (name: string | null) => {
     const target = renaming;
     setRenaming(null);
     if (!target || name === null) return;
@@ -1528,6 +1583,11 @@ export function MainPage({ onOpenSettings }: { onOpenSettings: () => void }) {
       void renameApp(savedOf(target.id), name || null);
     }
   };
+  // 始终是同一个函数（调用时读最新的 `renameDone`）：传给 `memo` 的分组、总音量卡片，
+  // 每次新建会让它们无法跳过渲染。
+  const renameDoneRef = useRef(renameDone);
+  renameDoneRef.current = renameDone;
+  const finishRename = useCallback((name: string | null) => renameDoneRef.current(name), []);
 
   const masterSection = device && (
     <MasterSection
@@ -1845,7 +1905,16 @@ export function MainPage({ onOpenSettings }: { onOpenSettings: () => void }) {
                   首次显示不播放进入动画。切换输出设备时整份列表换成新设备的应用：以设备为 key
                   重建列表，整体淡入一次，不让旧设备的每一行各自淡出、其余行滑动（几行叠在一起，看着抖）。
                 */}
-                <AnimatePresence key={device?.id} initial={false} mode="popLayout">
+                {/*
+                  presenceAffectsLayout 关闭：默认每次渲染列表都让所有行重新渲染（以便测量位置），调一个应用的
+                  音量也一样，应用多时很卡。改由 `layoutKey` 在列表结构变化时让各行重新渲染、测量。
+                */}
+                <AnimatePresence
+                  key={device?.id}
+                  initial={false}
+                  mode="popLayout"
+                  presenceAffectsLayout={false}
+                >
                   {entries.map((entry) =>
                     entry.kind === "group" ? (
                       <GroupItem
@@ -1857,9 +1926,14 @@ export function MainPage({ onOpenSettings }: { onOpenSettings: () => void }) {
                         renaming={renaming}
                         onRenameDone={finishRename}
                         scrollAreaRef={scrollRef}
-                        drag={drag}
+                        dragAppId={drag?.appId ?? null}
+                        dropActive={
+                          !!drag &&
+                          sameTarget(drag.target, { kind: "group", groupId: entry.group.id })
+                        }
                         hiddenCount={entry.group.apps.filter((m) => hidden.has(m.appId)).length}
                         onDragStart={startDrag}
+                        layoutKey={layoutKey}
                       />
                     ) : (
                       <AppItem
@@ -1877,6 +1951,7 @@ export function MainPage({ onOpenSettings }: { onOpenSettings: () => void }) {
                         dragging={drag?.appId === entry.app.appId}
                         detailsDisabled={!!drag || renaming !== null}
                         onDragStart={startDrag}
+                        layoutKey={layoutKey}
                       />
                     ),
                   )}
