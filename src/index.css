@@ -118,6 +118,16 @@ html:not([data-font="system"]) {
 }
 
 /*
+ * 滚动条滑块的不透明度（0–1，见 .scroll-area-autohide）。滑块不支持过渡，
+ * 注册后过渡这个属性，滑块颜色跟着逐帧变化，实现淡入淡出。
+ */
+@property --scrollbar-opacity {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 1;
+}
+
+/*
  * 圆角。不放进 inline：工具类引用这些变量，主窗口按“圆角”设置整组替换（见下方 data-corners）。
  * panel 只用于主面板外框。
  */
@@ -364,17 +374,39 @@ html[data-window="main"][data-slider="capsule"][data-track="thick"] {
     border: 2px solid transparent;
     border-radius: 9999px;
     background-clip: padding-box;
-    background-color: color-mix(in oklch, var(--foreground) 28%, transparent);
+    background-color: color-mix(
+      in oklch,
+      var(--foreground) calc(28% * var(--scrollbar-opacity)),
+      transparent
+    );
   }
 
   .scroll-area::-webkit-scrollbar-thumb:hover {
     border-width: 1px;
-    background-color: color-mix(in oklch, var(--foreground) 45%, transparent);
+    background-color: color-mix(
+      in oklch,
+      var(--foreground) calc(45% * var(--scrollbar-opacity)),
+      transparent
+    );
   }
 
   .scroll-area::-webkit-scrollbar-thumb:active {
     border-width: 1px;
-    background-color: color-mix(in oklch, var(--foreground) 60%, transparent);
+    background-color: color-mix(
+      in oklch,
+      var(--foreground) calc(60% * var(--scrollbar-opacity)),
+      transparent
+    );
+  }
+
+  /* 主面板的应用列表：鼠标在面板里时显示滚动条，移出面板时淡出。 */
+  .scroll-area-autohide {
+    --scrollbar-opacity: 0;
+    transition: --scrollbar-opacity 200ms;
+  }
+
+  [data-panel]:hover .scroll-area-autohide {
+    --scrollbar-opacity: 1;
   }
 
   /* 文案标记 [wave]：每个字依次上下浮动，一直播放（延迟由 RichText 按字设置）。

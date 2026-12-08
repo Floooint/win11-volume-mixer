@@ -397,7 +397,8 @@ function MasterSection({
         { separator: true },
         { label: t.main.openDeviceList, action: "open-device-list" },
       ])}
-      className="relative mx-3"
+      // 压在应用列表上面（见 MainPage 的滚动区）。
+      className="relative z-10 mx-3"
     >
       {atBottom && list}
       <div
@@ -1750,12 +1751,7 @@ export function MainPage({ onOpenSettings }: { onOpenSettings: () => void }) {
         )}
 
         {/* 系统音量固定在顶部（或底部），只有应用列表滚动。 */}
-        {device && !masterAtBottom && (
-          <>
-            {masterSection}
-            <div aria-hidden className="h-2 shrink-0" />
-          </>
-        )}
+        {device && !masterAtBottom && masterSection}
 
         {/* layoutScroll：列表滚动后，排序动画仍能算对位置。 */}
         <motion.div
@@ -1764,11 +1760,27 @@ export function MainPage({ onOpenSettings }: { onOpenSettings: () => void }) {
           // 列表滚动后应用行移了位置，收起详情浮窗。
           onScroll={closeAppDetails}
           onWheel={onListWheel}
-          className="scroll-area min-h-0 flex-1 overflow-y-auto"
+          // 有总音量时，滚动区伸到总音量卡片后面一个圆角半径，列表滚动时能从卡片的两个圆角外露出来；
+          // 内容在这一侧多留出同样的距离，滚到头时不被卡片挡住，不滚动时外观不变。滚动条不伸过去。
+          // isolate：列表里的浮层（如重命名输入框）不会盖住总音量的设备列表。
+          className={cn(
+            "scroll-area scroll-area-autohide isolate min-h-0 flex-1 overflow-y-auto",
+            device &&
+              (masterAtBottom
+                ? "-mb-(--radius-xl) [&::-webkit-scrollbar-track]:mb-(--radius-xl)"
+                : "-mt-(--radius-xl) [&::-webkit-scrollbar-track]:mt-(--radius-xl)"),
+          )}
         >
           <div
             ref={contentRef}
-            className={cn(device && masterAtBottom ? "pb-2" : "pb-3", STRETCH_Y_CLASS)}
+            className={cn(
+              !device
+                ? "pb-3"
+                : masterAtBottom
+                  ? "pb-[calc(var(--radius-xl)+8px)]"
+                  : "pt-[calc(var(--radius-xl)+8px)] pb-3",
+              STRETCH_Y_CLASS,
+            )}
           >
             {snapshot === null && loadError ? (
               <EmptyState
