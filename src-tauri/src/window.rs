@@ -73,6 +73,13 @@ pub struct WindowState {
     pending: Mutex<Option<Pending>>,
     /// 智能模式下的释放计时器；再次打开窗口时取消。
     release_timer: Mutex<Option<JoinHandle<()>>>,
+    /// 释放计时器的代数：开始或取消计时都加一。到期后转到主线程释放，那时代数已变（期间打开了窗口）则不释放。
+    release_generation: Generation,
+    /// 预加载计时器的代数，用法同 `release_generation`。
+    prewarm_generation: Generation,
+    /// 已要求销毁主窗口、销毁还没完成（要经事件循环），期间 `main_window` 仍能取到它。
+    /// 这时的打开请求记在 `pending` 中，销毁完成后重新创建窗口（见 `destroyed`）。
+    releasing: AtomicBool,
     /// 窗口已创建、前端尚未首次渲染完成。此时打开要等 `ready`，否则会显示空白窗口。
     loading: AtomicBool,
     /// 光标是否在任务栏的托盘区上（设置项 `prewarmOnHover` 开启时才跟踪）。
@@ -112,6 +119,8 @@ pub struct WindowState {
 struct Pending {
     tray: Option<Rect>,
     requested_at: Instant,
+    /// 已因加载超时重建过一次窗口，再超时就不再重建（见 `reload`）。
+    retried: bool,
 }
 
 /// 设置中的窗口宽度（逻辑像素）。
@@ -135,6 +144,7 @@ fn fps<R: Runtime>(window: &tauri::Window<R>) -> u32 {
 }
 
 fn cancel_release_timer<R: Runtime, M: Manager<R>>(manager: &M) {
+    state_of(manager).release_generation.next();
     let timer = manager
         .state::<WindowState>()
         .release_timer
@@ -149,18 +159,25 @@ fn cancel_release_timer<R: Runtime, M: Manager<R>>(manager: &M) {
 /// 智能模式：窗口隐藏后开始计时，到期仍未打开则释放界面。
 fn start_release_timer<R: Runtime>(window: &tauri::Window<R>) {
     cancel_release_timer(window);
+    let generation = state_of(window).release_generation.next();
     let seconds = window.state::<Config>().read(|s| s.smart_release_seconds);
     let app = window.app_handle().clone();
     let timer = tauri::async_runtime::spawn(async move {
         tokio::time::sleep(Duration::from_secs(u64::from(seconds))).await;
-        // 计时期间用户可能改了模式，到期时再确认一次。
-        if policy(&app) == WindowPolicy::Smart
-            && let Some(window) = main_window(&app)
-            && !window.is_visible().unwrap_or(true)
-        {
-            eprintln!("[window] 智能模式：{seconds} 秒未打开，释放界面");
-            let _ = window.destroy();
-        }
+        // 转到主线程检查并释放，与打开窗口（也在主线程）不会交错：否则检查通过后、销毁前点击打开，
+        // 打开的正是马上被销毁的窗口，这一下就没反应。
+        let handle = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            // 计时期间用户可能打开了窗口或改了模式，到期时再确认一次。
+            if state_of(&handle).release_generation.is_current(generation)
+                && policy(&handle) == WindowPolicy::Smart
+                && let Some(window) = main_window(&handle)
+                && !window.is_visible().unwrap_or(true)
+            {
+                eprintln!("[window] 智能模式：{seconds} 秒未打开，释放界面");
+                release(&handle, &window);
+            }
+        });
     });
     if let Ok(mut t) = window.state::<WindowState>().release_timer.lock() {
         *t = Some(timer);
@@ -175,6 +192,7 @@ fn prewarm_enabled<R: Runtime, M: Manager<R>>(manager: &M) -> bool {
 }
 
 fn cancel_prewarm_timer<R: Runtime, M: Manager<R>>(manager: &M) {
+    state_of(manager).prewarm_generation.next();
     let timer = state_of(manager)
         .prewarm_timer
         .lock()
@@ -242,21 +260,27 @@ fn prewarm<R: Runtime>(app: &AppHandle<R>) {
 
 fn start_prewarm_timer<R: Runtime>(app: &AppHandle<R>) {
     cancel_prewarm_timer(app);
-    let handle = app.clone();
+    let generation = state_of(app).prewarm_generation.next();
+    let app_ = app.clone();
     let timer = tauri::async_runtime::spawn(async move {
         tokio::time::sleep(PREWARM_RELEASE).await;
-        let state = state_of(&handle);
-        // 期间可能已打开窗口或回到任务栏，到期时再确认一次。
-        let waiting_to_show = state.pending.lock().ok().is_some_and(|p| p.is_some());
-        if state.prewarmed.swap(false, Ordering::SeqCst)
-            && !state.over_taskbar.load(Ordering::SeqCst)
-            && !waiting_to_show
-            && let Some(window) = main_window(&handle)
-            && !window.is_visible().unwrap_or(true)
-        {
-            eprintln!("[window] 鼠标离开托盘区 5 秒，释放预加载的窗口");
-            let _ = window.destroy();
-        }
+        // 与智能模式的释放一样转到主线程，见 `start_release_timer`。
+        let handle = app_.clone();
+        let _ = app_.run_on_main_thread(move || {
+            let state = state_of(&handle);
+            // 期间可能已打开窗口或回到任务栏，到期时再确认一次。
+            let waiting_to_show = state.pending.lock().ok().is_some_and(|p| p.is_some());
+            if state.prewarm_generation.is_current(generation)
+                && !state.over_taskbar.load(Ordering::SeqCst)
+                && !waiting_to_show
+                && state.prewarmed.swap(false, Ordering::SeqCst)
+                && let Some(window) = main_window(&handle)
+                && !window.is_visible().unwrap_or(true)
+            {
+                eprintln!("[window] 鼠标离开托盘区 5 秒，释放预加载的窗口");
+                release(&handle, &window);
+            }
+        });
     });
     if let Ok(mut t) = state_of(app).prewarm_timer.lock() {
         *t = Some(timer);
@@ -717,8 +741,91 @@ fn watch_loading<R: Runtime>(app: &AppHandle<R>, requested_at: Instant) {
             .is_some_and(|p| p.as_ref().is_some_and(|p| p.requested_at == requested_at));
         if expired {
             eprintln!("[window] 打开窗口超过 {seconds} 秒仍未加载完成，销毁主窗口");
-            discard(&app);
+            let handle = app.clone();
+            let _ = app.run_on_main_thread(move || reload(&handle, requested_at));
         }
+    });
+}
+
+/// 打开请求加载超时：销毁主窗口，重建一次继续打开（不用再点一次）；重建后仍超时就不再重建。
+/// 只能在主线程调用。
+fn reload<R: Runtime>(app: &AppHandle<R>, requested_at: Instant) {
+    let state = state_of(app);
+    // 超时后到这里之间可能已加载完成并显示。
+    let Some((tray, retried)) = state.pending.lock().ok().and_then(|p| {
+        p.as_ref()
+            .filter(|p| p.requested_at == requested_at)
+            .map(|p| (p.tray, p.retried))
+    }) else {
+        return;
+    };
+    let had_window = main_window(app).is_some();
+    discard(app);
+    if retried {
+        return;
+    }
+    eprintln!("[window] 重新创建窗口继续打开");
+    if let Ok(mut timing) = state.open_timing.lock() {
+        *timing = Some(OpenTiming::new(requested_at));
+    }
+    if let Ok(mut pending) = state.pending.lock() {
+        *pending = Some(Pending {
+            tray,
+            requested_at,
+            retried: true,
+        });
+    }
+    if had_window {
+        // 销毁完成后由 `destroyed` 创建。
+        state.releasing.store(true, Ordering::SeqCst);
+    } else {
+        create_pending(app, requested_at);
+    }
+}
+
+/// 为 `pending` 中的打开请求创建窗口，等 `ready` 显示。
+fn create_pending<R: Runtime>(app: &AppHandle<R>, requested_at: Instant) {
+    // 从创建完成后开始计时：创建包含启动 WebView2 浏览器进程，开机后第一次可能较慢。
+    match create(app) {
+        Ok(_) => watch_loading(app, requested_at),
+        Err(e) => {
+            eprintln!("[window] 创建窗口失败：{e}");
+            if let Ok(mut pending) = state_of(app).pending.lock() {
+                *pending = None;
+            }
+        }
+    }
+}
+
+/// 释放主窗口（智能模式到期、预加载到期）。只能在主线程调用，见 `releasing`。
+fn release<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>) {
+    let state = state_of(app);
+    state.releasing.store(true, Ordering::SeqCst);
+    if window.destroy().is_err() {
+        state.releasing.store(false, Ordering::SeqCst);
+    }
+}
+
+/// 主窗口销毁完成。释放期间有打开请求时重新创建窗口：窗口事件回调里不能创建 WebView，
+/// 转到主线程队列中进行，在那之前 `releasing` 保持为 `true`，期间的打开请求仍只记在 `pending` 中。
+fn destroyed<R: Runtime>(app: &AppHandle<R>) {
+    let state = state_of(app);
+    if !state.releasing.load(Ordering::SeqCst) {
+        return;
+    }
+    let requested_at = state
+        .pending
+        .lock()
+        .ok()
+        .and_then(|p| p.as_ref().map(|p| p.requested_at));
+    let Some(requested_at) = requested_at else {
+        state.releasing.store(false, Ordering::SeqCst);
+        return;
+    };
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        state_of(&handle).releasing.store(false, Ordering::SeqCst);
+        create_pending(&handle, requested_at);
     });
 }
 
@@ -863,7 +970,11 @@ pub fn init<R: Runtime>(app: &AppHandle<R>, show: bool, tray: Option<Rect>) -> t
         // 等前端渲染完成后由 `ready` 显示。
         let requested_at = Instant::now();
         if let Ok(mut pending) = app.state::<WindowState>().pending.lock() {
-            *pending = Some(Pending { tray, requested_at });
+            *pending = Some(Pending {
+                tray,
+                requested_at,
+                retried: false,
+            });
         }
         create(app)?;
         watch_loading(app, requested_at);
@@ -881,6 +992,25 @@ pub fn show<R: Runtime>(app: &AppHandle<R>, tray: Option<Rect>) {
     cancel_hide_animation(app);
     // 打开后不再算作预加载窗口，之后按运行模式处理。
     let prewarmed = state_of(app).prewarmed.swap(false, Ordering::SeqCst);
+    // 窗口正在释放（销毁还没完成）：记下请求，销毁完成后重新创建（见 `destroyed`）。
+    if state_of(app).releasing.load(Ordering::SeqCst) {
+        if let Ok(mut pending) = state_of(app).pending.lock() {
+            match pending.as_mut() {
+                Some(pending) => pending.tray = tray.or(pending.tray),
+                None => {
+                    *pending = Some(Pending {
+                        tray,
+                        requested_at,
+                        retried: false,
+                    });
+                    if let Ok(mut timing) = state_of(app).open_timing.lock() {
+                        *timing = Some(OpenTiming::new(requested_at));
+                    }
+                }
+            }
+        }
+        return;
+    }
     match main_window(app) {
         Some(window) => {
             // 窗口正在创建、尚未渲染完成时，等 `ready` 统一显示。
@@ -892,7 +1022,11 @@ pub fn show<R: Runtime>(app: &AppHandle<R>, tray: Option<Rect>) {
                 }
                 // 预加载的窗口还在加载（鼠标移到任务栏后很快就点击了）。
                 if state.loading.load(Ordering::SeqCst) {
-                    *pending = Some(Pending { tray, requested_at });
+                    *pending = Some(Pending {
+                        tray,
+                        requested_at,
+                        retried: false,
+                    });
                     if let Ok(mut timing) = state.open_timing.lock() {
                         *timing = Some(OpenTiming::new(requested_at));
                     }
@@ -914,18 +1048,13 @@ pub fn show<R: Runtime>(app: &AppHandle<R>, tray: Option<Rect>) {
                 *timing = Some(OpenTiming::new(requested_at));
             }
             if let Ok(mut pending) = app.state::<WindowState>().pending.lock() {
-                *pending = Some(Pending { tray, requested_at });
+                *pending = Some(Pending {
+                    tray,
+                    requested_at,
+                    retried: false,
+                });
             }
-            // 从创建完成后开始计时：创建包含启动 WebView2 浏览器进程，开机后第一次可能较慢。
-            match create(app) {
-                Ok(_) => watch_loading(app, requested_at),
-                Err(e) => {
-                    eprintln!("[window] 创建窗口失败：{e}");
-                    if let Ok(mut pending) = state_of(app).pending.lock() {
-                        *pending = None;
-                    }
-                }
-            }
+            create_pending(app, requested_at);
         }
     }
 }
@@ -1823,6 +1952,7 @@ pub fn handle_event<R: Runtime>(window: &tauri::Window<R>, event: &WindowEvent) 
                 refit(&main, None);
             }
         }
+        WindowEvent::Destroyed if label == MAIN => destroyed(window.app_handle()),
         // 设置窗口被用户拖动后，不再跟着主窗口自动移动。
         WindowEvent::Moved(position) if label == crate::settings_window::LABEL => {
             crate::settings_window::moved(*position);
