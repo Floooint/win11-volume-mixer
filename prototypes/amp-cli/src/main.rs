@@ -21,9 +21,10 @@ const HELP: &str = "\
   amp-cli probe <pid>
       问题 1：依次在“原样、静音、音量 0、音量 50%”下录 1 秒目标进程的声音，打印电平，最后恢复原状态。
   amp-cli amp <pid> <增幅%> [--limiter lookahead|soft|none] [--lookahead 2] [--release 50]
-              [--prefill 10] [--buffer 40] [--mute-source] [--low-latency] [--measure] [--secs 10]
+              [--prefill 10] [--buffer 40] [--mute-source | --duck 3] [--low-latency] [--measure] [--secs 10]
       录下目标进程的声音，乘以 (1 + 增幅%/100)，限幅后播放到默认设备。
       --mute-source  运行期间把目标进程的会话静音（结束时恢复）
+      --duck <百分比>  运行期间把目标进程的会话音量压到该值（如 3），增益里乘回，原声几乎听不到（结束时恢复）
       --low-latency  播放流用 IAudioClient3 的最小引擎周期（会临时改小整个设备的周期）
       --measure      同时录本程序自己的输出，用两路短音的时间差测实际增加的延迟（配合 tone --clicks）
   amp-cli bench
@@ -147,6 +148,7 @@ fn tone(args: &Args) -> AnyResult<()> {
     let mut written = 0usize;
     let mut chunk = Vec::new();
     render.start()?;
+    unmute_self()?;
     while written < total {
         chunk.clear();
         for i in written..(written + rate / 100).min(total) {
@@ -288,7 +290,40 @@ fn amp(args: &Args) -> AnyResult<()> {
     if pid == std::process::id() {
         return Err("不能放大自己".into());
     }
-    let gain = 1.0 + boost / 100.0;
+    let duck: Option<f32> = match args.0.iter().any(|a| a == "--duck") {
+        true => Some(args.value("--duck", 3.0f32)? / 100.0),
+        false => None,
+    };
+
+    // 压低原声：进程回环录的是乘过会话音量之后的声音，所以不能静音，
+    // 改为把会话音量压到 duck，再在增益里乘回 原音量 / duck（参考 FootstepBoost）。
+    let source_guard = if args.flag("--mute-source") {
+        Some(SessionGuard::new(pid, |s| SessionState {
+            mute: true,
+            ..s
+        })?)
+    } else if let Some(duck) = duck {
+        Some(SessionGuard::new(pid, |s| SessionState {
+            volume: duck,
+            ..s
+        })?)
+    } else {
+        None
+    };
+    let makeup = match (duck, &source_guard) {
+        (Some(duck), Some(guard)) => guard.original_volume() / duck,
+        _ => 1.0,
+    };
+    let gain = (1.0 + boost / 100.0) * makeup;
+    if let Some(duck) = duck {
+        println!(
+            "压低原声：会话音量 {:.0}% → {:.1}%，补偿 ×{makeup:.1}（{} dB），残留原声比输出低 {} dB",
+            source_guard.as_ref().map_or(0.0, |g| g.original_volume()) * 100.0,
+            duck * 100.0,
+            db(makeup),
+            db(gain)
+        );
+    }
 
     let format = Format::of_default_device()?;
     let channels = format.channels();
@@ -314,14 +349,10 @@ fn amp(args: &Args) -> AnyResult<()> {
         None
     };
 
-    let source_mute = if args.flag("--mute-source") {
-        Some(MuteGuard::new(pid)?)
-    } else {
-        None
-    };
     let silence = vec![0.0f32; (rate * prefill_ms / 1000) as usize * channels];
     render.write(&silence)?;
     render.start()?;
+    unmute_self()?;
     capture.start()?;
     if let Some(c) = &self_capture {
         c.start()?;
@@ -373,7 +404,7 @@ fn amp(args: &Args) -> AnyResult<()> {
             packet_frames = (packet_frames.0.min(frames), packet_frames.1.max(frames));
             let onsets_before = source_onsets.times.len();
             if measure {
-                source_onsets.feed(&packet.samples, packet.qpc, rate, channels);
+                source_onsets.feed(&packet.samples, makeup, packet.qpc, rate, channels);
             }
             limiter.process(&mut packet.samples);
             let queued = render.queued()?;
@@ -393,7 +424,7 @@ fn amp(args: &Args) -> AnyResult<()> {
         }
         if let Some(c) = &self_capture {
             while let Some(packet) = c.read()? {
-                self_onsets.feed(&packet.samples, packet.qpc, rate, channels);
+                self_onsets.feed(&packet.samples, 1.0, packet.qpc, rate, channels);
             }
         }
 
@@ -424,7 +455,7 @@ fn amp(args: &Args) -> AnyResult<()> {
         }
     }
     totals.merge(&window);
-    drop(source_mute);
+    drop(source_guard);
 
     let lookahead_ms = limiter.latency_frames() as f64 * 1000.0 / f64::from(rate);
     println!("—— 汇总 ——");
@@ -494,36 +525,55 @@ fn spread(mut values: Vec<f64>) -> String {
     )
 }
 
-/// 把某个进程的会话静音，析构时恢复原状态。
-struct MuteGuard {
+/// Windows 按程序路径记住会话的静音状态（`tone` 和 `amp` 是同一个 exe），
+/// 在音量合成器里静音过一次，之后每次启动都是静音的，这里取消。
+/// 只改本次运行的会话，不改 Windows 记住的状态。
+fn unmute_self() -> AnyResult<()> {
+    for s in wasapi::sessions_of(std::process::id())? {
+        let state = wasapi::get_state(&s)?;
+        if state.mute {
+            wasapi::set_state(
+                &s,
+                SessionState {
+                    mute: false,
+                    ..state
+                },
+            )?;
+            println!("本程序的播放会话被静音了（Windows 记住的状态），本次运行已取消静音");
+        }
+    }
+    Ok(())
+}
+
+/// 临时改某个进程所有会话的状态，析构时恢复原状态。
+struct SessionGuard {
     sessions: Vec<(
         windows::Win32::Media::Audio::ISimpleAudioVolume,
         SessionState,
     )>,
 }
 
-impl MuteGuard {
-    fn new(pid: u32) -> AnyResult<Self> {
+impl SessionGuard {
+    fn new(pid: u32, change: impl Fn(SessionState) -> SessionState) -> AnyResult<Self> {
         let mut sessions = Vec::new();
         for s in wasapi::sessions_of(pid)? {
             let state = wasapi::get_state(&s)?;
-            wasapi::set_state(
-                &s,
-                SessionState {
-                    mute: true,
-                    ..state
-                },
-            )?;
+            wasapi::set_state(&s, change(state))?;
             sessions.push((s, state));
         }
         if sessions.is_empty() {
-            return Err(format!("PID {pid} 在默认输出设备上没有音频会话，无法静音").into());
+            return Err(format!("PID {pid} 在默认输出设备上没有音频会话").into());
         }
         Ok(Self { sessions })
     }
+
+    /// 改之前第一个会话的音量。
+    fn original_volume(&self) -> f32 {
+        self.sessions[0].1.volume
+    }
 }
 
-impl Drop for MuteGuard {
+impl Drop for SessionGuard {
     fn drop(&mut self) {
         for (s, state) in &self.sessions {
             let _ = wasapi::set_state(s, *state);
@@ -583,9 +633,10 @@ struct Onsets {
 impl Onsets {
     const THRESHOLD: f32 = 1e-4;
 
-    fn feed(&mut self, samples: &[f32], qpc: u64, rate: u32, channels: usize) {
+    /// `scale`：检测前先乘的倍数，压低原声时用补偿倍数把原声还原到正常电平。
+    fn feed(&mut self, samples: &[f32], scale: f32, qpc: u64, rate: u32, channels: usize) {
         for (i, frame) in samples.chunks_exact(channels).enumerate() {
-            let loud = frame.iter().any(|s| s.abs() > Self::THRESHOLD);
+            let loud = frame.iter().any(|s| s.abs() * scale > Self::THRESHOLD);
             if loud {
                 if self.armed {
                     self.times
