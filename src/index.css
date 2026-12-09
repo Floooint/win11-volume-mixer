@@ -451,8 +451,12 @@ html[data-window="main"][data-slider="capsule"][data-track="thick"] {
   }
 
   /* 音量气泡：悬停这一行、键盘焦点在行内或按着音量条时显示；鼠标在增幅 / 减小条上、按着它或
-     键盘焦点在它上面时让给它的气泡。按着音量条拖到增幅条上时仍是音量气泡。两种不同时显示。 */
-  [data-volume-row]:is(:hover, :has(:focus-visible)):not(
+     键盘焦点在它上面时让给它的气泡。按着音量条拖到增幅条上时仍是音量气泡。两种不同时显示。
+     打开主窗口时焦点自动放在总音量滑块上（data-quiet-focus，见 src/main.tsx），这时不算键盘焦点。 */
+  [data-volume-row]:hover:not(:has([data-amp-bar]:is(:hover, [data-pressed], :has(:focus-visible))))
+    [data-value-bubble="volume"],
+  :root:not([data-quiet-focus])
+    [data-volume-row]:has(:focus-visible):not(
       :has([data-amp-bar]:is(:hover, [data-pressed], :has(:focus-visible)))
     )
     [data-value-bubble="volume"],

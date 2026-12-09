@@ -39,7 +39,15 @@ if (isMain) {
       }
     }
   });
-  window.addEventListener("keydown", () => delete document.documentElement.dataset.quietFocus, true);
+  // 单按 Alt / Ctrl / Shift / Win 不算：按住 Alt 等不该冒出焦点框，和修饰键一起按的键才算。
+  const MODIFIERS = new Set(["Alt", "Control", "Shift", "Meta", "AltGraph"]);
+  window.addEventListener(
+    "keydown",
+    (e) => {
+      if (!MODIFIERS.has(e.key)) delete document.documentElement.dataset.quietFocus;
+    },
+    true,
+  );
   // Esc 收起主窗口。设备列表、对话框、下拉框、拖动中由它们先处理（阻止冒泡或标记已处理），输入框里只取消输入。
   window.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && !e.defaultPrevented && !isTextInput(e.target)) {

@@ -11,7 +11,6 @@ import {
   ALargeSmall,
   Bell,
   Clapperboard,
-  BookmarkPlus,
   ChevronsUp,
   CircleOff,
   Contrast,
@@ -19,18 +18,15 @@ import {
   Ellipsis,
   ExternalLink,
   FoldVertical,
-  FolderPlus,
   GitCommitHorizontal,
   Hash,
   Hand,
-  Heading,
   History,
   Hourglass,
   Headphones,
   Info,
   Keyboard,
   LayoutGrid,
-  LetterText,
   Leaf,
   type LucideIcon,
   MemoryStick,
@@ -50,7 +46,6 @@ import {
   RefreshCw,
   RotateCcw,
   Rows3,
-  Settings as SettingsIcon,
   Shapes,
   ShieldCheck,
   SlidersHorizontal,
@@ -100,7 +95,7 @@ import { AppsSettings } from "@/components/AppsSettings";
 import { ColorPicker, CustomSwatch } from "@/components/ColorPicker";
 import { IconButton } from "@/components/IconButton";
 import { OverflowText } from "@/components/OverflowText";
-import { PlayingIcon } from "@/components/PlayingIcon";
+import { AppCardPreview, MasterCardPreview, PopupPreview, TitleBarPreview } from "@/components/SettingPreviews";
 import { OutputSettings } from "@/components/OutputSettings";
 import { UndoToast } from "@/components/UndoToast";
 import { RichText } from "@/components/RichText";
@@ -814,186 +809,6 @@ function SavedAppList({
   );
 }
 
-/** 标题栏按钮：点亮的显示在主界面标题栏中。 */
-type TitleBarPatch = Partial<
-  Pick<Settings, "showPinButton" | "showGroupButton" | "showSceneButton" | "showSettingsButton">
->;
-
-export function TitleBarButtons({
-  pin,
-  group,
-  scene,
-  settings,
-  onChange,
-}: {
-  pin: boolean;
-  group: boolean;
-  scene: boolean;
-  settings: boolean;
-  onChange: (patch: TitleBarPatch) => void;
-}) {
-  const buttons = [
-    {
-      label: t.common.saveScene,
-      hint: t.settings.saveSceneHint,
-      icon: <BookmarkPlus size={16} />,
-      on: scene,
-      toggle: () => onChange({ showSceneButton: !scene }),
-    },
-    {
-      label: t.common.newGroup,
-      hint: t.settings.newGroupHint,
-      icon: <FolderPlus size={16} />,
-      on: group,
-      toggle: () => onChange({ showGroupButton: !group }),
-    },
-    {
-      label: t.common.pinWindow,
-      hint: t.settings.pinWindowHint,
-      icon: <Pin size={16} />,
-      on: pin,
-      toggle: () => onChange({ showPinButton: !pin }),
-    },
-    {
-      label: t.common.settings,
-      hint: t.settings.settingsButtonHint,
-      icon: <SettingsIcon size={16} />,
-      on: settings,
-      toggle: () => onChange({ showSettingsButton: !settings }),
-    },
-  ];
-  return (
-    <span className="flex items-center gap-1">
-      {buttons.map((b) => (
-        <Tooltip
-          key={b.label}
-          content={`${fmt(b.on ? t.settings.titleButtonHide : t.settings.titleButtonShow, { label: b.label })}\n${b.hint}`}
-        >
-          <button
-            type="button"
-            aria-pressed={b.on}
-            aria-label={fmt(t.settings.titleButtonShow, { label: b.label })}
-            onClick={b.toggle}
-            className={cn(
-              "relative isolate inline-flex size-8 items-center justify-center rounded-md border transition-colors",
-              "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-              b.on
-                ? "border-primary/50 bg-primary/12 text-primary hover:bg-primary/18"
-                : "border-border text-muted-foreground/60 hover:bg-accent hover:text-muted-foreground",
-            )}
-          >
-            <Ripple />
-            {b.icon}
-          </button>
-        </Tooltip>
-      ))}
-    </span>
-  );
-}
-
-type AppCardPatch = Partial<Pick<Settings, "showAppNames" | "showPlayingIcon" | "showAppInfo">>;
-
-/**
- * 主面板应用卡片的示例：点名称、播放图标、补充信息来显示或隐藏，与“标题栏按钮”一样点哪个切哪个。
- * 隐藏的部位仍留在原处，画成虚线框、变浅，方便再点回来。不显示名称时另外两项也不显示（见 `VolumeRow`
- * 的 `hideName`），置灰不能点；用 `aria-disabled` 而不是 `disabled`，悬停时仍能看到原因。
- */
-function AppCardPreview({
-  name,
-  playing,
-  info,
-  onChange,
-}: {
-  name: boolean;
-  playing: boolean;
-  info: boolean;
-  onChange: (patch: AppCardPatch) => void;
-}) {
-  const part = (
-    on: boolean,
-    label: string,
-    hint: string,
-    toggle: () => void,
-    content: ReactNode,
-    needsName = true,
-  ) => {
-    const blocked = needsName && !name;
-    return (
-      <Tooltip
-        content={
-          blocked
-            ? t.settings.appCardNeedsName
-            : `${fmt(on ? t.settings.appCardHide : t.settings.appCardShow, { label })}\n${hint}`
-        }
-      >
-        <button
-          type="button"
-          aria-pressed={on}
-          aria-disabled={blocked || undefined}
-          aria-label={fmt(t.settings.appCardShow, { label })}
-          onClick={blocked ? undefined : toggle}
-          className={cn(
-            "relative isolate -mx-1 flex max-w-full items-center rounded-sm border px-1 transition-colors",
-            "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-            blocked
-              ? "cursor-not-allowed border-dashed border-border opacity-35"
-              : on
-                ? "border-transparent hover:border-primary/50 hover:bg-primary/8"
-                : "border-dashed border-muted-foreground/40 opacity-45 hover:bg-accent hover:opacity-70",
-          )}
-        >
-          {!blocked && <Ripple />}
-          {content}
-        </button>
-      </Tooltip>
-    );
-  };
-  const sampleInfo = `${fmt(t.common.outputTo, { name: t.settings.appCardSampleDevice })} · ${fmt(t.common.soundCount, { count: 2 })}`;
-  return (
-    <div className="flex items-center gap-3 rounded-lg border border-border bg-background/60 px-3 py-2.5">
-      <span
-        aria-hidden
-        className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/12 text-primary"
-      >
-        <Music size={18} />
-      </span>
-      <div className="flex min-w-0 flex-1 flex-col items-start gap-0.5">
-        <span className="flex items-center gap-1.5">
-          {part(
-            playing,
-            t.settings.appCardParts.playing,
-            t.settings.showPlayingIconHelp,
-            () => onChange({ showPlayingIcon: !playing }),
-            <PlayingIcon size={14} className="text-primary" />,
-          )}
-          {part(
-            name,
-            t.settings.appCardParts.name,
-            t.settings.showAppNamesHelp,
-            () => onChange({ showAppNames: !name }),
-            <span className="text-sm font-semibold">{t.settings.appCardSample}</span>,
-            false,
-          )}
-        </span>
-        {part(
-          info,
-          t.settings.appCardParts.info,
-          t.settings.showAppInfoHelp,
-          () => onChange({ showAppInfo: !info }),
-          <OverflowText className="text-xs text-muted-foreground">{sampleInfo}</OverflowText>,
-        )}
-        {/* 音量条只是示意，不能拖。 */}
-        <span aria-hidden className="mt-1 flex w-full items-center gap-2 text-muted-foreground">
-          <Volume2 size={14} className="shrink-0" />
-          <span className="h-2 flex-1 overflow-hidden rounded-full bg-muted">
-            <span className="block h-full w-3/5 rounded-full bg-primary/70" />
-          </span>
-        </span>
-      </div>
-    </div>
-  );
-}
-
 const SYSTEM_PAGES: { page: SystemSettingsPage; label: string }[] = [
   { page: "volumeMixer", label: t.common.volumeMixer },
   { page: "sound", label: t.common.soundSettings },
@@ -1557,6 +1372,11 @@ export function SettingsPage({
                 help={t.settings.textOverflowHelp}
                 isDefault={isDefault("textOverflow")}
                 onReset={() => reset("textOverflow")}
+                below={
+                  <div className="w-44 rounded-md border border-border bg-background/60 px-2 py-1">
+                    <OverflowText className="text-sm">{t.settings.textOverflowSample}</OverflowText>
+                  </div>
+                }
               >
                 <NotchSlider
                   label={t.settings.textOverflow}
@@ -1573,21 +1393,11 @@ export function SettingsPage({
           <>
             <SettingsGroup label={t.settings.groups.titleBar}>
               <SettingRow
-                icon={Heading}
-                title={t.settings.showTitle}
-                isDefault={isDefault("showTitle")}
-                onReset={() => reset("showTitle")}
-              >
-                <Switch
-                  label={t.settings.showTitle}
-                  checked={s.showTitle}
-                  onChange={(showTitle) => save({ showTitle })}
-                />
-              </SettingRow>
-              <SettingRow
                 icon={PanelTop}
-                title={t.settings.titleButtons}
+                title={t.settings.titleBarCard}
+                description={t.settings.titleBarCardDescription}
                 isDefault={
+                  isDefault("showTitle") &&
                   isDefault("showSceneButton") &&
                   isDefault("showGroupButton") &&
                   isDefault("showPinButton") &&
@@ -1596,25 +1406,24 @@ export function SettingsPage({
                 onReset={() =>
                   defaults &&
                   save({
+                    showTitle: defaults.showTitle,
                     showSceneButton: defaults.showSceneButton,
                     showGroupButton: defaults.showGroupButton,
                     showPinButton: defaults.showPinButton,
                     showSettingsButton: defaults.showSettingsButton,
                   })
                 }
-              >
-                <TitleBarButtons
-                  scene={s.showSceneButton}
-                  group={s.showGroupButton}
-                  pin={s.showPinButton}
-                  settings={s.showSettingsButton}
-                  onChange={(patch) => {
-                    // 隐藏后无法再取消定住，先恢复为自动隐藏。
-                    if (patch.showPinButton === false) void commands.setPinMode("normal");
-                    void save(patch);
-                  }}
-                />
-              </SettingRow>
+                below={
+                  <TitleBarPreview
+                    s={s}
+                    onChange={(patch) => {
+                      // 隐藏后无法再取消定住，先恢复为自动隐藏。
+                      if (patch.showPinButton === false) void commands.setPinMode("normal");
+                      void save(patch);
+                    }}
+                  />
+                }
+              />
               <SettingRow
                 icon={Hand}
                 title={t.settings.panelDrag}
@@ -1632,18 +1441,25 @@ export function SettingsPage({
             </SettingsGroup>
             <SettingsGroup label={t.common.masterVolume}>
               <SettingRow
-                icon={LetterText}
-                title={t.settings.showMasterTitle}
-                help={t.settings.showMasterTitleHelp}
-                isDefault={isDefault("showMasterTitle")}
-                onReset={() => reset("showMasterTitle")}
-              >
-                <Switch
-                  label={t.settings.showMasterTitle}
-                  checked={s.showMasterTitle}
-                  onChange={(showMasterTitle) => save({ showMasterTitle })}
-                />
-              </SettingRow>
+                icon={Volume2}
+                title={t.settings.masterCard}
+                description={t.settings.masterCardDescription}
+                // 示例里也能切换设备行，“恢复默认”一起恢复（“重置本页”仍只管本页，设备行归输出设备页）。
+                isDefault={isDefault("showMasterTitle") && isDefault("outputRow")}
+                onReset={() =>
+                  defaults &&
+                  save({ showMasterTitle: defaults.showMasterTitle, outputRow: defaults.outputRow })
+                }
+                below={
+                  <MasterCardPreview
+                    showTitle={s.showMasterTitle}
+                    outputRow={s.outputRow}
+                    hasFavorites={s.favoriteOutputs.length > 0}
+                    onChange={(patch) => void save(patch)}
+                    onOpenOutputs={() => setPage("outputs")}
+                  />
+                }
+              />
               <SettingRow
                 icon={ArrowDownToLine}
                 title={t.settings.masterAtBottom}
@@ -1700,6 +1516,14 @@ export function SettingsPage({
         return (
           <>
             <SettingsGroup label={t.settings.groups.popup}>
+              <SettingsCard>
+                <PopupPreview
+                  direction={s.popupDirection}
+                  style={s.popupStyle}
+                  speed={s.popupSpeed}
+                  windowWidth={s.windowWidth}
+                />
+              </SettingsCard>
               <SettingRow
                 icon={Move}
                 title={t.settings.popupDirection}

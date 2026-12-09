@@ -11,7 +11,6 @@ import {
   FolderClosed,
   GitCommitHorizontal,
   GripVertical,
-  Heading,
   Lightbulb,
   type LucideIcon,
   MousePointerClick,
@@ -59,13 +58,13 @@ import {
   PERCENT_STEP,
   SLIDER_STYLES,
   THEMES,
-  TitleBarButtons,
   TRAY_STYLES,
   TrayColorSetting,
   UpdateCheckSetting,
   WHEEL_STEP_PRESETS,
   WidthSetting,
 } from "@/components/SettingsPage";
+import { TitleBarPreview } from "@/components/SettingPreviews";
 import { ShortcutSettings, WheelModifierSettings } from "@/components/ShortcutSettings";
 import { cn } from "@/lib/utils";
 import { fmt, t } from "@/lib/strings";
@@ -331,26 +330,21 @@ function StepContent({ step }: { step: Step }) {
                 onChange={(appsReversed) => save({ appsReversed })}
               />
             </SettingRow>
-            <SettingRow icon={Heading} title={t.settings.showTitle}>
-              <Switch
-                label={t.settings.showTitle}
-                checked={s.showTitle}
-                onChange={(showTitle) => save({ showTitle })}
-              />
-            </SettingRow>
-            <SettingRow icon={PanelTop} title={t.settings.titleButtons}>
-              <TitleBarButtons
-                scene={s.showSceneButton}
-                group={s.showGroupButton}
-                pin={s.showPinButton}
-                settings={s.showSettingsButton}
-                onChange={(patch) => {
-                  // 与设置页相同：隐藏后无法再取消定住，先恢复为自动隐藏。
-                  if (patch.showPinButton === false) void commands.setPinMode("normal");
-                  void save(patch);
-                }}
-              />
-            </SettingRow>
+            <SettingRow
+              icon={PanelTop}
+              title={t.settings.titleBarCard}
+              description={t.settings.titleBarCardDescription}
+              below={
+                <TitleBarPreview
+                  s={s}
+                  onChange={(patch) => {
+                    // 与设置页相同：隐藏后无法再取消定住，先恢复为自动隐藏。
+                    if (patch.showPinButton === false) void commands.setPinMode("normal");
+                    void save(patch);
+                  }}
+                />
+              }
+            />
           </SettingsGroup>
           {/* 与设置页“外观”相同的几项，只影响主面板。 */}
           <SettingsGroup label={t.settings.pages.appearance}>
