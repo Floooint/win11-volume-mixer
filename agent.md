@@ -65,6 +65,56 @@ winget install --id Microsoft.VisualStudio.2022.BuildTools --override "--wait --
 - 前后端类型只使用 tauri-specta 生成的 `src/bindings.ts`，不手写重复类型。
 - 组件只负责展示和交互，状态与后端通信放在 Zustand store 中。
 
+### 界面统一规范
+
+**总原则：项目里已有实现的，照已有的写。** 动手前先在 `src/components/`、`src/lib/` 里找有没有现成的组件或写法，有就直接用，不另写一份相似的，也不在使用处单独改样式。需要改外观或行为时，改那个公用组件本身，让所有用到的地方一起变；确实要和现有做法不同时，先向用户说明。
+
+设置控件选型（组件在 `src/components/SettingControls.tsx`）：
+
+| 情况 | 控件 |
+| --- | --- |
+| 只有“开 / 关”两种状态（启用或停用某个功能） | `Switch`（打开时为强调色） |
+| 2～3 个选项；或只有两种状态，但各有名字、直接显示比“开 / 关”更好懂（如 显示 / 隐藏、左 / 右） | `NotchSlider` 档位滑块 |
+| 多于 3 个选项，或选项文字较长、需要图标 | `Select` 下拉 |
+| 连续数值 | `Slider`；有几个常用值时用 `PresetSlider` |
+| 整数 / 快捷键 / 颜色 | `NumberInput` / `ShortcutInput` / `ColorPicker` |
+
+设置页结构：
+
+- 一组设置用 `SettingsGroup`，每项用 `SettingRow`（卡片、左侧图标），值不是默认值时用 `onReset` / `isDefault` 显示“恢复默认”。
+- 依赖上一项的设置放在它的 `sub` 里，用 `SubSettings` 包起来；依赖没开启时传 `disabled="原因"`，置灰不隐藏。
+- 不是单项设置的内容（应用列表、设备列表）用 `SettingsCard`。
+- 一眼要看到的说明放 `description`，复杂或少用的放 `help`（问号提示）。
+
+提示与文字：
+
+- 悬停提示用 `Tooltip`，不用原生 `title`。图标按钮用 `IconButton`（自带提示、悬停图标动画和按压波纹）。
+- 一行可能放不下的文字用 `OverflowText`：按“外观 › 文本溢出”显示跑马灯或省略号，悬停显示全文；不自己写 `truncate`。
+
+交互反馈：
+
+- 可点击的按钮、卡片里放 `Ripple` 按压波纹，父元素加 `relative isolate`。
+- 展开 / 折叠用 `Expand`（高度动画，窗口高度跟着变）。
+- 删除、解散、清空这类操作做完后用 `useUndoStore().show` 给 5 秒撤销提示；必须先确认的操作用 `ConfirmDialog`（焦点默认在“取消”）。
+- 加载中用 `Skeleton` 占位；会变化的数字用 `RollingNumber`。
+- 右键菜单用 `data-menu={menuData([...])}`（`src/lib/context-menu.ts`）交给后端弹系统菜单，不自己画。
+
+动效：
+
+- 代码播放的动画先查 `reducedMotion()`（`src/lib/motion.ts`）；CSS 过渡加 `motion-safe:`。
+- 滑块到头的弹性用 `useElasticEdge` + `STRETCH_CLASS`（`src/lib/elastic.ts`）；拖柄回弹用 `useSliderSpring`；档位切换回弹曲线用 `NOTCH_SPRING`。
+
+键盘：
+
+- ← / → 调值；↑ / ↓ 在同类项之间移动焦点，同类项加 `data-nav`，问号、恢复默认按钮加 `data-nav-skip`（见 `src/lib/keyboard-nav.ts`）。
+- 焦点环统一写 `focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none`。
+
+颜色、字号、图标：
+
+- 颜色只用主题变量：强调色 `primary`（跟随系统强调色或用户选择）、警告 `warning`、危险 `destructive`，不写死颜色。
+- 11px 小字用 `text-11`（跟着字体缩放）；卡片内边距用 `py-card` 等（跟着“界面密度”）。
+- 悬停时要动的图标用 animate-ui 图标（`src/components/animate-ui/icons/`，用 shadcn CLI 添加）；静态图标用 `lucide-react`。
+
 ## 开发命令
 
 在项目根目录执行：
