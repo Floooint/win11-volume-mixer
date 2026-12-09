@@ -37,7 +37,8 @@ pub struct AppAudio {
     pub active: bool,
     /// 应用的各个音频会话（不含已过期的），按字段顺序排序，快照之间顺序稳定。
     pub sessions: Vec<SessionInfo>,
-    /// 应用在默认设备以外的哪些输出设备上播放（给应用另选了输出设备时），按标识排序。都在默认设备上时为空。
+    /// 应用从默认设备以外的哪些输出设备出声（给应用另选了输出设备时），按标识排序，规则见 `aggregate::aggregate`。
+    /// 只是留着没在出声的会话不算；都在默认设备上时为空。
     pub other_outputs: Vec<String>,
     /// 增幅器要放大它，但放大失败（如进程不让录音），已改回原声。
     pub boost_failed: bool,

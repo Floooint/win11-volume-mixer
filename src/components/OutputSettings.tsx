@@ -6,12 +6,15 @@ import {
   type FavoriteOutput,
   type OutputButtonStyle,
   type OutputKind,
+  type OutputRow,
 } from "@/bindings";
 import { Expand } from "@/components/Expand";
 import { IconButton } from "@/components/IconButton";
 import { BUTTON_STYLES, DEVICE_ICONS, FavoriteIcon, SelectionPill } from "@/components/OutputPicker";
 import { OverflowText } from "@/components/OverflowText";
 import {
+  NotchSlider,
+  type SelectOption,
   SettingRow,
   SettingsCard,
   SettingsGroup,
@@ -45,8 +48,15 @@ type Row = {
   alias: string | undefined;
 };
 
+const OUTPUT_ROWS: SelectOption<OutputRow>[] = [
+  { value: "name", label: t.settings.outputRows.name },
+  { value: "favorites", label: t.settings.outputRows.favorites },
+  { value: "hidden", label: t.settings.outputRows.hidden },
+];
+
 /**
- * 设置页“输出设备”：快捷切换开关（下挂按钮样式、名称、图标）和设备列表。设备列表中每个设备一行，
+ * 设置页“输出设备”：总音量卡片里显示设备名、常用设备按钮（快捷切换，下挂按钮样式、名称、图标）还是不显示，
+ * 和设备列表。设备列表中每个设备一行，
  * 可设为常用、换图标、隐藏、重命名；常用设备排在前面，可拖动调整按钮顺序。
  * 断开的设备只要设置过（常用、隐藏、重命名）也列出。
  */
@@ -57,7 +67,7 @@ export function OutputSettings() {
   if (!settings) return null;
 
   const favorites = settings.favoriteOutputs;
-  const quickSwitch = settings.outputQuickSwitch;
+  const outputRow = settings.outputRow;
   const showName = settings.outputButtonName;
   const showIcon = settings.outputButtonIcon;
   const showMore = settings.outputMoreButton;
@@ -70,13 +80,13 @@ export function OutputSettings() {
       <SettingsGroup>
         <SettingRow
           icon={Zap}
-          title={t.common.quickSwitch}
-          description={t.settings.quickSwitchDescription}
-          help={t.settings.quickSwitchHelp}
-          isDefault={!defaults || quickSwitch === defaults.outputQuickSwitch}
-          onReset={() => defaults && save({ outputQuickSwitch: defaults.outputQuickSwitch })}
-          // 开启时自动展开、关闭时自动折叠。
-          subOpen={quickSwitch}
+          title={t.settings.outputRow}
+          description={t.settings.outputRowDescription}
+          help={t.settings.outputRowHelp}
+          isDefault={!defaults || outputRow === defaults.outputRow}
+          onReset={() => defaults && save({ outputRow: defaults.outputRow })}
+          // 选常用设备时自动展开、选别的时自动折叠。
+          subOpen={outputRow === "favorites"}
           sub={
             <SubSettings>
               {favorites.length === 0 && (
@@ -131,10 +141,11 @@ export function OutputSettings() {
             </SubSettings>
           }
         >
-          <Switch
-            label={t.common.quickSwitch}
-            checked={quickSwitch}
-            onChange={(outputQuickSwitch) => void save({ outputQuickSwitch })}
+          <NotchSlider
+            label={t.settings.outputRow}
+            value={outputRow}
+            options={OUTPUT_ROWS}
+            onChange={(outputRow) => void save({ outputRow })}
           />
         </SettingRow>
       </SettingsGroup>
@@ -322,7 +333,7 @@ function DeviceList() {
   if (!settings) return null;
 
   const favorites = settings.favoriteOutputs;
-  const quickSwitch = settings.outputQuickSwitch;
+  const quickSwitch = settings.outputRow === "favorites";
   const full = favorites.length >= MAX_FAVORITE_OUTPUTS;
   const row = (id: string, name: string): Row => {
     const output = outputs.find((o) => o.id === id);

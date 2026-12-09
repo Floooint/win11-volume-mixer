@@ -42,8 +42,8 @@ type VolumeRowProps = {
   onLeave?: () => void;
   /** 音量条下方的内容，如增幅条。 */
   below?: ReactNode;
-  /** 名称后面的浅色文字，如分组的“（2 个应用）”。 */
-  nameSuffix?: ReactNode;
+  /** 名称行里代替名称显示的内容，如总音量不显示标题时的设备行。名称仍用于读屏文字。 */
+  heading?: ReactNode;
   /** 悬停名称时一直显示的提示（默认只在名称放不下时显示全名）。 */
   nameTitle?: string;
   /**
@@ -181,7 +181,7 @@ export function VolumeRow({
   onEnter,
   onLeave,
   below,
-  nameSuffix,
+  heading,
   nameTitle,
   hideName = false,
 }: VolumeRowProps) {
@@ -238,7 +238,7 @@ export function VolumeRow({
       <div className="min-w-0 flex-1">
         {!hideName && (
           <div className="flex items-center justify-between gap-2">
-            <div className="flex min-w-0 items-center gap-1.5">
+            <div className={cn("flex min-w-0 items-center gap-1.5", heading && "flex-1")}>
               {active && !volume.muted && showPlayingIcon && (
                 <PlayingIcon
                   size={14}
@@ -246,28 +246,21 @@ export function VolumeRow({
                   className="shrink-0 text-primary"
                 />
               )}
-              <OverflowText
-                title={nameTitle}
-                onlyWhenTruncated={!nameTitle}
-                className={cn(
-                  "text-sm transition-colors",
-                  active ? "font-semibold text-foreground" : "font-medium",
-                  inactive && "text-muted-foreground",
-                )}
-              >
-                {name}
-              </OverflowText>
-              {nameSuffix && (
-                // 全角括号自带留白，抵掉外层的间距，紧跟在名称后面。
-                // 与音量数字一样只在悬停或键盘焦点在行内时显示（仍占位，显示时不跳动）。
-                <span
+              {/* 包一层可收缩的块：常用设备按钮放不下时由按钮里的名称截断，不挤到右侧的数字上。 */}
+              {heading ? (
+                <div className="min-w-0 flex-1">{heading}</div>
+              ) : (
+                <OverflowText
+                  title={nameTitle}
+                  onlyWhenTruncated={!nameTitle}
                   className={cn(
-                    "-ml-1.5 shrink-0 text-sm whitespace-nowrap text-muted-foreground transition-opacity",
-                    "opacity-0 group-hover/row:opacity-100 group-has-[:focus-visible]/row:opacity-100",
+                    "text-sm transition-colors",
+                    active ? "font-semibold text-foreground" : "font-medium",
+                    inactive && "text-muted-foreground",
                   )}
                 >
-                  {nameSuffix}
-                </span>
+                  {name}
+                </OverflowText>
               )}
             </div>
             <div className="flex shrink-0 items-center gap-1">

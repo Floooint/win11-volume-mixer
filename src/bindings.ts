@@ -197,7 +197,10 @@ export type AppAudio = {
 	active: boolean,
 	/**  应用的各个音频会话（不含已过期的），按字段顺序排序，快照之间顺序稳定。 */
 	sessions: SessionInfo[],
-	/**  应用在默认设备以外的哪些输出设备上播放（给应用另选了输出设备时），按标识排序。都在默认设备上时为空。 */
+	/**
+	 *  应用从默认设备以外的哪些输出设备出声（给应用另选了输出设备时），按标识排序，规则见 `aggregate::aggregate`。
+	 *  只是留着没在出声的会话不算；都在默认设备上时为空。
+	 */
 	otherOutputs: string[],
 	/**  增幅器要放大它，但放大失败（如进程不让录音），已改回原声。 */
 	boostFailed: boolean,
@@ -377,6 +380,15 @@ export type OutputRole =
 "default" | 
 /**  只设为默认通信设备。 */
 "communications";
+
+/**  总音量卡片里音量条上方那一行显示什么。 */
+export type OutputRow = 
+/**  当前设备名，点击打开设备列表。 */
+"name" | 
+/**  常用设备按钮，点击即切换（快捷切换）。 */
+"favorites" | 
+/**  不显示：点卡片或右键“打开设备列表”切换设备。 */
+"hidden";
 
 /**  输出设备列表变化（插拔、改名、默认通信设备变化）。默认设备变化时推送完整快照。 */
 export type OutputsChangedEvent = OutputDevice[];
@@ -595,6 +607,10 @@ export type Settings_Deserialize = {
 	showAppNames?: boolean,
 	/**  正在出声的应用名称前显示跳动的播放图标。不显示名称时也不显示。 */
 	showPlayingIcon?: boolean,
+	/**  应用名称下方显示补充信息（如“输出到 耳机 · 2 个声音”），默认开启。不显示名称时也不显示。 */
+	showAppInfo?: boolean,
+	/**  总音量卡片显示“总音量”标题，默认开启。和设备行都不显示时，音量数字也不显示。 */
+	showMasterTitle?: boolean,
 	/**  按住标题栏拖动主面板。位置不记住，下次打开仍贴近托盘。 */
 	panelDrag?: PanelDrag,
 	/**
@@ -665,8 +681,8 @@ export type Settings_Deserialize = {
 	 *  关闭后记为 `true`。只记在设置文件中，删掉设置文件就会重新显示。只由后端修改，`set_settings` 不覆盖。
 	 */
 	quickstartDone?: boolean,
-	/**  主界面用常用设备按钮代替设备名，点击即切换。 */
-	outputQuickSwitch?: boolean,
+	/**  总音量卡片里的设备行：设备名、常用设备按钮（快捷切换）或不显示。 */
+	outputRow?: OutputRow,
 	/**  常用输出设备，按按钮顺序排列，最多 `MAX_FAVORITE_OUTPUTS` 个。 */
 	favoriteOutputs?: FavoriteOutput[],
 	outputButtonStyle?: OutputButtonStyle,
@@ -780,6 +796,10 @@ export type Settings_Serialize = {
 	showAppNames: boolean,
 	/**  正在出声的应用名称前显示跳动的播放图标。不显示名称时也不显示。 */
 	showPlayingIcon: boolean,
+	/**  应用名称下方显示补充信息（如“输出到 耳机 · 2 个声音”），默认开启。不显示名称时也不显示。 */
+	showAppInfo: boolean,
+	/**  总音量卡片显示“总音量”标题，默认开启。和设备行都不显示时，音量数字也不显示。 */
+	showMasterTitle: boolean,
 	/**  按住标题栏拖动主面板。位置不记住，下次打开仍贴近托盘。 */
 	panelDrag: PanelDrag,
 	/**
@@ -850,8 +870,8 @@ export type Settings_Serialize = {
 	 *  关闭后记为 `true`。只记在设置文件中，删掉设置文件就会重新显示。只由后端修改，`set_settings` 不覆盖。
 	 */
 	quickstartDone: boolean,
-	/**  主界面用常用设备按钮代替设备名，点击即切换。 */
-	outputQuickSwitch: boolean,
+	/**  总音量卡片里的设备行：设备名、常用设备按钮（快捷切换）或不显示。 */
+	outputRow: OutputRow,
 	/**  常用输出设备，按按钮顺序排列，最多 `MAX_FAVORITE_OUTPUTS` 个。 */
 	favoriteOutputs: FavoriteOutput[],
 	outputButtonStyle: OutputButtonStyle,

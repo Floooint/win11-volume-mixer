@@ -9,8 +9,8 @@ import {
   ArrowUpDown,
   ArrowUpFromLine,
   ALargeSmall,
-  AudioLines,
   Bell,
+  Clapperboard,
   BookmarkPlus,
   ChevronsUp,
   CircleOff,
@@ -30,6 +30,7 @@ import {
   Info,
   Keyboard,
   LayoutGrid,
+  LetterText,
   Leaf,
   type LucideIcon,
   MemoryStick,
@@ -99,6 +100,7 @@ import { AppsSettings } from "@/components/AppsSettings";
 import { ColorPicker, CustomSwatch } from "@/components/ColorPicker";
 import { IconButton } from "@/components/IconButton";
 import { OverflowText } from "@/components/OverflowText";
+import { PlayingIcon } from "@/components/PlayingIcon";
 import { OutputSettings } from "@/components/OutputSettings";
 import { UndoToast } from "@/components/UndoToast";
 import { RichText } from "@/components/RichText";
@@ -889,6 +891,109 @@ export function TitleBarButtons({
   );
 }
 
+type AppCardPatch = Partial<Pick<Settings, "showAppNames" | "showPlayingIcon" | "showAppInfo">>;
+
+/**
+ * 主面板应用卡片的示例：点名称、播放图标、补充信息来显示或隐藏，与“标题栏按钮”一样点哪个切哪个。
+ * 隐藏的部位仍留在原处，画成虚线框、变浅，方便再点回来。不显示名称时另外两项也不显示（见 `VolumeRow`
+ * 的 `hideName`），置灰不能点；用 `aria-disabled` 而不是 `disabled`，悬停时仍能看到原因。
+ */
+function AppCardPreview({
+  name,
+  playing,
+  info,
+  onChange,
+}: {
+  name: boolean;
+  playing: boolean;
+  info: boolean;
+  onChange: (patch: AppCardPatch) => void;
+}) {
+  const part = (
+    on: boolean,
+    label: string,
+    hint: string,
+    toggle: () => void,
+    content: ReactNode,
+    needsName = true,
+  ) => {
+    const blocked = needsName && !name;
+    return (
+      <Tooltip
+        content={
+          blocked
+            ? t.settings.appCardNeedsName
+            : `${fmt(on ? t.settings.appCardHide : t.settings.appCardShow, { label })}\n${hint}`
+        }
+      >
+        <button
+          type="button"
+          aria-pressed={on}
+          aria-disabled={blocked || undefined}
+          aria-label={fmt(t.settings.appCardShow, { label })}
+          onClick={blocked ? undefined : toggle}
+          className={cn(
+            "relative isolate -mx-1 flex max-w-full items-center rounded-sm border px-1 transition-colors",
+            "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+            blocked
+              ? "cursor-not-allowed border-dashed border-border opacity-35"
+              : on
+                ? "border-transparent hover:border-primary/50 hover:bg-primary/8"
+                : "border-dashed border-muted-foreground/40 opacity-45 hover:bg-accent hover:opacity-70",
+          )}
+        >
+          {!blocked && <Ripple />}
+          {content}
+        </button>
+      </Tooltip>
+    );
+  };
+  const sampleInfo = `${fmt(t.common.outputTo, { name: t.settings.appCardSampleDevice })} · ${fmt(t.common.soundCount, { count: 2 })}`;
+  return (
+    <div className="flex items-center gap-3 rounded-lg border border-border bg-background/60 px-3 py-2.5">
+      <span
+        aria-hidden
+        className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/12 text-primary"
+      >
+        <Music size={18} />
+      </span>
+      <div className="flex min-w-0 flex-1 flex-col items-start gap-0.5">
+        <span className="flex items-center gap-1.5">
+          {part(
+            playing,
+            t.settings.appCardParts.playing,
+            t.settings.showPlayingIconHelp,
+            () => onChange({ showPlayingIcon: !playing }),
+            <PlayingIcon size={14} className="text-primary" />,
+          )}
+          {part(
+            name,
+            t.settings.appCardParts.name,
+            t.settings.showAppNamesHelp,
+            () => onChange({ showAppNames: !name }),
+            <span className="text-sm font-semibold">{t.settings.appCardSample}</span>,
+            false,
+          )}
+        </span>
+        {part(
+          info,
+          t.settings.appCardParts.info,
+          t.settings.showAppInfoHelp,
+          () => onChange({ showAppInfo: !info }),
+          <OverflowText className="text-xs text-muted-foreground">{sampleInfo}</OverflowText>,
+        )}
+        {/* 音量条只是示意，不能拖。 */}
+        <span aria-hidden className="mt-1 flex w-full items-center gap-2 text-muted-foreground">
+          <Volume2 size={14} className="shrink-0" />
+          <span className="h-2 flex-1 overflow-hidden rounded-full bg-muted">
+            <span className="block h-full w-3/5 rounded-full bg-primary/70" />
+          </span>
+        </span>
+      </div>
+    </div>
+  );
+}
+
 const SYSTEM_PAGES: { page: SystemSettingsPage; label: string }[] = [
   { page: "volumeMixer", label: t.common.volumeMixer },
   { page: "sound", label: t.common.soundSettings },
@@ -933,34 +1038,50 @@ function SystemSoundLinks() {
  * 设备记录这些用户数据；开机自启以系统中的注册为准，也不在其中。“应用”“关于”页没有可以恢复的设置。
  */
 const PAGE_DEFAULTS: Partial<Record<PageKey, { keys: (keyof Settings)[]; note?: string }>> = {
-  general: { keys: ["updateCheck"], note: t.settings.resetPageNotes.general },
-  appearance: { keys: ["theme", "font", "accent", "corners", "fontScale", "density", "sliderStyle", "sliderTrack", "sliderFollowCorners", "sliderPressMorph", "bounce", "motion", "textOverflow"] },
-  main: {
+  general: {
+    keys: ["updateCheck", "volumeFeedback", "unmuteOnVolumeChange"],
+    note: t.settings.resetPageNotes.general,
+  },
+  appearance: {
     keys: [
+      "theme",
+      "font",
+      "accent",
+      "corners",
+      "fontScale",
+      "density",
       "windowWidth",
       "windowMinHeightPercent",
       "windowMaxHeightPercent",
-      "masterAtBottom",
-      "appsReversed",
+      "sliderStyle",
+      "sliderTrack",
+      "sliderFollowCorners",
+      "sliderPressMorph",
+      "textOverflow",
+    ],
+  },
+  main: {
+    keys: [
       "showTitle",
-      "showAppNames",
-      "showPlayingIcon",
       "showSceneButton",
       "showGroupButton",
       "showPinButton",
       "showSettingsButton",
       "panelDrag",
-      "popupDirection",
-      "popupStyle",
-      "popupSpeed",
-      "popupGuard",
-      "volumeFeedback",
-      "unmuteOnVolumeChange",
+      "showMasterTitle",
+      "masterAtBottom",
+      "showAppNames",
+      "showPlayingIcon",
+      "showAppInfo",
+      "appsReversed",
     ],
+  },
+  animation: {
+    keys: ["popupDirection", "popupStyle", "popupSpeed", "popupGuard", "bounce", "motion", "animationFps"],
   },
   outputs: {
     keys: [
-      "outputQuickSwitch",
+      "outputRow",
       "outputButtonStyle",
       "outputButtonName",
       "outputButtonIcon",
@@ -999,7 +1120,6 @@ const PAGE_DEFAULTS: Partial<Record<PageKey, { keys: (keyof Settings)[]; note?: 
       "smartReleaseSeconds",
       "prewarmOnHover",
       "prewarmDelayMs",
-      "animationFps",
       "hardwareAcceleration",
       "loadTimeoutSeconds",
     ],
@@ -1094,6 +1214,7 @@ type PageKey =
   | "general"
   | "appearance"
   | "main"
+  | "animation"
   | "outputs"
   | "apps"
   | "amp"
@@ -1107,6 +1228,7 @@ const PAGES: { key: PageKey; label: string; icon: LucideIcon }[] = [
   { key: "general", label: t.settings.pages.general, icon: SlidersHorizontal },
   { key: "appearance", label: t.settings.pages.appearance, icon: Palette },
   { key: "main", label: t.settings.pages.main, icon: AppWindow },
+  { key: "animation", label: t.settings.pages.animation, icon: Clapperboard },
   { key: "outputs", label: t.common.outputDevices, icon: Speaker },
   { key: "apps", label: t.settings.pages.apps, icon: LayoutGrid },
   { key: "amp", label: t.amp.page, icon: Zap },
@@ -1209,10 +1331,39 @@ export function SettingsPage({
     switch (page) {
       case "general":
         return (
-          <SettingsGroup>
-            <AutostartSetting />
-            <UpdateCheckSetting />
-          </SettingsGroup>
+          <>
+            <SettingsGroup label={t.settings.groups.startup}>
+              <AutostartSetting />
+              <UpdateCheckSetting />
+            </SettingsGroup>
+            <SettingsGroup label={t.settings.groups.sound}>
+              <SettingRow
+                icon={Bell}
+                title={t.settings.volumeFeedback}
+                isDefault={isDefault("volumeFeedback")}
+                onReset={() => reset("volumeFeedback")}
+              >
+                <Switch
+                  label={t.settings.volumeFeedback}
+                  checked={s.volumeFeedback}
+                  onChange={(volumeFeedback) => save({ volumeFeedback })}
+                />
+              </SettingRow>
+              <SettingRow
+                icon={Volume2}
+                title={t.settings.unmuteOnVolumeChange}
+                help={t.settings.unmuteOnVolumeChangeHelp}
+                isDefault={isDefault("unmuteOnVolumeChange")}
+                onReset={() => reset("unmuteOnVolumeChange")}
+              >
+                <Switch
+                  label={t.settings.unmuteOnVolumeChange}
+                  checked={s.unmuteOnVolumeChange}
+                  onChange={(unmuteOnVolumeChange) => save({ unmuteOnVolumeChange })}
+                />
+              </SettingRow>
+            </SettingsGroup>
+          </>
         );
       case "appearance":
         return (
@@ -1313,8 +1464,37 @@ export function SettingsPage({
                   onChange={(density) => save({ density })}
                 />
               </SettingRow>
+              <WidthSetting
+                value={s.windowWidth}
+                defaultValue={defaults?.windowWidth}
+                onCommit={(windowWidth) => save({ windowWidth })}
+              />
+              <SizeSetting
+                icon={FoldVertical}
+                title={t.settings.windowMinHeight}
+                help={t.settings.windowMinHeightHelp}
+                value={s.windowMinHeightPercent}
+                defaultValue={defaults?.windowMinHeightPercent}
+                min={MIN_HEIGHT_PERCENT_RANGE[0]}
+                max={MIN_HEIGHT_PERCENT_RANGE[1]}
+                step={PERCENT_STEP}
+                unit="%"
+                onCommit={(windowMinHeightPercent) => save({ windowMinHeightPercent })}
+              />
+              <SizeSetting
+                icon={UnfoldVertical}
+                title={t.settings.windowMaxHeight}
+                help={t.settings.windowMaxHeightHelp}
+                value={s.windowMaxHeightPercent}
+                defaultValue={defaults?.windowMaxHeightPercent}
+                min={MAX_HEIGHT_PERCENT_RANGE[0]}
+                max={MAX_HEIGHT_PERCENT_RANGE[1]}
+                step={PERCENT_STEP}
+                unit="%"
+                onCommit={(windowMaxHeightPercent) => save({ windowMaxHeightPercent })}
+              />
             </SettingsGroup>
-            <SettingsGroup label={t.settings.groups.sliderMotion}>
+            <SettingsGroup label={t.settings.groups.sliderText}>
               <SettingRow
                 icon={GitCommitHorizontal}
                 title={t.settings.sliderStyle}
@@ -1372,33 +1552,6 @@ export function SettingsPage({
                 />
               </SettingRow>
               <SettingRow
-                icon={MoveVertical}
-                title={t.settings.bounce}
-                help={t.settings.bounceHelp}
-                isDefault={isDefault("bounce")}
-                onReset={() => reset("bounce")}
-              >
-                <Switch
-                  label={t.settings.bounce}
-                  checked={s.bounce}
-                  onChange={(bounce) => save({ bounce })}
-                />
-              </SettingRow>
-              <SettingRow
-                icon={WandSparkles}
-                title={t.settings.motion}
-                help={t.settings.motionHelp}
-                isDefault={isDefault("motion")}
-                onReset={() => reset("motion")}
-              >
-                <NotchSlider
-                  label={t.settings.motion}
-                  value={s.motion}
-                  options={MOTIONS}
-                  onChange={(motion) => save({ motion })}
-                />
-              </SettingRow>
-              <SettingRow
                 icon={Ellipsis}
                 title={t.settings.textOverflow}
                 help={t.settings.textOverflowHelp}
@@ -1418,61 +1571,7 @@ export function SettingsPage({
       case "main":
         return (
           <>
-            <SettingsGroup label={t.settings.groups.layout}>
-              <WidthSetting
-                value={s.windowWidth}
-                defaultValue={defaults?.windowWidth}
-                onCommit={(windowWidth) => save({ windowWidth })}
-              />
-              <SizeSetting
-                icon={FoldVertical}
-                title={t.settings.windowMinHeight}
-                help={t.settings.windowMinHeightHelp}
-                value={s.windowMinHeightPercent}
-                defaultValue={defaults?.windowMinHeightPercent}
-                min={MIN_HEIGHT_PERCENT_RANGE[0]}
-                max={MIN_HEIGHT_PERCENT_RANGE[1]}
-                step={PERCENT_STEP}
-                unit="%"
-                onCommit={(windowMinHeightPercent) => save({ windowMinHeightPercent })}
-              />
-              <SizeSetting
-                icon={UnfoldVertical}
-                title={t.settings.windowMaxHeight}
-                help={t.settings.windowMaxHeightHelp}
-                value={s.windowMaxHeightPercent}
-                defaultValue={defaults?.windowMaxHeightPercent}
-                min={MAX_HEIGHT_PERCENT_RANGE[0]}
-                max={MAX_HEIGHT_PERCENT_RANGE[1]}
-                step={PERCENT_STEP}
-                unit="%"
-                onCommit={(windowMaxHeightPercent) => save({ windowMaxHeightPercent })}
-              />
-              <SettingRow
-                icon={ArrowDownToLine}
-                title={t.settings.masterAtBottom}
-                isDefault={isDefault("masterAtBottom")}
-                onReset={() => reset("masterAtBottom")}
-              >
-                <Switch
-                  label={t.settings.masterAtBottom}
-                  checked={s.masterAtBottom}
-                  onChange={(masterAtBottom) => save({ masterAtBottom })}
-                />
-              </SettingRow>
-              <SettingRow
-                icon={ArrowUpDown}
-                title={t.settings.appsReversed}
-                help={t.settings.appsReversedHelp}
-                isDefault={isDefault("appsReversed")}
-                onReset={() => reset("appsReversed")}
-              >
-                <Switch
-                  label={t.settings.appsReversed}
-                  checked={s.appsReversed}
-                  onChange={(appsReversed) => save({ appsReversed })}
-                />
-              </SettingRow>
+            <SettingsGroup label={t.settings.groups.titleBar}>
               <SettingRow
                 icon={Heading}
                 title={t.settings.showTitle}
@@ -1483,32 +1582,6 @@ export function SettingsPage({
                   label={t.settings.showTitle}
                   checked={s.showTitle}
                   onChange={(showTitle) => save({ showTitle })}
-                />
-              </SettingRow>
-              <SettingRow
-                icon={Tag}
-                title={t.settings.showAppNames}
-                help={t.settings.showAppNamesHelp}
-                isDefault={isDefault("showAppNames")}
-                onReset={() => reset("showAppNames")}
-              >
-                <Switch
-                  label={t.settings.showAppNames}
-                  checked={s.showAppNames}
-                  onChange={(showAppNames) => save({ showAppNames })}
-                />
-              </SettingRow>
-              <SettingRow
-                icon={AudioLines}
-                title={t.settings.showPlayingIcon}
-                help={t.settings.showPlayingIconHelp}
-                isDefault={isDefault("showPlayingIcon")}
-                onReset={() => reset("showPlayingIcon")}
-              >
-                <Switch
-                  label={t.settings.showPlayingIcon}
-                  checked={s.showPlayingIcon}
-                  onChange={(showPlayingIcon) => save({ showPlayingIcon })}
                 />
               </SettingRow>
               <SettingRow
@@ -1557,6 +1630,75 @@ export function SettingsPage({
                 />
               </SettingRow>
             </SettingsGroup>
+            <SettingsGroup label={t.common.masterVolume}>
+              <SettingRow
+                icon={LetterText}
+                title={t.settings.showMasterTitle}
+                help={t.settings.showMasterTitleHelp}
+                isDefault={isDefault("showMasterTitle")}
+                onReset={() => reset("showMasterTitle")}
+              >
+                <Switch
+                  label={t.settings.showMasterTitle}
+                  checked={s.showMasterTitle}
+                  onChange={(showMasterTitle) => save({ showMasterTitle })}
+                />
+              </SettingRow>
+              <SettingRow
+                icon={ArrowDownToLine}
+                title={t.settings.masterAtBottom}
+                isDefault={isDefault("masterAtBottom")}
+                onReset={() => reset("masterAtBottom")}
+              >
+                <Switch
+                  label={t.settings.masterAtBottom}
+                  checked={s.masterAtBottom}
+                  onChange={(masterAtBottom) => save({ masterAtBottom })}
+                />
+              </SettingRow>
+            </SettingsGroup>
+            <SettingsGroup label={t.settings.pages.apps}>
+              <SettingRow
+                icon={Tag}
+                title={t.settings.appCard}
+                description={t.settings.appCardDescription}
+                isDefault={isDefault("showAppNames") && isDefault("showPlayingIcon") && isDefault("showAppInfo")}
+                onReset={() =>
+                  defaults &&
+                  save({
+                    showAppNames: defaults.showAppNames,
+                    showPlayingIcon: defaults.showPlayingIcon,
+                    showAppInfo: defaults.showAppInfo,
+                  })
+                }
+                below={
+                  <AppCardPreview
+                    name={s.showAppNames}
+                    playing={s.showPlayingIcon}
+                    info={s.showAppInfo}
+                    onChange={(patch) => void save(patch)}
+                  />
+                }
+              />
+              <SettingRow
+                icon={ArrowUpDown}
+                title={t.settings.appsReversed}
+                help={t.settings.appsReversedHelp}
+                isDefault={isDefault("appsReversed")}
+                onReset={() => reset("appsReversed")}
+              >
+                <Switch
+                  label={t.settings.appsReversed}
+                  checked={s.appsReversed}
+                  onChange={(appsReversed) => save({ appsReversed })}
+                />
+              </SettingRow>
+            </SettingsGroup>
+          </>
+        );
+      case "animation":
+        return (
+          <>
             <SettingsGroup label={t.settings.groups.popup}>
               <SettingRow
                 icon={Move}
@@ -1617,31 +1759,68 @@ export function SettingsPage({
                 />
               </SettingRow>
             </SettingsGroup>
-            <SettingsGroup label={t.settings.groups.sound}>
+            <SettingsGroup label={t.settings.groups.motionFps}>
               <SettingRow
-                icon={Bell}
-                title={t.settings.volumeFeedback}
-                isDefault={isDefault("volumeFeedback")}
-                onReset={() => reset("volumeFeedback")}
+                icon={MoveVertical}
+                title={t.settings.bounce}
+                help={t.settings.bounceHelp}
+                isDefault={isDefault("bounce")}
+                onReset={() => reset("bounce")}
               >
                 <Switch
-                  label={t.settings.volumeFeedback}
-                  checked={s.volumeFeedback}
-                  onChange={(volumeFeedback) => save({ volumeFeedback })}
+                  label={t.settings.bounce}
+                  checked={s.bounce}
+                  onChange={(bounce) => save({ bounce })}
                 />
               </SettingRow>
               <SettingRow
-                icon={Volume2}
-                title={t.settings.unmuteOnVolumeChange}
-                help={t.settings.unmuteOnVolumeChangeHelp}
-                isDefault={isDefault("unmuteOnVolumeChange")}
-                onReset={() => reset("unmuteOnVolumeChange")}
+                icon={WandSparkles}
+                title={t.settings.motion}
+                help={t.settings.motionHelp}
+                isDefault={isDefault("motion")}
+                onReset={() => reset("motion")}
               >
-                <Switch
-                  label={t.settings.unmuteOnVolumeChange}
-                  checked={s.unmuteOnVolumeChange}
-                  onChange={(unmuteOnVolumeChange) => save({ unmuteOnVolumeChange })}
+                <NotchSlider
+                  label={t.settings.motion}
+                  value={s.motion}
+                  options={MOTIONS}
+                  onChange={(motion) => save({ motion })}
                 />
+              </SettingRow>
+              <SettingRow
+                icon={Activity}
+                title={t.settings.animationFps}
+                help={
+                  fmt(t.settings.animationFpsHelp, { min: MIN_FPS, max: MAX_FPS }) +
+                  (refreshRate ? fmt(t.settings.animationFpsCurrent, { rate: refreshRate }) : "")
+                }
+                isDefault={isDefault("animationFps")}
+                onReset={() => reset("animationFps")}
+                below={
+                  <PresetSlider
+                    label={t.settings.animationFpsLabel}
+                    value={s.animationFps}
+                    presets={FPS_PRESETS}
+                    onChange={(animationFps) => save({ animationFps })}
+                  />
+                }
+              >
+                <span className="flex items-center gap-1.5">
+                  {s.animationFps === null && (
+                    <span className="text-xs text-muted-foreground">{t.settings.followScreen}</span>
+                  )}
+                  <NumberInput
+                    label={t.settings.animationFpsLabel}
+                    value={s.animationFps}
+                    min={MIN_FPS}
+                    max={MAX_FPS}
+                    step={1}
+                    optional
+                    placeholder={refreshRate ? String(refreshRate) : t.settings.auto}
+                    onCommit={(animationFps) => save({ animationFps })}
+                  />
+                  {t.common.frames}
+                </span>
               </SettingRow>
             </SettingsGroup>
           </>
@@ -1900,43 +2079,6 @@ export function SettingsPage({
                   options={MODES}
                   onChange={(windowPolicy) => save({ windowPolicy })}
                 />
-              </SettingRow>
-            </SettingsGroup>
-            <SettingsGroup label={t.settings.groups.rendering}>
-              <SettingRow
-                icon={Activity}
-                title={t.settings.animationFps}
-                help={
-                  fmt(t.settings.animationFpsHelp, { min: MIN_FPS, max: MAX_FPS }) +
-                  (refreshRate ? fmt(t.settings.animationFpsCurrent, { rate: refreshRate }) : "")
-                }
-                isDefault={isDefault("animationFps")}
-                onReset={() => reset("animationFps")}
-                below={
-                  <PresetSlider
-                    label={t.settings.animationFpsLabel}
-                    value={s.animationFps}
-                    presets={FPS_PRESETS}
-                    onChange={(animationFps) => save({ animationFps })}
-                  />
-                }
-              >
-                <span className="flex items-center gap-1.5">
-                  {s.animationFps === null && (
-                    <span className="text-xs text-muted-foreground">{t.settings.followScreen}</span>
-                  )}
-                  <NumberInput
-                    label={t.settings.animationFpsLabel}
-                    value={s.animationFps}
-                    min={MIN_FPS}
-                    max={MAX_FPS}
-                    step={1}
-                    optional
-                    placeholder={refreshRate ? String(refreshRate) : t.settings.auto}
-                    onCommit={(animationFps) => save({ animationFps })}
-                  />
-                  {t.common.frames}
-                </span>
               </SettingRow>
               <SettingRow
                 icon={Cpu}

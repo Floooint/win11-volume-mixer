@@ -8,6 +8,9 @@ import { cn } from "@/lib/utils";
 import { fmt, t } from "@/lib/strings";
 import { AMP_BOOST_MIN, type AmpKind, REDUCE_MAX, REDUCE_MIN } from "@/stores/settings";
 
+/** 倍数的写法：内部按百分比存（150 即 1.5 倍），界面上写“1.50x”。 */
+export const multiplier = (percent: number) => `${(percent / 100).toFixed(2)}x`;
+
 /** 两种条的图标、下限和每格的百分比。100% 即没有放大 / 减小。 */
 const KINDS = {
   boost: { icon: Zap, tooltip: t.amp.boost, min: AMP_BOOST_MIN, step: 10 },
@@ -15,11 +18,11 @@ const KINDS = {
 } as const;
 
 /**
- * 主面板音量条下方的细增幅条（增幅器，100%–`max`）或减小条（音量减小，1%–100%）：100% 为原音量。
- * 拖动时 `onChange`（只改后端，不写设置），松手时 `onCommit`。左侧图标的宽度与音量条左侧的静音按钮相同，
- * 两条滑块左端对齐。右侧数字与音量数字一样，点击后可直接输入。
- * `valueOnHover`：只在悬停或键盘焦点在这一行（`VolumeRow`）时显示。
- * `bubble`：不显示应用名称时，数字改为拖柄上方的气泡（不能输入），条伸到最右端，与音量条对齐。
+ * 主面板音量条下方的细增幅条（增幅器，1.00x–`max`）或减小条（音量减小，0.01x–1.00x）：1.00x 为原音量。
+ * 拖动时 `onChange`（只改后端，不写设置），松手时 `onCommit`。左侧图标的宽度与音量条左侧的静音按钮相同。
+ * 图标后面一直显示倍数（宽度按最宽的“20.00x”固定，倍数变化时条不跟着变长变短），点击后可直接输入；
+ * 条伸到最右端，与音量条右端对齐。
+ * `bubble`：不显示应用名称时，倍数改为拖柄上方的气泡（不能输入），条从图标后面开始，与音量条对齐。
  */
 export function BoostBar({
   kind = "boost",
@@ -28,7 +31,6 @@ export function BoostBar({
   max = REDUCE_MAX,
   onChange,
   onCommit,
-  valueOnHover = false,
   bubble = false,
   className,
 }: {
@@ -39,7 +41,6 @@ export function BoostBar({
   max?: number;
   onChange: (value: number) => void;
   onCommit: (value: number) => void;
-  valueOnHover?: boolean;
   bubble?: boolean;
   className?: string;
 }) {
@@ -65,6 +66,19 @@ export function BoostBar({
           <Icon size={12} aria-hidden />
         </span>
       </Tooltip>
+      {!bubble && (
+        <BoostValue
+          label={label}
+          value={value}
+          min={min}
+          max={max}
+          step={step}
+          onDone={(v) => {
+            onChange(v);
+            onCommit(v);
+          }}
+        />
+      )}
       <SliderPrimitive.Root
         aria-label={label}
         min={min}
@@ -91,36 +105,24 @@ export function BoostBar({
         />
         {bubble && (
           <ValueBubble kind="amp" anchors={anchors}>
-            <RollingNumber value={value} />%
+            <RollingNumber value={value} decimals={2} />x
           </ValueBubble>
         )}
       </SliderPrimitive.Root>
-      {!bubble && (
-        <BoostValue
-          label={label}
-          value={value}
-          min={min}
-          max={max}
-          step={step}
-          onHover={valueOnHover}
-          onDone={(v) => {
-            onChange(v);
-            onCommit(v);
-          }}
-        />
-      )}
     </div>
   );
 }
 
-/** 增幅 / 减小数字：点击变为输入框，Enter 确认，Esc 取消，↑ / ↓ 每次一格。写法同 `VolumeRow` 的音量数字。 */
+/**
+ * 增幅 / 减小倍数：点击变为输入框（输入倍数，如 1.5），Enter 确认，Esc 取消，↑ / ↓ 每次一格。
+ * 写法同 `VolumeRow` 的音量数字：看不见的“20.00x”撑出固定宽度，输入框叠在同一位置、同宽。
+ */
 function BoostValue({
   label,
   value,
   min,
   max,
   step,
-  onHover,
   onDone,
 }: {
   label: string;
@@ -128,30 +130,31 @@ function BoostValue({
   min: number;
   max: number;
   step: number;
-  onHover: boolean;
   onDone: (value: number) => void;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
   // Esc 后让输入框失焦，由失焦统一结束；此标记让失焦时按“取消”处理。
   const cancelled = useRef(false);
   const clamp = (v: number) => Math.min(max, Math.max(min, v));
+  /** 输入的倍数换成百分比，输不出数字时为 `NaN`。 */
+  const parse = (text: string) => Math.round(Number.parseFloat(text) * 100);
 
   const finish = () => {
-    const next = Number.parseInt(draft ?? "", 10);
+    const next = parse(draft ?? "");
     setDraft(null);
     if (cancelled.current || Number.isNaN(next)) return;
     onDone(clamp(next));
   };
 
-  if (draft !== null) {
-    return (
+  const field =
+    draft !== null ? (
       <input
         autoFocus
-        aria-label={fmt(t.amp.boostInputLabel, { label, min, max })}
-        inputMode="numeric"
-        maxLength={4}
+        aria-label={fmt(t.amp.boostInputLabel, { label, min: multiplier(min), max: multiplier(max) })}
+        inputMode="decimal"
+        maxLength={5}
         value={draft}
-        onChange={(e) => setDraft(e.target.value.replace(/\D/g, ""))}
+        onChange={(e) => setDraft(e.target.value.replace(/[^\d.]/g, ""))}
         onFocus={(e) => e.currentTarget.select()}
         onBlur={finish}
         onKeyDown={(e) => {
@@ -162,33 +165,40 @@ function BoostValue({
           }
           if (e.key === "ArrowUp" || e.key === "ArrowDown") {
             e.preventDefault();
-            const current = Number.parseInt(draft, 10) || min;
-            setDraft(String(clamp(current + (e.key === "ArrowUp" ? step : -step))));
+            const current = parse(draft) || min;
+            const next = clamp(current + (e.key === "ArrowUp" ? step : -step));
+            setDraft((next / 100).toFixed(2));
           }
         }}
         className={cn(
-          "h-[1.7em] w-[4.5em] shrink-0 rounded-sm border border-primary/60 bg-background px-1 text-right text-xs tabular-nums",
+          // 叠在格子上、不参与撑宽，高度比文字略高，上下居中。
+          "absolute inset-x-0 top-1/2 h-5 -translate-y-1/2 rounded-sm border border-primary/60 bg-background px-1",
           "text-foreground outline-none select-text focus-visible:ring-2 focus-visible:ring-ring",
         )}
       />
+    ) : (
+      <button
+        type="button"
+        aria-label={`${label} ${multiplier(value)}`}
+        onClick={() => {
+          cancelled.current = false;
+          setDraft((value / 100).toFixed(2));
+        }}
+        className={cn(
+          "col-start-1 row-start-1 rounded-sm px-1 text-left text-muted-foreground",
+          "hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+        )}
+      >
+        <RollingNumber value={value} decimals={2} />x
+      </button>
     );
-  }
   return (
-    <button
-      type="button"
-      aria-label={`${label} ${value}%`}
-      onClick={() => {
-        cancelled.current = false;
-        setDraft(String(value));
-      }}
-      className={cn(
-        // 宽度按字号（em）留足“2000%”的位置，不换行：调大字号时也不会折成两行。
-        "min-w-[4.5em] shrink-0 rounded-sm px-1 text-right whitespace-nowrap text-xs tabular-nums text-muted-foreground transition-opacity",
-        "hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-        onHover && "opacity-0 group-hover/row:opacity-100 group-has-[:focus-visible]/row:opacity-100",
-      )}
-    >
-      <RollingNumber value={value} />%
-    </button>
+    // 不换行、不被压缩；按字号（em）撑宽，调大字号时也放得下。
+    <span className="relative grid shrink-0 text-xs whitespace-nowrap tabular-nums">
+      <span aria-hidden className="invisible col-start-1 row-start-1 px-1">
+        20.00x
+      </span>
+      {field}
+    </span>
   );
 }

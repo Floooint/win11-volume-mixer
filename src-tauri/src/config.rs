@@ -300,6 +300,19 @@ pub struct FavoriteOutput {
     pub icon: Option<DeviceIcon>,
 }
 
+/// 总音量卡片里音量条上方那一行显示什么。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum OutputRow {
+    /// 当前设备名，点击打开设备列表。
+    #[default]
+    Name,
+    /// 常用设备按钮，点击即切换（快捷切换）。
+    Favorites,
+    /// 不显示：点卡片或右键“打开设备列表”切换设备。
+    Hidden,
+}
+
 /// 主界面常用设备按钮的样式。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -477,6 +490,10 @@ pub struct Settings {
     pub show_app_names: bool,
     /// 正在出声的应用名称前显示跳动的播放图标。不显示名称时也不显示。
     pub show_playing_icon: bool,
+    /// 应用名称下方显示补充信息（如“输出到 耳机 · 2 个声音”），默认开启。不显示名称时也不显示。
+    pub show_app_info: bool,
+    /// 总音量卡片显示“总音量”标题，默认开启。和设备行都不显示时，音量数字也不显示。
+    pub show_master_title: bool,
     /// 按住标题栏拖动主面板。位置不记住，下次打开仍贴近托盘。
     pub panel_drag: PanelDrag,
     /// 界面使用 GPU 渲染，默认开启。关闭时窗口显示期间少占约 70 MB 内存（实测见
@@ -537,8 +554,8 @@ pub struct Settings {
     /// 已经看过快速入门。没有这一项（新装，或从没有快速入门的旧版本升级上来）时启动后显示快速入门，
     /// 关闭后记为 `true`。只记在设置文件中，删掉设置文件就会重新显示。只由后端修改，`set_settings` 不覆盖。
     pub quickstart_done: bool,
-    /// 主界面用常用设备按钮代替设备名，点击即切换。
-    pub output_quick_switch: bool,
+    /// 总音量卡片里的设备行：设备名、常用设备按钮（快捷切换）或不显示。
+    pub output_row: OutputRow,
     /// 常用输出设备，按按钮顺序排列，最多 `MAX_FAVORITE_OUTPUTS` 个。
     pub favorite_outputs: Vec<FavoriteOutput>,
     pub output_button_style: OutputButtonStyle,
@@ -624,6 +641,8 @@ impl Default for Settings {
             show_settings_button: true,
             show_app_names: true,
             show_playing_icon: true,
+            show_app_info: true,
+            show_master_title: true,
             panel_drag: PanelDrag::default(),
             hardware_acceleration: true,
             theme: ThemeMode::System,
@@ -656,7 +675,7 @@ impl Default for Settings {
             autostart_prompt: false,
             autostart: None,
             quickstart_done: false,
-            output_quick_switch: false,
+            output_row: OutputRow::Name,
             favorite_outputs: Vec::new(),
             output_button_style: OutputButtonStyle::default(),
             output_button_name: true,
@@ -1134,9 +1153,23 @@ fn parse_lenient(text: &str) -> Option<Settings> {
     serde_json::from_value(serde_json::Value::Object(merged)).ok()
 }
 
+/// 旧版设置改名或改类型后的迁移，见 `migrate_bounce`、`migrate_output_row`。
+fn migrate(fields: &mut serde_json::Map<String, serde_json::Value>) {
+    migrate_output_row(fields);
+    migrate_bounce(fields);
+}
+
+/// 旧版开关“快捷切换”（`outputQuickSwitch`）改为三档 `outputRow`：开为常用设备，关为设备名。
+fn migrate_output_row(fields: &mut serde_json::Map<String, serde_json::Value>) {
+    let quick = fields.remove("outputQuickSwitch").and_then(|v| v.as_bool());
+    if quick == Some(true) && !fields.contains_key("outputRow") {
+        fields.insert("outputRow".into(), "favorites".into());
+    }
+}
+
 /// 旧版回弹设置改为开关 `bounce`：三档（`"off"` / `"inner"` / `"outer"`）中关为关，其余为开；
 /// 更早的两个开关“回弹动画”（`sliderBounce`）和“列表滚到头回弹”（`listBounce`）按前者取值。
-fn migrate(fields: &mut serde_json::Map<String, serde_json::Value>) {
+fn migrate_bounce(fields: &mut serde_json::Map<String, serde_json::Value>) {
     let slider = fields.remove("sliderBounce").and_then(|v| v.as_bool());
     fields.remove("listBounce");
     let bounce = match fields.get("bounce") {
@@ -1367,6 +1400,8 @@ mod tests {
             show_settings_button: false,
             show_app_names: true,
             show_playing_icon: false,
+            show_app_info: false,
+            show_master_title: false,
             panel_drag: PanelDrag::Always,
             hardware_acceleration: true,
             theme: ThemeMode::Dark,
@@ -1399,7 +1434,7 @@ mod tests {
             autostart_prompt: false,
             autostart: Some(true),
             quickstart_done: true,
-            output_quick_switch: true,
+            output_row: OutputRow::Favorites,
             favorite_outputs: vec![FavoriteOutput {
                 id: "dev".into(),
                 name: "耳机".into(),
@@ -1445,7 +1480,7 @@ mod tests {
         };
         assert_eq!(
             serde_json::to_string(&settings).unwrap(),
-            r##"{"windowPolicy":"smart","smartReleaseSeconds":60,"prewarmOnHover":false,"prewarmDelayMs":300,"loadTimeoutSeconds":5,"volumeFeedback":false,"unmuteOnVolumeChange":false,"animationFps":120,"popupDirection":"fromTop","popupStyle":"slideFromEdge","popupSpeed":"slow","popupGuard":false,"windowWidth":400,"windowMinHeightPercent":30,"windowMaxHeightPercent":60,"masterAtBottom":true,"appsReversed":true,"showTitle":true,"showPinButton":true,"showGroupButton":false,"showSceneButton":true,"showSettingsButton":false,"showAppNames":true,"showPlayingIcon":false,"panelDrag":"always","hardwareAcceleration":true,"theme":"dark","accent":"#744DA9","font":"system","corners":"round","fontScale":110,"density":"compact","sliderStyle":"capsule","sliderTrack":"thick","sliderFollowCorners":false,"sliderPressMorph":false,"bounce":false,"motion":"reduced","textOverflow":"ellipsis","pinnedApps":[],"hiddenApps":[],"groups":[],"appAliases":[],"scenes":[],"hiddenOutputs":[],"outputAliases":[],"trayStyle":"number","taskbarWheel":true,"wheelStep":4,"wheelFeedback":false,"wheelFeedbackQuietWhenPlaying":true,"wheelOsd":true,"trayColor":"#FFFFFF","autostartPrompt":false,"autostart":true,"quickstartDone":true,"outputQuickSwitch":true,"favoriteOutputs":[{"id":"dev","name":"耳机","icon":"headset"}],"outputButtonStyle":"compact","outputButtonName":true,"outputButtonIcon":false,"outputMoreButton":true,"shortcutToggleWindow":"Ctrl+Alt+V","shortcutOpenSettings":null,"shortcutNextOutput":null,"shortcutVolumeUp":null,"shortcutVolumeDown":null,"shortcutToggleMute":"Ctrl+Alt+M","wheelModifierMaster":"LCtrl+LAlt","wheelModifierApp":null,"updateCheck":false,"updateLastCheck":1700000000000.0,"updateLatest":"0.6.0","recordAppHistory":false,"seenApps":[],"seenOutputs":[],"ampEnabled":true,"ampMode":"overall","ampApps":[{"appId":"music","name":"Music","boost":250}],"ampOverallBoost":300,"ampAllowExtended":false,"ampLimiter":"soft","ampDuckPercent":3,"reduceEnabled":true,"reduceMode":"apps","reduceApps":[{"appId":"chat","name":"Chat","percent":40}],"reduceOverallPercent":100}"##
+            r##"{"windowPolicy":"smart","smartReleaseSeconds":60,"prewarmOnHover":false,"prewarmDelayMs":300,"loadTimeoutSeconds":5,"volumeFeedback":false,"unmuteOnVolumeChange":false,"animationFps":120,"popupDirection":"fromTop","popupStyle":"slideFromEdge","popupSpeed":"slow","popupGuard":false,"windowWidth":400,"windowMinHeightPercent":30,"windowMaxHeightPercent":60,"masterAtBottom":true,"appsReversed":true,"showTitle":true,"showPinButton":true,"showGroupButton":false,"showSceneButton":true,"showSettingsButton":false,"showAppNames":true,"showPlayingIcon":false,"showAppInfo":false,"showMasterTitle":false,"panelDrag":"always","hardwareAcceleration":true,"theme":"dark","accent":"#744DA9","font":"system","corners":"round","fontScale":110,"density":"compact","sliderStyle":"capsule","sliderTrack":"thick","sliderFollowCorners":false,"sliderPressMorph":false,"bounce":false,"motion":"reduced","textOverflow":"ellipsis","pinnedApps":[],"hiddenApps":[],"groups":[],"appAliases":[],"scenes":[],"hiddenOutputs":[],"outputAliases":[],"trayStyle":"number","taskbarWheel":true,"wheelStep":4,"wheelFeedback":false,"wheelFeedbackQuietWhenPlaying":true,"wheelOsd":true,"trayColor":"#FFFFFF","autostartPrompt":false,"autostart":true,"quickstartDone":true,"outputRow":"favorites","favoriteOutputs":[{"id":"dev","name":"耳机","icon":"headset"}],"outputButtonStyle":"compact","outputButtonName":true,"outputButtonIcon":false,"outputMoreButton":true,"shortcutToggleWindow":"Ctrl+Alt+V","shortcutOpenSettings":null,"shortcutNextOutput":null,"shortcutVolumeUp":null,"shortcutVolumeDown":null,"shortcutToggleMute":"Ctrl+Alt+M","wheelModifierMaster":"LCtrl+LAlt","wheelModifierApp":null,"updateCheck":false,"updateLastCheck":1700000000000.0,"updateLatest":"0.6.0","recordAppHistory":false,"seenApps":[],"seenOutputs":[],"ampEnabled":true,"ampMode":"overall","ampApps":[{"appId":"music","name":"Music","boost":250}],"ampOverallBoost":300,"ampAllowExtended":false,"ampLimiter":"soft","ampDuckPercent":3,"reduceEnabled":true,"reduceMode":"apps","reduceApps":[{"appId":"chat","name":"Chat","percent":40}],"reduceOverallPercent":100}"##
         );
     }
 
@@ -1457,7 +1492,7 @@ mod tests {
         assert_eq!(settings.window_width, 400);
         assert_eq!(settings.output_aliases[0].alias, "客厅");
         assert_eq!(settings.autostart, None, "旧版没有记录开机自启");
-        assert!(!settings.output_quick_switch);
+        assert_eq!(settings.output_row, OutputRow::Name);
         assert!(settings.favorite_outputs.is_empty());
         assert!(settings.output_button_name && settings.output_button_icon);
         assert_eq!(settings.output_button_style, OutputButtonStyle::Segmented);
@@ -1504,6 +1539,14 @@ mod tests {
     fn 帧率为空时序列化为null() {
         let json = serde_json::to_string(&Settings::default()).unwrap();
         assert!(json.contains(r#""animationFps":null"#), "{json}");
+    }
+
+    #[test]
+    fn 旧版快捷切换开关改为设备行三档() {
+        let parse = |json: &str| parse_lenient(json).unwrap().output_row;
+        assert_eq!(parse(r#"{"outputQuickSwitch":true}"#), OutputRow::Favorites);
+        assert_eq!(parse(r#"{"outputQuickSwitch":false}"#), OutputRow::Name);
+        assert_eq!(parse(r#"{"outputRow":"hidden"}"#), OutputRow::Hidden);
     }
 
     #[test]

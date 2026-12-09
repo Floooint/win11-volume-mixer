@@ -3,9 +3,9 @@ import {
   ChevronDown,
   ChevronRight,
   Ellipsis,
-  FolderClosed,
   FolderPlus,
   GripVertical,
+  LayoutGrid,
   Phone,
   Pin,
   TriangleAlert,
@@ -232,8 +232,10 @@ const MasterSection = memo(function MasterSection({
 }) {
   const setDefaultOutput = useAudioStore((s) => s.setDefaultOutput);
   const favorites = useSettingsStore((s) => s.settings?.favoriteOutputs ?? NO_FAVORITES);
-  const quick =
-    useSettingsStore((s) => s.settings?.outputQuickSwitch ?? false) && favorites.length > 0;
+  const outputRow = useSettingsStore((s) => s.settings?.outputRow ?? "name");
+  const showTitle = useSettingsStore((s) => s.settings?.showMasterTitle ?? true);
+  // 选了常用设备但还没有常用设备时，照常显示设备名。
+  const quick = outputRow === "favorites" && favorites.length > 0;
   const buttonStyle = useSettingsStore((s) => s.settings?.outputButtonStyle ?? "segmented");
   const compact = quick && buttonStyle === "compact";
   const hiddenOutputs = useSettingsStore((s) => s.settings?.hiddenOutputs ?? NO_OUTPUTS);
@@ -396,6 +398,45 @@ const MasterSection = memo(function MasterSection({
     />
   );
 
+  // 标题下方的设备行：常用设备按钮（紧凑图标放在标题行右侧，不在这里）、设备名，或不显示。
+  const deviceRow = quick ? (
+    compact ? null : quickSwitchBar
+  ) : outputRow === "hidden" ? null : (
+    <button
+      ref={triggerRef}
+      type="button"
+      disabled={!canPick}
+      aria-expanded={shown}
+      aria-haspopup="true"
+      aria-label={fmt(t.main.outputTrigger, { name: deviceName })}
+      onClick={() => setOpen(!open)}
+      className={cn(
+        "-mx-1 flex max-w-full items-center gap-1 rounded-sm px-1 text-xs text-muted-foreground",
+        "hover:text-foreground disabled:pointer-events-none",
+        "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+      )}
+    >
+      {current && (
+        <FavoriteIcon
+          icon={icons.get(current.id) ?? null}
+          kind={current.kind}
+          className="size-3.5"
+        />
+      )}
+      <OverflowText>{deviceName}</OverflowText>
+      {canPick && (
+        <ChevronDown
+          size={14}
+          className={cn(
+            "shrink-0 transition-transform duration-150",
+            // 浮层在上方时，展开前箭头朝上。
+            atBottom !== shown && "rotate-180",
+          )}
+        />
+      )}
+    </button>
+  );
+
   return (
     <section
       ref={sectionRef}
@@ -411,6 +452,7 @@ const MasterSection = memo(function MasterSection({
         },
         { separator: true },
         { label: t.main.openDeviceList, action: "open-device-list" },
+        { label: t.settings.openSettings, action: "open-settings" },
       ])}
       // 压在应用列表上面（见 MainPage 的滚动区）。
       className="relative z-10 mx-3"
@@ -450,45 +492,11 @@ const MasterSection = memo(function MasterSection({
           valueAfterSlider={compact}
           // 总音量的数字一直显示，应用的只在悬停时显示。
           valueAlwaysVisible
-          detail={
-            quick ? (
-              !compact && quickSwitchBar
-            ) : (
-              <button
-                ref={triggerRef}
-                type="button"
-                disabled={!canPick}
-                aria-expanded={shown}
-                aria-haspopup="true"
-                aria-label={fmt(t.main.outputTrigger, { name: deviceName })}
-                onClick={() => setOpen(!open)}
-                className={cn(
-                  "-mx-1 flex max-w-full items-center gap-1 rounded-sm px-1 text-xs text-muted-foreground",
-                  "hover:text-foreground disabled:pointer-events-none",
-                  "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-                )}
-              >
-                {current && (
-                  <FavoriteIcon
-                    icon={icons.get(current.id) ?? null}
-                    kind={current.kind}
-                    className="size-3.5"
-                  />
-                )}
-                <OverflowText>{deviceName}</OverflowText>
-                {canPick && (
-                  <ChevronDown
-                    size={14}
-                    className={cn(
-                      "shrink-0 transition-transform duration-150",
-                      // 浮层在上方时，展开前箭头朝上。
-                      atBottom !== shown && "rotate-180",
-                    )}
-                  />
-                )}
-              </button>
-            )
-          }
+          // 不显示标题时，设备行（或紧凑图标前的空位）移到标题的位置；设备行也不显示时整行去掉，
+          // 数字和应用不显示名称时一样改为拖柄上方的气泡。
+          heading={showTitle ? undefined : (deviceRow ?? <span />)}
+          detail={showTitle && deviceRow}
+          hideName={!showTitle && !deviceRow && !compact}
           volume={device.master}
           // 键盘：滑块上按 Enter 打开设备列表；快捷切换时进入这一行，在设备按钮之间移动（见 src/lib/keyboard-nav.ts）。
           onEnter={!quick && canPick ? () => setOpen(!open) : undefined}
@@ -817,8 +825,9 @@ const AppItem = memo(function AppItem({
   const otherOutputs = useOtherOutputNames(app.otherOutputs);
   const startDrag = (e: React.PointerEvent) => onDragStart(app.appId, name, placement.kind, e);
   const showNames = useSettingsStore((s) => s.settings?.showAppNames ?? true);
+  const showInfo = useSettingsStore((s) => s.settings?.showAppInfo ?? true);
   const sounds = soundCount(app);
-  const detail =
+  const info =
     [
       otherOutputs && fmt(t.common.outputTo, { name: otherOutputs }),
       sounds > 1 && fmt(t.common.soundCount, { count: sounds }),
@@ -826,7 +835,7 @@ const AppItem = memo(function AppItem({
       .filter(Boolean)
       .join(" · ") || undefined;
   // 不显示名称时，悬停图标显示名称和补充说明（如在哪个设备上播放）。
-  const avatarTip = showNames ? null : detail ? `${name}\n${detail}` : name;
+  const avatarTip = showNames ? null : info ? `${name}\n${info}` : name;
 
   const groupMenu: MenuItem = {
     label: inGroup ? t.main.moveToGroup : t.main.addToGroup,
@@ -923,7 +932,8 @@ const AppItem = memo(function AppItem({
       )}
       <VolumeRow
         name={name}
-        detail={detail}
+        // 关掉“补充信息”时不显示；不显示名称时仍写在图标的悬停提示里。
+        detail={showInfo ? info : undefined}
         hideName={!showNames}
         // 键盘：滑块上按 Enter 打开详情并进入这一行（↑ / ↓ / Tab 可到增幅条、静音按钮），
         // 再按 Enter 或 Esc 关闭详情、退回（见 src/lib/keyboard-nav.ts）。
@@ -990,7 +1000,6 @@ const AppItem = memo(function AppItem({
               max={boostMax}
               onChange={(v) => previewAmpLevel("boost", app.appId, v)}
               onCommit={(v) => void commitAmpLevel("boost", app.appId, v)}
-              valueOnHover
               bubble={!showNames}
             />
           ) : (
@@ -1001,7 +1010,6 @@ const AppItem = memo(function AppItem({
                 value={reduce}
                 onChange={(v) => previewAmpLevel("reduce", app.appId, v)}
                 onCommit={(v) => void commitAmpLevel("reduce", app.appId, v)}
-                valueOnHover
                 bubble={!showNames}
               />
             )
@@ -1167,8 +1175,7 @@ const GroupItem = memo(function GroupItem({
       )}
       <VolumeRow
         name={group.name}
-        // 名称后面只写应用数，完整说明悬停箭头或名称时显示；空分组仍在下面一行提示怎么加入应用。
-        nameSuffix={summary && fmt(t.main.groupAppCount, { count: group.apps.length })}
+        // 应用数写在右侧图标前面，完整说明悬停箭头或名称时显示；空分组仍在下面一行提示怎么加入应用。
         nameTitle={summary ? `${group.name}\n${summary}` : undefined}
         detail={
           !summary && (
@@ -1201,7 +1208,17 @@ const GroupItem = memo(function GroupItem({
             </button>
           </Tooltip>
         }
-        trailing={<FolderClosed size={11} aria-label={t.main.group} className="text-muted-foreground/70" />}
+        trailing={
+          <span className="flex items-center gap-0.5 text-muted-foreground/70">
+            {group.apps.length > 0 && (
+              // 数字没有下伸部分，按行高居中时字形比图标偏上约半像素，往下挪一点与图标上下居中。
+              <span aria-hidden className="translate-y-[0.05em] text-11 tabular-nums">
+                {group.apps.length}
+              </span>
+            )}
+            <LayoutGrid size={11} aria-label={t.main.group} />
+          </span>
+        }
         scrollAreaRef={scrollAreaRef}
         onVolumeChange={(volume) => {
           setDragVolume(volume);
@@ -1809,6 +1826,9 @@ export function MainPage({ onOpenSettings }: { onOpenSettings: () => void }) {
             break;
           case "open-device-list":
             void commands.openSettingsWindow("outputs");
+            break;
+          case "open-settings":
+            void commands.openSettingsWindow(null);
             break;
           case "open-apps":
             void commands.openSettingsWindow("apps");

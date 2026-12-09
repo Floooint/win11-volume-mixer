@@ -310,7 +310,7 @@ function StepContent({ step }: { step: Step }) {
         <>
           <Heading2 title={t.quickstart.steps.main} lead={t.quickstart.mainLead} />
           <PresetSetting />
-          {/* 前几项与设置页“主窗口 › 布局”的顺序相同。 */}
+          {/* 这几项的写法与设置页相同。 */}
           <SettingsGroup>
             <WidthSetting
               value={s.windowWidth}

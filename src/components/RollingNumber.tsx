@@ -73,21 +73,28 @@ function Reel({ digit, rising }: { digit: number; rising: boolean }) {
   );
 }
 
-/** 整数，数字变化时每一位像里程表一样滚动。仅用于显示，读屏文字由外层提供。 */
-export function RollingNumber({ value }: { value: number }) {
+/**
+ * 整数，数字变化时每一位像里程表一样滚动。仅用于显示，读屏文字由外层提供。
+ * `decimals`：显示为 `value / 10^decimals` 的小数，如 `value` 为 150、`decimals` 为 2 时显示“1.50”。
+ */
+export function RollingNumber({ value, decimals = 0 }: { value: number; decimals?: number }) {
   const previous = useRef(value);
   useEffect(() => {
     previous.current = value;
   }, [value]);
   const rising = value >= previous.current;
-  const digits = String(value).split("").map(Number);
+  const chars = (value / 10 ** decimals).toFixed(decimals).split("");
   // 顶端对齐：数字轮裁掉了溢出，基线落在底边，按基线对齐会让后面的“%”偏低。
   return (
     <span aria-hidden className="inline-flex align-top tabular-nums">
       {/* 按位（个、十、百）作 key：位数变化时已有的位继续滚动，新出现的位直接显示。 */}
-      {digits.map((d, i) => (
-        <Reel key={digits.length - i} digit={d} rising={rising} />
-      ))}
+      {chars.map((c, i) =>
+        c === "." ? (
+          <span key="point">.</span>
+        ) : (
+          <Reel key={chars.length - i} digit={Number(c)} rising={rising} />
+        ),
+      )}
     </span>
   );
 }

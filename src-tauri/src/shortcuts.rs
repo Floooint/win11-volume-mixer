@@ -25,7 +25,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows_core::w;
 
 use crate::audio::{AudioService, Command, OutputDevice, OutputRole};
-use crate::config::{Config, Settings};
+use crate::config::{Config, OutputRow, Settings};
 
 /// 快捷键对应的操作。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -68,7 +68,7 @@ impl ShortcutAction {
         match self {
             Self::ToggleWindow => settings.shortcut_toggle_window.as_deref(),
             Self::OpenSettings => settings.shortcut_open_settings.as_deref(),
-            Self::NextOutput => (settings.output_quick_switch
+            Self::NextOutput => (settings.output_row == OutputRow::Favorites
                 && !settings.favorite_outputs.is_empty())
             .then_some(settings.shortcut_next_output.as_deref())
             .flatten(),

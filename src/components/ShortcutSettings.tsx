@@ -80,7 +80,7 @@ export function ShortcutSettings({ hideNextOutput = false }: { hideNextOutput?: 
   useEffect(refreshErrors, []);
 
   if (!settings) return null;
-  const quickSwitch = settings.outputQuickSwitch && settings.favoriteOutputs.length > 0;
+  const quickSwitch = settings.outputRow === "favorites" && settings.favoriteOutputs.length > 0;
   const shown = SHORTCUTS.filter(({ action }) => !(hideNextOutput && action === "nextOutput"));
 
   return (
