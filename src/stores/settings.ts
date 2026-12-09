@@ -72,14 +72,20 @@ type SettingsState = {
    * 之后拖动组音量时仍按比例缩放。`volumes` 为（应用标识，新音量）。
    */
   syncGroupMembers: (volumes: [string, number][]) => Promise<void>;
-  /** 加入 / 移出增幅器（单应用模式），新加入的增幅为 100%（不放大）。 */
-  addAmpApp: (app: SavedApp) => Promise<void>;
-  removeAmpApp: (appId: string) => Promise<void>;
-  /** 拖动增幅条：只改增益和界面，不写设置文件。`appId` 为 `null` 时是整体增幅。增幅为百分比。 */
-  previewAmpBoost: (appId: string | null, boost: number) => void;
-  /** 增幅条松手：写进设置。 */
-  commitAmpBoost: (appId: string | null, boost: number) => Promise<void>;
+  /**
+   * 加入 / 移出增幅器或音量减小（单应用模式）。新加入的为 100%（不放大 / 不减小）；
+   * 一个应用只能在一边，加入时从另一边移出。
+   */
+  addAmpApp: (kind: AmpKind, app: SavedApp) => Promise<void>;
+  removeAmpApp: (kind: AmpKind, appId: string) => Promise<void>;
+  /** 拖动增幅条 / 减小条：只改后端和界面，不写设置文件。`appId` 为 `null` 时是整体模式。值为百分比。 */
+  previewAmpLevel: (kind: AmpKind, appId: string | null, value: number) => void;
+  /** 增幅条 / 减小条松手：写进设置。 */
+  commitAmpLevel: (kind: AmpKind, appId: string | null, value: number) => Promise<void>;
 };
+
+/** 增幅器（`boost`）或音量减小（`reduce`）。 */
+export type AmpKind = "boost" | "reduce";
 
 /** 预览设置（不保存）时发给其他窗口的事件，由前端之间直接收发，后端不参与。 */
 const PREVIEW_EVENT = "settings://preview";
@@ -134,10 +140,24 @@ export const AMP_BOOST_MIN = 100;
 /** 增幅条当前允许的最大值（百分比），与后端 `Settings::amp_boost_max` 一致。 */
 export const ampBoostMax = (s: Settings) => (s.ampAllowExtended ? 2000 : 1000);
 
-function ampBoostPatch(s: Settings, appId: string | null, boost: number): Partial<Settings> {
+/** 与后端 `config::REDUCE_RANGE` 一致：100% 即不减小。 */
+export const REDUCE_MIN = 1;
+export const REDUCE_MAX = 100;
+
+function ampLevelPatch(
+  s: Settings,
+  kind: AmpKind,
+  appId: string | null,
+  value: number,
+): Partial<Settings> {
+  if (kind === "boost") {
+    return appId === null
+      ? { ampOverallBoost: value }
+      : { ampApps: s.ampApps.map((a) => (a.appId === appId ? { ...a, boost: value } : a)) };
+  }
   return appId === null
-    ? { ampOverallBoost: boost }
-    : { ampApps: s.ampApps.map((a) => (a.appId === appId ? { ...a, boost } : a)) };
+    ? { reduceOverallPercent: value }
+    : { reduceApps: s.reduceApps.map((a) => (a.appId === appId ? { ...a, percent: value } : a)) };
 }
 
 export const useSettingsStore = create<SettingsState>((set, get) => ({
@@ -355,24 +375,43 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       if (now) void get().save({ scenes: restoreAt(now.scenes, scene, index) });
     });
   },
-  addAmpApp: async (app) => {
-    const s = get().settings;
-    if (!s || s.ampApps.some((a) => a.appId === app.appId)) return;
-    await get().save({ ampApps: [...s.ampApps, { ...app, boost: AMP_BOOST_MIN }] });
-  },
-  removeAmpApp: async (appId) => {
-    const s = get().settings;
-    if (s) await get().save({ ampApps: without(s.ampApps, appId) });
-  },
-  previewAmpBoost: (appId, boost) => {
+  addAmpApp: async (kind, app) => {
     const s = get().settings;
     if (!s) return;
-    get().preview(ampBoostPatch(s, appId, boost));
-    void commands.setAmpBoost(appId, boost);
+    if (kind === "boost") {
+      if (s.ampApps.some((a) => a.appId === app.appId)) return;
+      await get().save({
+        ampApps: [...s.ampApps, { ...app, boost: AMP_BOOST_MIN }],
+        reduceApps: without(s.reduceApps, app.appId),
+      });
+    } else {
+      if (s.reduceApps.some((a) => a.appId === app.appId)) return;
+      await get().save({
+        reduceApps: [...s.reduceApps, { ...app, percent: REDUCE_MAX }],
+        ampApps: without(s.ampApps, app.appId),
+      });
+    }
   },
-  commitAmpBoost: async (appId, boost) => {
+  removeAmpApp: async (kind, appId) => {
     const s = get().settings;
-    if (s) await get().save(ampBoostPatch(s, appId, boost));
+    if (!s) return;
+    await get().save(
+      kind === "boost"
+        ? { ampApps: without(s.ampApps, appId) }
+        : { reduceApps: without(s.reduceApps, appId) },
+    );
+  },
+  previewAmpLevel: (kind, appId, value) => {
+    const s = get().settings;
+    if (!s) return;
+    get().preview(ampLevelPatch(s, kind, appId, value));
+    void (kind === "boost"
+      ? commands.setAmpBoost(appId, value)
+      : commands.setReducePercent(appId, value));
+  },
+  commitAmpLevel: async (kind, appId, value) => {
+    const s = get().settings;
+    if (s) await get().save(ampLevelPatch(s, kind, appId, value));
   },
   syncGroupMembers: async (volumes) => {
     const s = get().settings;

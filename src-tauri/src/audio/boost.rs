@@ -1,8 +1,10 @@
-//! 增幅器的规则：哪些应用要放大、哪些进程能放大，以及崩溃恢复文件。不调用 Core Audio，便于单元测试。
+//! 增幅器和音量减小的规则：哪些应用要放大或减小、哪些进程能放大，以及崩溃恢复文件。不调用 Core Audio，便于单元测试。
 //!
 //! 进程回环录的是乘过会话音量之后的声音，静音后就录不到（原型 README）。所以放大时把会话音量压到
 //! “用户设的音量 × 压低比例”，录下来再乘 增幅 / 压低比例：听到的 = 用户设的音量 × 增幅，原声只剩
 //! 压低比例那么大（3% 约低 30 dB）。按比例压（不是压到固定值），调应用音量时增益不变，音量 0 时也没有残留。
+//!
+//! 音量减小只压低、不录音：会话音量 = 用户设的音量 × 减小比例。
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -13,7 +15,24 @@ use super::app_info::SYSTEM_APP_ID;
 use super::limiter::LimiterMode;
 use crate::config::{AmpMode, Settings};
 
-/// 音频线程用到的增幅器设置。
+/// 应用要怎么处理：放大（倍数）或减小（比例，0–1）。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Effect {
+    Boost(f32),
+    Reduce(f32),
+}
+
+impl Effect {
+    /// 会话音量压到用户音量的多少：放大时为压低比例 `duck`，减小时为减小比例。
+    pub fn ratio(self, duck: f32) -> f32 {
+        match self {
+            Self::Boost(_) => duck,
+            Self::Reduce(ratio) => ratio,
+        }
+    }
+}
+
+/// 音频线程用到的增幅器和音量减小设置。
 #[derive(Debug, Clone, PartialEq)]
 pub struct AmpConfig {
     pub enabled: bool,
@@ -26,6 +45,10 @@ pub struct AmpConfig {
     pub duck: f32,
     /// 崩溃恢复文件，无法保存设置时为 `None`。
     pub recovery: Option<PathBuf>,
+    /// 音量减小：开关、整体比例（单应用模式为 `None`）和单应用模式下应用 → 比例。
+    pub reduce_enabled: bool,
+    pub reduce_overall: Option<f32>,
+    pub reduce_apps: HashMap<String, f32>,
 }
 
 impl Default for AmpConfig {
@@ -37,6 +60,9 @@ impl Default for AmpConfig {
             limiter: LimiterMode::default(),
             duck: 0.03,
             recovery: None,
+            reduce_enabled: false,
+            reduce_overall: None,
+            reduce_apps: HashMap::new(),
         }
     }
 }
@@ -56,18 +82,46 @@ impl AmpConfig {
             limiter: settings.amp_limiter,
             duck: settings.amp_duck_percent as f32 / 100.0,
             recovery,
+            reduce_enabled: settings.reduce_enabled,
+            reduce_overall: (settings.reduce_mode == AmpMode::Overall)
+                .then(|| multiplier(settings.reduce_overall_percent)),
+            reduce_apps: settings
+                .reduce_apps
+                .iter()
+                .map(|a| (a.app_id.clone(), multiplier(a.percent)))
+                .collect(),
         }
     }
 
-    /// 应用的增幅倍数，不放大时为 `None`。系统声音不放大：整体增幅也不含它（2026-12-08 用户决定）。
-    pub fn boost_of(&self, app_id: &str) -> Option<f32> {
-        if !self.enabled || app_id == SYSTEM_APP_ID {
-            return None;
+    /// 增幅器或音量减小开着。
+    pub fn any_enabled(&self) -> bool {
+        self.enabled || self.reduce_enabled
+    }
+
+    /// 应用要放大还是减小，都不用时为 `None`（减小比例为 100% 也算不用）。
+    /// 单应用名单优先于另一边的整体模式（2026-12-09 用户决定）。系统声音不放大：整体增幅也不含它
+    /// （2026-12-08 用户决定），但能减小。
+    pub fn effect_of(&self, app_id: &str) -> Option<Effect> {
+        let boost_on = self.enabled && app_id != SYSTEM_APP_ID;
+        let reduce = |ratio: f32| (ratio < 1.0).then_some(Effect::Reduce(ratio));
+        if boost_on
+            && self.overall.is_none()
+            && let Some(&boost) = self.apps.get(app_id)
+        {
+            return Some(Effect::Boost(boost));
         }
-        match self.overall {
-            Some(boost) => Some(boost),
-            None => self.apps.get(app_id).copied(),
+        if self.reduce_enabled
+            && self.reduce_overall.is_none()
+            && let Some(&ratio) = self.reduce_apps.get(app_id)
+        {
+            return reduce(ratio);
         }
+        if boost_on && let Some(boost) = self.overall {
+            return Some(Effect::Boost(boost));
+        }
+        self.reduce_overall
+            .filter(|_| self.reduce_enabled)
+            .and_then(reduce)
     }
 }
 
@@ -171,7 +225,7 @@ pub fn capture_root(pid: u32, sessions: &HashMap<u32, String>, parents: &HashMap
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::AmpApp;
+    use crate::config::{AmpApp, ReduceApp};
 
     fn map(pairs: &[(u32, &str)]) -> HashMap<u32, String> {
         pairs.iter().map(|&(p, a)| (p, a.to_string())).collect()
@@ -189,21 +243,75 @@ mod tests {
             ..Settings::default()
         };
         let config = AmpConfig::from_settings(&settings, None);
-        assert_eq!(config.boost_of("music"), Some(2.5));
-        assert_eq!(config.boost_of("edge"), None);
+        assert_eq!(config.effect_of("music"), Some(Effect::Boost(2.5)));
+        assert_eq!(config.effect_of("edge"), None);
         assert!((config.duck - 0.03).abs() < 1e-6);
 
         settings.amp_mode = AmpMode::Overall;
         settings.amp_overall_boost = 300;
         let config = AmpConfig::from_settings(&settings, None);
-        assert_eq!(config.boost_of("edge"), Some(3.0));
-        assert_eq!(config.boost_of(SYSTEM_APP_ID), None);
+        assert_eq!(config.effect_of("edge"), Some(Effect::Boost(3.0)));
+        assert_eq!(config.effect_of(SYSTEM_APP_ID), None);
 
         settings.amp_enabled = false;
         assert_eq!(
-            AmpConfig::from_settings(&settings, None).boost_of("edge"),
+            AmpConfig::from_settings(&settings, None).effect_of("edge"),
             None
         );
+    }
+
+    #[test]
+    fn 音量减小和增幅器同时开时单应用名单优先() {
+        let reduce = |id: &str, percent| ReduceApp {
+            app_id: id.into(),
+            name: id.into(),
+            percent,
+        };
+        let mut settings = Settings {
+            amp_enabled: true,
+            amp_mode: AmpMode::Overall,
+            amp_overall_boost: 300,
+            amp_apps: vec![AmpApp {
+                app_id: "music".into(),
+                name: "Music".into(),
+                boost: 250,
+            }],
+            reduce_enabled: true,
+            reduce_apps: vec![
+                reduce("chat", 50),
+                reduce(SYSTEM_APP_ID, 20),
+                reduce("full", 100),
+            ],
+            ..Settings::default()
+        };
+        // 整体增幅 + 单应用减小：名单里的减小，100% 的不放大也不减小，其他放大，系统声音可以减小。
+        let config = AmpConfig::from_settings(&settings, None);
+        assert_eq!(config.effect_of("chat"), Some(Effect::Reduce(0.5)));
+        assert_eq!(config.effect_of("full"), None);
+        assert_eq!(config.effect_of("music"), Some(Effect::Boost(3.0)));
+        assert_eq!(config.effect_of(SYSTEM_APP_ID), Some(Effect::Reduce(0.2)));
+
+        // 单应用增幅 + 整体减小：增幅名单里的放大，其他（含系统声音）减小。
+        settings.amp_mode = AmpMode::Apps;
+        settings.reduce_mode = AmpMode::Overall;
+        settings.reduce_overall_percent = 40;
+        let config = AmpConfig::from_settings(&settings, None);
+        assert_eq!(config.effect_of("music"), Some(Effect::Boost(2.5)));
+        assert_eq!(config.effect_of("chat"), Some(Effect::Reduce(0.4)));
+        assert_eq!(config.effect_of(SYSTEM_APP_ID), Some(Effect::Reduce(0.4)));
+
+        // 整体减小 100% 等于不减小；关掉音量减小后都不减小。
+        settings.reduce_overall_percent = 100;
+        assert_eq!(
+            AmpConfig::from_settings(&settings, None).effect_of("chat"),
+            None
+        );
+        settings.reduce_overall_percent = 40;
+        settings.reduce_enabled = false;
+        let config = AmpConfig::from_settings(&settings, None);
+        assert_eq!(config.effect_of("chat"), None);
+        assert_eq!(config.effect_of("music"), Some(Effect::Boost(2.5)));
+        assert!(config.any_enabled());
     }
 
     #[test]

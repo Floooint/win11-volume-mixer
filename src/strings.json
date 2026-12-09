@@ -490,7 +490,7 @@
     "enableBody": "被放大的声音会晚约 45 ms：看视频基本察觉不到，玩游戏能感觉到。\n[warn]放大太多可能失真[/]，不保证所有应用都能放大。\nWindows 音量合成器里，被放大的应用显示为原音量的 {duck}%。",
     "enableConfirm": "启用",
     "mode": "模式",
-    "modeHelp": "两种模式只能开一个\n[b]单应用增幅[/]：只放大加入增幅器的应用，各自调增幅\n[b]整体增幅[/]：除系统声音外的所有应用一起放大",
+    "modeHelp": "两种模式只能开一个\n[b]单应用增幅[/]：只放大加入增幅器的应用，各自调增幅\n[b]整体增幅[/]：除系统声音外的所有应用一起放大\n增幅器和音量减小不能都选整体，选了整体时另一边改为单应用",
     "modes": {
       "apps": "单应用增幅",
       "overall": "整体增幅"
@@ -514,14 +514,32 @@
     },
     "duck": "原声压低到",
     "duckHelp": "放大时把应用原来的声音压到原音量的百分之几（调试用）",
-    "apps": "加入的应用",
+    "apps": "加入增幅器的应用",
     "appsEmpty": "还没有加入应用：从下面选，或在主面板右键应用“加入增幅器”",
     "add": "加入应用",
     "noCandidates": "没有可加入的应用：应用用过声音后才会出现在这里",
     "remove": "移出增幅器",
     "notRunning": "未运行",
     "menuAdd": "加入增幅器",
-    "menuRemove": "移出增幅器"
+    "menuRemove": "移出增幅器",
+    "inBoost": "在增幅器中",
+    "inReduce": "在音量减小中",
+    "reduce": "音量减小",
+    "reduceEnable": "启用音量减小",
+    "reduceEnableDescription": "把应用的声音调得比音量条更小",
+    "reduceModeHelp": "两种模式只能开一个\n[b]单应用减小[/]：只减小加入的应用，各自调比例\n[b]整体减小[/]：所有应用和系统声音一起减小\n增幅器和音量减小不能都选整体，选了整体时另一边改为单应用",
+    "reduceModes": {
+      "apps": "单应用减小",
+      "overall": "整体减小"
+    },
+    "overallReduce": "整体减小",
+    "overallReduceHelp": "100% 为原音量，50% 为一半",
+    "reduceLabel": "{name} 的音量减小",
+    "reduceApps": "加入音量减小的应用",
+    "reduceAppsEmpty": "还没有加入应用：从下面选，或在主面板右键应用“加入音量减小”",
+    "reduceRemove": "移出音量减小",
+    "reduceMenuAdd": "加入音量减小",
+    "reduceMenuRemove": "移出音量减小"
   },
 
   "about": {

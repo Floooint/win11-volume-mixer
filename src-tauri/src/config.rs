@@ -344,7 +344,7 @@ pub struct SeenApp {
     pub last_seen: f64,
 }
 
-/// 增幅器的两种模式，只能开一个（2026-12-07 用户决定）。
+/// 增幅器、音量减小的两种模式，只能开一个（2026-12-07 用户决定）。两边不能都是整体（2026-12-09 用户决定）。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub enum AmpMode {
@@ -371,6 +371,19 @@ pub const AMP_BOOST_MAX: u32 = 1000;
 pub const AMP_BOOST_MAX_EXTENDED: u32 = 2000;
 /// 压低比例（百分比）的范围。
 pub const AMP_DUCK_RANGE: std::ops::RangeInclusive<u32> = 1..=30;
+
+/// 加入音量减小的应用。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ReduceApp {
+    pub app_id: String,
+    pub name: String,
+    /// 减小到用户音量的百分之几（100 为不减小）。
+    pub percent: u32,
+}
+
+/// 音量减小比例（百分比）的范围。
+pub const REDUCE_RANGE: std::ops::RangeInclusive<u32> = 1..=100;
 
 /// 最多记录的应用数，超出时去掉最久没出现的。
 pub const MAX_SEEN_APPS: usize = 50;
@@ -569,6 +582,13 @@ pub struct Settings {
     pub amp_limiter: crate::audio::LimiterMode,
     /// 放大时把原声压到用户音量的百分之几（调试用）。
     pub amp_duck_percent: u32,
+    /// 启用音量减小，默认关闭。与增幅器可以同时开，见 `audio/boost.rs`。
+    pub reduce_enabled: bool,
+    pub reduce_mode: AmpMode,
+    /// 单应用模式下加入音量减小的应用，不与 `amp_apps` 重复。
+    pub reduce_apps: Vec<ReduceApp>,
+    /// 整体减小模式的比例（百分比）。
+    pub reduce_overall_percent: u32,
 }
 
 impl Default for Settings {
@@ -657,6 +677,10 @@ impl Default for Settings {
             amp_allow_extended: false,
             amp_limiter: crate::audio::LimiterMode::default(),
             amp_duck_percent: 3,
+            reduce_enabled: false,
+            reduce_mode: AmpMode::default(),
+            reduce_apps: Vec::new(),
+            reduce_overall_percent: *REDUCE_RANGE.end(),
         }
     }
 }
@@ -752,6 +776,18 @@ impl Settings {
         self.amp_duck_percent = self
             .amp_duck_percent
             .clamp(*AMP_DUCK_RANGE.start(), *AMP_DUCK_RANGE.end());
+        let reduce_range = |p: u32| p.clamp(*REDUCE_RANGE.start(), *REDUCE_RANGE.end());
+        self.reduce_overall_percent = reduce_range(self.reduce_overall_percent);
+        // 一个应用只能在一边：已在增幅器里的不再算进音量减小。
+        let mut seen: std::collections::HashSet<String> =
+            self.amp_apps.iter().map(|a| a.app_id.clone()).collect();
+        self.reduce_apps.retain_mut(|app| {
+            app.percent = reduce_range(app.percent);
+            !app.app_id.starts_with("pid:") && seen.insert(app.app_id.clone())
+        });
+        if self.amp_mode == AmpMode::Overall && self.reduce_mode == AmpMode::Overall {
+            self.reduce_mode = AmpMode::Apps;
+        }
         self
     }
 
@@ -1390,10 +1426,18 @@ mod tests {
             amp_allow_extended: false,
             amp_limiter: crate::audio::LimiterMode::Soft,
             amp_duck_percent: 3,
+            reduce_enabled: true,
+            reduce_mode: AmpMode::Apps,
+            reduce_apps: vec![ReduceApp {
+                app_id: "chat".into(),
+                name: "Chat".into(),
+                percent: 40,
+            }],
+            reduce_overall_percent: 100,
         };
         assert_eq!(
             serde_json::to_string(&settings).unwrap(),
-            r##"{"windowPolicy":"smart","smartReleaseSeconds":60,"prewarmOnHover":false,"prewarmDelayMs":300,"loadTimeoutSeconds":5,"volumeFeedback":false,"unmuteOnVolumeChange":false,"animationFps":120,"popupDirection":"fromTop","popupStyle":"slideFromEdge","popupSpeed":"slow","popupGuard":false,"windowWidth":400,"windowMinHeightPercent":30,"windowMaxHeightPercent":60,"masterAtBottom":true,"appsReversed":true,"showTitle":true,"showPinButton":true,"showGroupButton":false,"showSceneButton":true,"showSettingsButton":false,"panelDrag":"always","hardwareAcceleration":true,"theme":"dark","accent":"#744DA9","font":"system","corners":"round","fontScale":110,"density":"compact","sliderStyle":"capsule","sliderTrack":"thick","sliderFollowCorners":false,"sliderPressMorph":false,"bounce":false,"motion":"reduced","textOverflow":"ellipsis","pinnedApps":[],"hiddenApps":[],"groups":[],"appAliases":[],"scenes":[],"hiddenOutputs":[],"outputAliases":[],"trayStyle":"number","taskbarWheel":true,"wheelStep":4,"wheelFeedback":false,"wheelFeedbackQuietWhenPlaying":true,"wheelOsd":true,"trayColor":"#FFFFFF","autostartPrompt":false,"autostart":true,"quickstartDone":true,"outputQuickSwitch":true,"favoriteOutputs":[{"id":"dev","name":"耳机","icon":"headset"}],"outputButtonStyle":"compact","outputButtonName":true,"outputButtonIcon":false,"outputMoreButton":true,"shortcutToggleWindow":"Ctrl+Alt+V","shortcutOpenSettings":null,"shortcutNextOutput":null,"shortcutVolumeUp":null,"shortcutVolumeDown":null,"shortcutToggleMute":"Ctrl+Alt+M","wheelModifierMaster":"LCtrl+LAlt","wheelModifierApp":null,"updateCheck":false,"updateLastCheck":1700000000000.0,"updateLatest":"0.6.0","recordAppHistory":false,"seenApps":[],"seenOutputs":[],"ampEnabled":true,"ampMode":"overall","ampApps":[{"appId":"music","name":"Music","boost":250}],"ampOverallBoost":300,"ampAllowExtended":false,"ampLimiter":"soft","ampDuckPercent":3}"##
+            r##"{"windowPolicy":"smart","smartReleaseSeconds":60,"prewarmOnHover":false,"prewarmDelayMs":300,"loadTimeoutSeconds":5,"volumeFeedback":false,"unmuteOnVolumeChange":false,"animationFps":120,"popupDirection":"fromTop","popupStyle":"slideFromEdge","popupSpeed":"slow","popupGuard":false,"windowWidth":400,"windowMinHeightPercent":30,"windowMaxHeightPercent":60,"masterAtBottom":true,"appsReversed":true,"showTitle":true,"showPinButton":true,"showGroupButton":false,"showSceneButton":true,"showSettingsButton":false,"panelDrag":"always","hardwareAcceleration":true,"theme":"dark","accent":"#744DA9","font":"system","corners":"round","fontScale":110,"density":"compact","sliderStyle":"capsule","sliderTrack":"thick","sliderFollowCorners":false,"sliderPressMorph":false,"bounce":false,"motion":"reduced","textOverflow":"ellipsis","pinnedApps":[],"hiddenApps":[],"groups":[],"appAliases":[],"scenes":[],"hiddenOutputs":[],"outputAliases":[],"trayStyle":"number","taskbarWheel":true,"wheelStep":4,"wheelFeedback":false,"wheelFeedbackQuietWhenPlaying":true,"wheelOsd":true,"trayColor":"#FFFFFF","autostartPrompt":false,"autostart":true,"quickstartDone":true,"outputQuickSwitch":true,"favoriteOutputs":[{"id":"dev","name":"耳机","icon":"headset"}],"outputButtonStyle":"compact","outputButtonName":true,"outputButtonIcon":false,"outputMoreButton":true,"shortcutToggleWindow":"Ctrl+Alt+V","shortcutOpenSettings":null,"shortcutNextOutput":null,"shortcutVolumeUp":null,"shortcutVolumeDown":null,"shortcutToggleMute":"Ctrl+Alt+M","wheelModifierMaster":"LCtrl+LAlt","wheelModifierApp":null,"updateCheck":false,"updateLastCheck":1700000000000.0,"updateLatest":"0.6.0","recordAppHistory":false,"seenApps":[],"seenOutputs":[],"ampEnabled":true,"ampMode":"overall","ampApps":[{"appId":"music","name":"Music","boost":250}],"ampOverallBoost":300,"ampAllowExtended":false,"ampLimiter":"soft","ampDuckPercent":3,"reduceEnabled":true,"reduceMode":"apps","reduceApps":[{"appId":"chat","name":"Chat","percent":40}],"reduceOverallPercent":100}"##
         );
     }
 
@@ -1535,6 +1579,38 @@ mod tests {
         }
         .normalized();
         assert_eq!(settings.amp_overall_boost, 2000);
+    }
+
+    #[test]
+    fn 音量减小限制范围_不与增幅器重复_不能两边都整体() {
+        let reduce = |id: &str, percent| ReduceApp {
+            app_id: id.into(),
+            name: id.into(),
+            percent,
+        };
+        let settings = Settings {
+            amp_apps: vec![AmpApp {
+                app_id: "a".into(),
+                name: "a".into(),
+                boost: 200,
+            }],
+            reduce_apps: vec![
+                reduce("a", 50),
+                reduce("b", 0),
+                reduce("b", 30),
+                reduce("c", 500),
+                reduce("pid:9", 50),
+            ],
+            reduce_overall_percent: 0,
+            amp_mode: AmpMode::Overall,
+            reduce_mode: AmpMode::Overall,
+            ..Settings::default()
+        }
+        .normalized();
+        assert_eq!(settings.reduce_apps, vec![reduce("b", 1), reduce("c", 100)]);
+        assert_eq!(settings.reduce_overall_percent, 1);
+        assert_eq!(settings.amp_mode, AmpMode::Overall);
+        assert_eq!(settings.reduce_mode, AmpMode::Apps);
     }
 
     #[test]

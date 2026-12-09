@@ -163,6 +163,21 @@ pub async fn set_amp_boost(
         .await
 }
 
+/// 拖动音量减小条时调用，同 `set_amp_boost`。`app_id` 为空时是整体减小，`percent` 为百分比。
+#[tauri::command]
+#[specta::specta]
+pub async fn set_reduce_percent(
+    audio: State<'_, AudioService>,
+    app_id: Option<String>,
+    percent: u32,
+) -> AppResult<()> {
+    let range = crate::config::REDUCE_RANGE;
+    let ratio = percent.clamp(*range.start(), *range.end()) as f32 / 100.0;
+    audio
+        .request(|reply| Command::SetReducePercent(app_id, ratio, reply))
+        .await
+}
+
 #[tauri::command]
 #[specta::specta]
 pub async fn set_group_mute(

@@ -22,6 +22,8 @@ export const commands = {
 	 *  `boost` 为百分比。
 	 */
 	setAmpBoost: (appId: string | null, boost: number) => typedError<null, AppError>(__TAURI_INVOKE("set_amp_boost", { appId, boost })),
+	/**  拖动音量减小条时调用，同 `set_amp_boost`。`app_id` 为空时是整体减小，`percent` 为百分比。 */
+	setReducePercent: (appId: string | null, percent: number) => typedError<null, AppError>(__TAURI_INVOKE("set_reduce_percent", { appId, percent })),
 	/**
 	 *  本程序自己的应用标识（小写的 exe 路径，规则同 `app_info`）。增幅器“加入应用”的列表据此排除
 	 *  本程序：本程序的声音不放大（见 `audio/boost.rs`）。
@@ -163,7 +165,7 @@ export type AmpApp = {
 	boost: number,
 };
 
-/**  增幅器的两种模式，只能开一个（2026-12-07 用户决定）。 */
+/**  增幅器、音量减小的两种模式，只能开一个（2026-12-07 用户决定）。两边不能都是整体（2026-12-09 用户决定）。 */
 export type AmpMode = 
 /**  只放大加入增幅器的应用，各自一个增幅值。 */
 "apps" | 
@@ -442,6 +444,14 @@ export type PopupStyle =
 /**  不播放动画，直接显示 / 隐藏。 */
 "none";
 
+/**  加入音量减小的应用。 */
+export type ReduceApp = {
+	appId: string,
+	name: string,
+	/**  减小到用户音量的百分之几（100 为不减小）。 */
+	percent: number,
+};
+
 /**  置顶或隐藏的应用。记下名称，应用没在运行时也能在设置页中显示。 */
 export type SavedApp = {
 	appId: string,
@@ -688,6 +698,13 @@ export type Settings_Deserialize = {
 	ampLimiter?: LimiterMode,
 	/**  放大时把原声压到用户音量的百分之几（调试用）。 */
 	ampDuckPercent?: number,
+	/**  启用音量减小，默认关闭。与增幅器可以同时开，见 `audio/boost.rs`。 */
+	reduceEnabled?: boolean,
+	reduceMode?: AmpMode,
+	/**  单应用模式下加入音量减小的应用，不与 `amp_apps` 重复。 */
+	reduceApps?: ReduceApp[],
+	/**  整体减小模式的比例（百分比）。 */
+	reduceOverallPercent?: number,
 };
 
 export type Settings_Serialize = {
@@ -862,6 +879,13 @@ export type Settings_Serialize = {
 	ampLimiter: LimiterMode,
 	/**  放大时把原声压到用户音量的百分之几（调试用）。 */
 	ampDuckPercent: number,
+	/**  启用音量减小，默认关闭。与增幅器可以同时开，见 `audio/boost.rs`。 */
+	reduceEnabled: boolean,
+	reduceMode: AmpMode,
+	/**  单应用模式下加入音量减小的应用，不与 `amp_apps` 重复。 */
+	reduceApps: ReduceApp[],
+	/**  整体减小模式的比例（百分比）。 */
+	reduceOverallPercent: number,
 };
 
 /**  快捷键对应的操作。 */

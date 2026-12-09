@@ -81,6 +81,8 @@ pub enum Command {
     /// 拖动增幅条时只改增益，不写设置文件，松手后由保存设置（`SetAmp`）记下。
     /// 应用为 `None` 时是整体增幅。增幅为倍数。
     SetAmpBoost(Option<String>, f32, Reply<()>),
+    /// 拖动音量减小条时只改比例（0–1），同 `SetAmpBoost`。
+    SetReducePercent(Option<String>, f32, Reply<()>),
     Shutdown,
 }
 

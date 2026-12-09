@@ -947,7 +947,7 @@ const PAGE_DEFAULTS: Partial<Record<PageKey, { keys: (keyof Settings)[]; note?: 
     ],
     note: t.settings.resetPageNotes.outputs,
   },
-  amp: { keys: ["ampMode", "ampAllowExtended", "ampLimiter", "ampDuckPercent"] },
+  amp: { keys: ["ampMode", "ampAllowExtended", "ampLimiter", "ampDuckPercent", "reduceMode"] },
   tray: {
     keys: [
       "trayStyle",

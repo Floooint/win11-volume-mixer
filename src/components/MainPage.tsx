@@ -230,13 +230,18 @@ const MasterSection = memo(function MasterSection({
   const buttonStyle = useSettingsStore((s) => s.settings?.outputButtonStyle ?? "segmented");
   const compact = quick && buttonStyle === "compact";
   const hiddenOutputs = useSettingsStore((s) => s.settings?.hiddenOutputs ?? NO_OUTPUTS);
-  // 增幅器整体增幅模式下，总音量下方显示整体增幅条。
+  // 整体增幅 / 整体减小模式下，总音量下方显示整体增幅条 / 减小条（两边不能都是整体）。
   const overallBoost = useSettingsStore((s) =>
     s.settings?.ampEnabled && s.settings.ampMode === "overall" ? s.settings.ampOverallBoost : null,
   );
+  const overallReduce = useSettingsStore((s) =>
+    s.settings?.reduceEnabled && s.settings.reduceMode === "overall"
+      ? s.settings.reduceOverallPercent
+      : null,
+  );
   const boostMax = useSettingsStore((s) => (s.settings ? ampBoostMax(s.settings) : AMP_BOOST_MIN));
-  const previewAmpBoost = useSettingsStore((s) => s.previewAmpBoost);
-  const commitAmpBoost = useSettingsStore((s) => s.commitAmpBoost);
+  const previewAmpLevel = useSettingsStore((s) => s.previewAmpLevel);
+  const commitAmpLevel = useSettingsStore((s) => s.commitAmpLevel);
   const outputAliases = useSettingsStore((s) => s.settings?.outputAliases ?? NO_OUTPUT_ALIASES);
   const aliases = new Map(outputAliases.map((a) => [a.id, a.alias]));
   const deviceName = aliases.get(device.id) ?? device.name;
@@ -482,14 +487,24 @@ const MasterSection = memo(function MasterSection({
           onMuteChange={onMuteChange}
           onVolumeCommit={() => void commands.playVolumeFeedback()}
           below={
-            overallBoost !== null && (
+            overallBoost !== null ? (
               <BoostBar
                 label={t.amp.overallBoost}
                 value={overallBoost}
                 max={boostMax}
-                onChange={(v) => previewAmpBoost(null, v)}
-                onCommit={(v) => void commitAmpBoost(null, v)}
+                onChange={(v) => previewAmpLevel("boost", null, v)}
+                onCommit={(v) => void commitAmpLevel("boost", null, v)}
               />
+            ) : (
+              overallReduce !== null && (
+                <BoostBar
+                  kind="reduce"
+                  label={t.amp.overallReduce}
+                  value={overallReduce}
+                  onChange={(v) => previewAmpLevel("reduce", null, v)}
+                  onCommit={(v) => void commitAmpLevel("reduce", null, v)}
+                />
+              )
             )
           }
         />
@@ -776,9 +791,14 @@ const AppItem = memo(function AppItem({
       : null,
   );
   const boost = ampApps?.find((a) => a.appId === app.appId)?.boost;
+  // 音量减小单应用模式下的比例（百分比），同上；系统声音也能减小。
+  const reduceApps = useSettingsStore((s) =>
+    s.settings?.reduceEnabled && s.settings.reduceMode === "apps" ? s.settings.reduceApps : null,
+  );
+  const reduce = reduceApps?.find((a) => a.appId === app.appId)?.percent;
   const boostMax = useSettingsStore((s) => (s.settings ? ampBoostMax(s.settings) : AMP_BOOST_MIN));
-  const previewAmpBoost = useSettingsStore((s) => s.previewAmpBoost);
-  const commitAmpBoost = useSettingsStore((s) => s.commitAmpBoost);
+  const previewAmpLevel = useSettingsStore((s) => s.previewAmpLevel);
+  const commitAmpLevel = useSettingsStore((s) => s.commitAmpLevel);
   const remember = canRemember(app.appId);
   const inGroup = placement.kind === "group";
   const name = alias ?? app.name;
@@ -829,12 +849,17 @@ const AppItem = memo(function AppItem({
         remember && { separator: true },
         remember && { label: t.common.rename, action: `rename-app:${app.appId}` },
         remember && alias && { label: t.common.resetName, action: `reset-name:${app.appId}` },
-        remember && ampApps && { separator: true },
+        remember && (ampApps || reduceApps) && { separator: true },
         remember &&
           ampApps &&
           (boost === undefined
             ? { label: t.amp.menuAdd, action: `amp-add:${app.appId}` }
             : { label: t.amp.menuRemove, action: `amp-remove:${app.appId}` }),
+        remember &&
+          reduceApps &&
+          (reduce === undefined
+            ? { label: t.amp.reduceMenuAdd, action: `reduce-add:${app.appId}` }
+            : { label: t.amp.reduceMenuRemove, action: `reduce-remove:${app.appId}` }),
         { separator: true },
         { label: t.main.manageAllApps, action: "open-apps" },
       ])}
@@ -921,15 +946,26 @@ const AppItem = memo(function AppItem({
         }
         onMuteChange={(m) => setAppMute(app.appId, m)}
         below={
-          boost !== undefined && (
+          boost !== undefined ? (
             <BoostBar
               label={fmt(t.amp.boostLabel, { name })}
               value={boost}
               max={boostMax}
-              onChange={(v) => previewAmpBoost(app.appId, v)}
-              onCommit={(v) => void commitAmpBoost(app.appId, v)}
+              onChange={(v) => previewAmpLevel("boost", app.appId, v)}
+              onCommit={(v) => void commitAmpLevel("boost", app.appId, v)}
               valueOnHover
             />
+          ) : (
+            reduce !== undefined && (
+              <BoostBar
+                kind="reduce"
+                label={fmt(t.amp.reduceLabel, { name })}
+                value={reduce}
+                onChange={(v) => previewAmpLevel("reduce", app.appId, v)}
+                onCommit={(v) => void commitAmpLevel("reduce", app.appId, v)}
+                valueOnHover
+              />
+            )
           )
         }
       />
@@ -1658,10 +1694,16 @@ export function MainPage({ onOpenSettings }: { onOpenSettings: () => void }) {
             void commands.openSettingsWindow("apps");
             break;
           case "amp-add":
-            void addAmpApp(savedOf(arg));
+            void addAmpApp("boost", savedOf(arg));
             break;
           case "amp-remove":
-            void removeAmpApp(arg);
+            void removeAmpApp("boost", arg);
+            break;
+          case "reduce-add":
+            void addAmpApp("reduce", savedOf(arg));
+            break;
+          case "reduce-remove":
+            void removeAmpApp("reduce", arg);
             break;
           case "reset-output-name":
             void renameOutput(savedOutput(arg), null);

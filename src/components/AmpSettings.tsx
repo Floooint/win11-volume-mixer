@@ -1,4 +1,4 @@
-import { Plus, Search, X, Zap } from "lucide-react";
+import { Feather, Plus, Search, X, Zap } from "lucide-react";
 import { useEffect, useState } from "react";
 import { type AmpMode, type AppAudio, commands, type LimiterMode, type SavedApp } from "@/bindings";
 import { AppAvatar } from "@/components/AppAvatar";
@@ -23,11 +23,16 @@ import { formatLastSeen } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { fmt, t } from "@/lib/strings";
 import { useAudioStore } from "@/stores/audio";
-import { ampBoostMax, useSettingsStore } from "@/stores/settings";
+import { type AmpKind, ampBoostMax, useSettingsStore } from "@/stores/settings";
 
 const MODES: SelectOption<AmpMode>[] = [
   { value: "apps", label: t.amp.modes.apps },
   { value: "overall", label: t.amp.modes.overall },
+];
+
+const REDUCE_MODES: SelectOption<AmpMode>[] = [
+  { value: "apps", label: t.amp.reduceModes.apps },
+  { value: "overall", label: t.amp.reduceModes.overall },
 ];
 
 const LIMITERS: SelectOption<LimiterMode>[] = [
@@ -39,9 +44,12 @@ const LIMITERS: SelectOption<LimiterMode>[] = [
 /** 与后端 `config::AMP_DUCK_RANGE` 一致。 */
 const DUCK_RANGE = [1, 30] as const;
 
-/** 增幅器不放大系统声音和本程序，以 PID 标识的应用重启后标识会变，都不能加入。 */
-const canAdd = (appId: string, own: string | null) =>
-  appId !== "system" && appId !== own && !appId.startsWith("pid:");
+/**
+ * 本程序不放大也不减小，以 PID 标识的应用重启后标识会变，都不能加入；增幅器也不放大系统声音
+ * （音量减小可以）。
+ */
+const canAdd = (kind: AmpKind, appId: string, own: string | null) =>
+  (kind === "reduce" || appId !== "system") && appId !== own && !appId.startsWith("pid:");
 
 /** 可以加入的应用：正在运行的，或用过声音的（`seenApps`）。 */
 type Candidate = {
@@ -51,6 +59,8 @@ type Candidate = {
   processName: string | null;
   /** 正在运行时为 `null`。 */
   lastSeen: number | null;
+  /** 已在另一边时的提示（加入后从那边移出），代替右侧的运行状态。 */
+  note?: string;
 };
 
 /**
@@ -132,9 +142,10 @@ function AddAppPicker({
                     <AppAvatar key={c.icon ?? ""} app={avatarOf(c.appId, c.name, c.icon)} />
                     <OverflowText className="min-w-0 flex-1 text-sm">{c.name}</OverflowText>
                     <span className="shrink-0 text-xs text-muted-foreground">
-                      {c.lastSeen === null
-                        ? t.settings.appList.running
-                        : fmt(t.settings.appList.lastSeen, { time: formatLastSeen(c.lastSeen) })}
+                      {c.note ??
+                        (c.lastSeen === null
+                          ? t.settings.appList.running
+                          : fmt(t.settings.appList.lastSeen, { time: formatLastSeen(c.lastSeen) }))}
                     </span>
                   </button>
                 </li>
@@ -161,8 +172,9 @@ const avatarOf = (appId: string, name: string, icon: string | null): AppAudio =>
 });
 
 /**
- * 设置页“增幅器（Beta）”：总开关（打开前确认风险），模式、限幅等，以及单应用模式下加入的应用
- * （从正在运行和用过声音的应用中挑，每个一条增幅条）。规则见 src-tauri/src/audio/boost.rs。
+ * 设置页“增幅器（Beta）”：增幅器的总开关（打开前确认风险），模式、限幅等；音量减小的开关、模式；
+ * 以及两者单应用模式下加入的应用（从正在运行和用过声音的应用中挑，每个一条增幅条 / 减小条）。
+ * 规则见 src-tauri/src/audio/boost.rs。
  */
 export function AmpSettings() {
   const settings = useSettingsStore((s) => s.settings);
@@ -170,8 +182,8 @@ export function AmpSettings() {
   const save = useSettingsStore((s) => s.save);
   const addAmpApp = useSettingsStore((s) => s.addAmpApp);
   const removeAmpApp = useSettingsStore((s) => s.removeAmpApp);
-  const previewAmpBoost = useSettingsStore((s) => s.previewAmpBoost);
-  const commitAmpBoost = useSettingsStore((s) => s.commitAmpBoost);
+  const previewAmpLevel = useSettingsStore((s) => s.previewAmpLevel);
+  const commitAmpLevel = useSettingsStore((s) => s.commitAmpLevel);
   const running = useAudioStore((s) => s.snapshot?.apps);
   const [confirming, setConfirming] = useState<"enable" | "extended" | null>(null);
   const [own, setOwn] = useState<string | null>(null);
@@ -192,7 +204,6 @@ export function AmpSettings() {
     ...s.seenApps.map((a) => [a.appId, a.icon] as const),
     ...(running ?? []).map((a) => [a.appId, a.icon] as const),
   ]);
-  const added = new Set(s.ampApps.map((a) => a.appId));
   // 正在运行的按名称排，记录按上次出现的时间（新的在前，后端已排好）。
   const candidates = new Map<string, Candidate>();
   const runningSorted = [...(running ?? [])].sort((a, b) =>
@@ -206,8 +217,91 @@ export function AmpSettings() {
       candidates.set(app.appId, { ...app, name: aliases.get(app.appId) ?? app.name });
     }
   }
-  const addable = [...candidates.values()].filter((c) => canAdd(c.appId, own) && !added.has(c.appId));
   const nameOf = (appId: string) => aliases.get(appId);
+  const boostIds = new Set(s.ampApps.map((a) => a.appId));
+  const reduceIds = new Set(s.reduceApps.map((a) => a.appId));
+
+  // 两边不能都是整体：一边选整体时，另一边若是整体改为单应用（2026-12-09 用户决定）。
+  const setMode = (kind: AmpKind, mode: AmpMode) => {
+    const otherOverall = kind === "boost" ? s.reduceMode === "overall" : s.ampMode === "overall";
+    const other = mode === "overall" && otherOverall;
+    void save(
+      kind === "boost"
+        ? { ampMode: mode, ...(other && { reduceMode: "apps" as const }) }
+        : { reduceMode: mode, ...(other && { ampMode: "apps" as const }) },
+    );
+  };
+
+  /** 单应用模式下加入的应用：每个一条增幅条 / 减小条，下面是“+ 加入应用”。 */
+  const appsGroup = (kind: AmpKind) => {
+    const boost = kind === "boost";
+    const items = boost
+      ? s.ampApps.map((a) => ({ appId: a.appId, name: a.name, value: a.boost }))
+      : s.reduceApps.map((a) => ({ appId: a.appId, name: a.name, value: a.percent }));
+    const mine = boost ? boostIds : reduceIds;
+    const other = boost ? reduceIds : boostIds;
+    // 已在另一边的也能加入（加入后从那边移出），右侧注明。
+    const addable = [...candidates.values()]
+      .filter((c) => canAdd(kind, c.appId, own) && !mine.has(c.appId))
+      .map((c) =>
+        other.has(c.appId) ? { ...c, note: boost ? t.amp.inReduce : t.amp.inBoost } : c,
+      );
+    return (
+      <SettingsGroup label={boost ? t.amp.apps : t.amp.reduceApps}>
+        <SettingsCard>
+          <div className="flex flex-col gap-2">
+            {items.length === 0 ? (
+              <p className="text-xs text-muted-foreground">
+                {boost ? t.amp.appsEmpty : t.amp.reduceAppsEmpty}
+              </p>
+            ) : (
+              <ul className="flex flex-col gap-2">
+                {items.map((app) => {
+                  const name = nameOf(app.appId) ?? app.name;
+                  return (
+                    <li key={app.appId} className="flex items-center gap-2.5">
+                      <AppAvatar
+                        key={icons.get(app.appId) ?? ""}
+                        app={avatarOf(app.appId, name, icons.get(app.appId) ?? null)}
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <OverflowText className="text-sm">{name}</OverflowText>
+                          <span className="flex shrink-0 items-center gap-1">
+                            {!runningIds.has(app.appId) && (
+                              <span className="text-xs text-muted-foreground">
+                                {t.amp.notRunning}
+                              </span>
+                            )}
+                            <IconButton
+                              label={`${boost ? t.amp.remove : t.amp.reduceRemove}：${name}`}
+                              onClick={() => void removeAmpApp(kind, app.appId)}
+                              className="size-6"
+                            >
+                              <X size={13} />
+                            </IconButton>
+                          </span>
+                        </div>
+                        <BoostBar
+                          kind={kind}
+                          label={fmt(boost ? t.amp.boostLabel : t.amp.reduceLabel, { name })}
+                          value={app.value}
+                          max={boost ? max : undefined}
+                          onChange={(v) => previewAmpLevel(kind, app.appId, v)}
+                          onCommit={(v) => void commitAmpLevel(kind, app.appId, v)}
+                        />
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            <AddAppPicker candidates={addable} onAdd={(app) => void addAmpApp(kind, app)} />
+          </div>
+        </SettingsCard>
+      </SettingsGroup>
+    );
+  };
 
   return (
     <>
@@ -232,7 +326,7 @@ export function AmpSettings() {
                   label={t.amp.mode}
                   value={s.ampMode}
                   options={MODES}
-                  onChange={(ampMode) => void save({ ampMode })}
+                  onChange={(mode) => setMode("boost", mode)}
                 />
               </SettingRow>
               {s.ampMode === "overall" && (
@@ -244,8 +338,8 @@ export function AmpSettings() {
                       label={t.amp.overallBoost}
                       value={s.ampOverallBoost}
                       max={max}
-                      onChange={(v) => previewAmpBoost(null, v)}
-                      onCommit={(v) => void commitAmpBoost(null, v)}
+                      onChange={(v) => previewAmpLevel("boost", null, v)}
+                      onCommit={(v) => void commitAmpLevel("boost", null, v)}
                     />
                   }
                 />
@@ -305,58 +399,56 @@ export function AmpSettings() {
           />
         </SettingRow>
       </SettingsGroup>
-      {s.ampEnabled && s.ampMode === "apps" && (
-        <SettingsGroup label={t.amp.apps}>
-          <SettingsCard>
-            <div className="flex flex-col gap-2">
-              {s.ampApps.length === 0 ? (
-                <p className="text-xs text-muted-foreground">{t.amp.appsEmpty}</p>
-              ) : (
-                <ul className="flex flex-col gap-2">
-                  {s.ampApps.map((app) => {
-                    const name = nameOf(app.appId) ?? app.name;
-                    return (
-                      <li key={app.appId} className="flex items-center gap-2.5">
-                        <AppAvatar
-                          key={icons.get(app.appId) ?? ""}
-                          app={avatarOf(app.appId, name, icons.get(app.appId) ?? null)}
-                        />
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center justify-between gap-2">
-                            <OverflowText className="text-sm">{name}</OverflowText>
-                            <span className="flex shrink-0 items-center gap-1">
-                              {!runningIds.has(app.appId) && (
-                                <span className="text-xs text-muted-foreground">
-                                  {t.amp.notRunning}
-                                </span>
-                              )}
-                              <IconButton
-                                label={`${t.amp.remove}：${name}`}
-                                onClick={() => void removeAmpApp(app.appId)}
-                                className="size-6"
-                              >
-                                <X size={13} />
-                              </IconButton>
-                            </span>
-                          </div>
-                          <BoostBar
-                            label={fmt(t.amp.boostLabel, { name })}
-                            value={app.boost}
-                            max={max}
-                            onChange={(v) => previewAmpBoost(app.appId, v)}
-                            onCommit={(v) => void commitAmpBoost(app.appId, v)}
-                          />
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
+      {s.ampEnabled && s.ampMode === "apps" && appsGroup("boost")}
+      <SettingsGroup>
+        <SettingRow
+          icon={Feather}
+          title={t.amp.reduceEnable}
+          description={t.amp.reduceEnableDescription}
+          isDefault={isDefault("reduceEnabled")}
+          onReset={() => reset("reduceEnabled")}
+          subOpen={s.reduceEnabled}
+          sub={
+            <SubSettings>
+              <SettingRow
+                title={t.amp.mode}
+                help={t.amp.reduceModeHelp}
+                isDefault={isDefault("reduceMode")}
+                onReset={() => reset("reduceMode")}
+              >
+                <Select
+                  label={t.amp.mode}
+                  value={s.reduceMode}
+                  options={REDUCE_MODES}
+                  onChange={(mode) => setMode("reduce", mode)}
+                />
+              </SettingRow>
+              {s.reduceMode === "overall" && (
+                <SettingRow
+                  title={t.amp.overallReduce}
+                  help={t.amp.overallReduceHelp}
+                  below={
+                    <BoostBar
+                      kind="reduce"
+                      label={t.amp.overallReduce}
+                      value={s.reduceOverallPercent}
+                      onChange={(v) => previewAmpLevel("reduce", null, v)}
+                      onCommit={(v) => void commitAmpLevel("reduce", null, v)}
+                    />
+                  }
+                />
               )}
-              <AddAppPicker candidates={addable} onAdd={(app) => void addAmpApp(app)} />
-            </div>
-          </SettingsCard>
-        </SettingsGroup>
-      )}
+            </SubSettings>
+          }
+        >
+          <Switch
+            label={t.amp.reduceEnable}
+            checked={s.reduceEnabled}
+            onChange={(reduceEnabled) => void save({ reduceEnabled })}
+          />
+        </SettingRow>
+      </SettingsGroup>
+      {s.reduceEnabled && s.reduceMode === "apps" && appsGroup("reduce")}
       {confirming === "enable" && (
         <ConfirmDialog
           title={t.amp.enableTitle}

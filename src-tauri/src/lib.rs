@@ -44,6 +44,7 @@ fn specta_builder() -> Builder<tauri::Wry> {
             commands::set_group_volume,
             commands::set_group_mute,
             commands::set_amp_boost,
+            commands::set_reduce_percent,
             commands::get_own_app_id,
             commands::set_default_output,
             commands::window_ready,

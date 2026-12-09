@@ -19,7 +19,7 @@ use windows_core::Interface;
 use super::aggregate::{self, SessionData};
 use super::amp::Engine;
 use super::app_info;
-use super::boost::{self, AmpConfig, Ducked};
+use super::boost::{self, AmpConfig, Ducked, Effect};
 use super::device::{self as device, Device, DeviceNotifier, SessionSource};
 use super::outputs;
 use super::session::{self, TrackedSession};
@@ -479,6 +479,22 @@ impl State {
                 self.sync_amp(false);
                 let _ = reply.send(Ok(()));
             }
+            Command::SetReducePercent(app_id, ratio, reply) => {
+                match app_id {
+                    Some(app_id) => {
+                        if let Some(r) = self.amp.reduce_apps.get_mut(&app_id) {
+                            *r = ratio;
+                        }
+                    }
+                    None => {
+                        if let Some(r) = &mut self.amp.reduce_overall {
+                            *r = ratio;
+                        }
+                    }
+                }
+                self.sync_amp(false);
+                let _ = reply.send(Ok(()));
+            }
             Command::Shutdown => unreachable!("在 handle 中处理"),
         }
     }
@@ -787,11 +803,11 @@ impl State {
         self.for_app_sessions(app_id, |s| s.set_volume(level))
     }
 
-    /// 让会话音量和放大线程与增幅器设置一致：要放大的应用压低、开放大线程，不再放大的还原。
-    /// `tree_changed`：会话有增减，要重新读父进程表。
+    /// 让会话音量和放大线程与增幅器、音量减小的设置一致：要放大的应用压低、开放大线程，要减小的
+    /// 只压低，都不用的还原。`tree_changed`：会话有增减，要重新读父进程表。
     fn sync_amp(&mut self, tree_changed: bool) {
-        // 没开增幅器、也没有要还原的应用时什么都不用做（平时音量变化都会走到这里）。
-        if !self.amp.enabled && self.ducked.is_empty() && self.engines.is_empty() {
+        // 两个都没开、也没有要还原的应用时什么都不用做（平时音量变化都会走到这里）。
+        if !self.amp.any_enabled() && self.ducked.is_empty() && self.engines.is_empty() {
             return;
         }
         let own = std::process::id();
@@ -818,10 +834,10 @@ impl State {
             .filter(|(pid, _)| self.blocked_pids.contains(pid))
             .map(|(_, app_id)| app_id.as_str())
             .collect();
-        let target = |app_id: &str| {
-            self.amp
-                .boost_of(app_id)
-                .filter(|_| !blocked_apps.contains(app_id))
+        // 进程树不能录的应用不放大（减小不录音，不受影响）。
+        let target = |app_id: &str| match self.amp.effect_of(app_id) {
+            Some(Effect::Boost(_)) if blocked_apps.contains(app_id) => None,
+            effect => effect,
         };
 
         // 按应用分组：会话标识和当前音量。
@@ -843,13 +859,14 @@ impl State {
         let mut changed = false;
         for (app_id, sessions) in &apps {
             match (target(app_id), self.ducked.get(*app_id).copied()) {
-                (Some(_), entry) => {
+                (Some(effect), entry) => {
+                    let ratio = effect.ratio(self.amp.duck);
                     // 第一次压低：用户设的音量取各会话的最大值（与主界面显示的一致）。
                     let mut entry = entry.unwrap_or_else(|| {
                         structural = true;
                         Ducked {
                             volume: sessions.iter().fold(0.0, |m, &(_, v)| m.max(v)),
-                            ratio: self.amp.duck,
+                            ratio,
                         }
                     });
                     // 已压低的会话音量变了：在音量合成器等处被改了，当作用户设的新音量。
@@ -859,8 +876,8 @@ impl State {
                         entry.volume = v;
                         changed = true;
                     }
-                    if entry.ratio != self.amp.duck {
-                        entry.ratio = self.amp.duck;
+                    if entry.ratio != ratio {
+                        entry.ratio = ratio;
                         changed = true;
                     }
                     for &(id, v) in sessions {
@@ -870,7 +887,7 @@ impl State {
                     }
                     self.ducked.insert((*app_id).to_owned(), entry);
                 }
-                // 不再放大：还原压低过的会话。没压低过、音量也不是压低值的（用户在本程序没运行时改过）不动。
+                // 不再放大或减小：还原压低过的会话。没压低过、音量也不是压低值的（用户在本程序没运行时改过）不动。
                 (None, Some(entry)) => {
                     for &(id, v) in sessions {
                         if self.ducked_sessions.contains(id) || boost::same_volume(v, entry.level())
@@ -903,7 +920,7 @@ impl State {
             if session.pid == 0 || session.pid == own || !session.is_active() {
                 continue;
             }
-            let Some(boost) = target(&session.app.app_id) else {
+            let Some(Effect::Boost(boost)) = target(&session.app.app_id) else {
                 continue;
             };
             let root = boost::capture_root(session.pid, &session_pids, &self.parents);
@@ -966,6 +983,7 @@ impl Drop for State {
     fn drop(&mut self) {
         // 退出时还原所有被压低的应用；已退出的应用留在恢复文件里，下次出现时还原。
         self.amp.enabled = false;
+        self.amp.reduce_enabled = false;
         self.sync_amp(false);
         self.save_recovery();
         self.close_device();
