@@ -133,6 +133,10 @@ fn fix_optional_array_transforms(path: &str) {
     }
 }
 
+/// 卸载前安装包以这个参数运行本程序（见 `nsis/hooks.nsh`）：把被增幅器、音量减小压低的应用还原后退出。
+/// 卸载时程序会被强制结束，不还原的话这些应用一直很小声（Windows 按应用记住音量）。
+const RESTORE_ARG: &str = "--restore-volumes";
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = specta_builder();
@@ -142,7 +146,12 @@ pub fn run() {
 
     let app = tauri::Builder::default()
         // 必须第一个注册：重复启动时唤起已有窗口，新进程随即退出。
-        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+        .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+            // 卸载前还原音量（见 `RESTORE_ARG`）：正在运行的程序正常退出，退出时还原。
+            if argv.iter().any(|a| a == RESTORE_ARG) {
+                app.exit(0);
+                return;
+            }
             // 回调在插件窗口过程（WM_COPYDATA）中执行，不能在这里创建 WebView（见 `tray/wheel.rs`），
             // 先转到异步任务，再投递回事件循环。
             let app = app.clone();
@@ -175,6 +184,14 @@ pub fn run() {
 
             // 设置必须在创建窗口之前加载：窗口隐藏策略由它决定。
             app.manage(config::Config::load(app.handle()));
+            // 没有在运行的程序时，自己还原后退出，不显示界面。
+            if std::env::args().any(|a| a == RESTORE_ARG) {
+                let mut amp = config::amp_config(&app.state::<config::Config>());
+                amp.enabled = false;
+                amp.reduce_enabled = false;
+                AudioService::start(amp, |_| {}).shutdown();
+                std::process::exit(0);
+            }
             // 覆盖安装或更换便携版后，按记下的选择修复开机自启的注册。
             autostart::repair(app.handle());
 

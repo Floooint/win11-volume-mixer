@@ -205,6 +205,8 @@ export function OutputPicker({
             <div className="flex items-center gap-1 rounded-md hover:bg-accent">
               <button
                 type="button"
+                // 键盘焦点放在这里，Enter 选中；→ 进入这一行到“⋯”（见 src/lib/keyboard-nav.ts）。
+                data-nav-main
                 // 已同时用于播放和通话时不再设置，只收起列表（避免系统重建一次设备）。
                 onClick={() =>
                   onSelect(

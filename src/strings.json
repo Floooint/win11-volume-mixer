@@ -146,6 +146,7 @@
     "groupEmpty": "拖入应用，或右键应用添加",
     "groupHidden": "，{count} 个已隐藏",
     "groupRunning": "，{count} 个正在运行",
+    "groupAppCount": "（{count} 个应用）",
     "dropIntoGroup": "松手加入分组",
     "dropToPin": "拖到这里置顶",
     "releaseToPin": "松手置顶",
@@ -199,7 +200,12 @@
     "notPlaying": "未在播放",
     "volume": "音量 {percent}%",
     "notRunning": "未运行",
-    "lastRun": "未运行，上次 {time}"
+    "lastRun": "未运行，上次 {time}",
+    "sessions": "会话",
+    "pid": "PID {pid}",
+    "sessionGuid": "GUID {guid}",
+    "defaultSession": "默认",
+    "grouping": "分组 {grouping}"
   },
 
   "time": {
@@ -243,7 +249,7 @@
       "appearance": "外观",
       "main": "主窗口",
       "apps": "应用",
-      "tray": "托盘与任务栏测试测试",
+      "tray": "托盘与任务栏",
       "shortcuts": "快捷键",
       "advanced": "高级",
       "about": "关于"
@@ -306,6 +312,10 @@
     "appsReversed": "应用倒序排列",
     "appsReversedHelp": "正在播放的应用排在列表底部，更靠近任务栏",
     "showTitle": "显示软件名标题",
+    "showAppNames": "显示应用名称",
+    "showAppNamesHelp": "关闭后每个应用只占一行，更紧凑\n鼠标停在应用图标上可以看到名称",
+    "showPlayingIcon": "显示正在播放图标",
+    "showPlayingIconHelp": "正在出声的应用和分组，名称前显示跳动的图标\n不显示应用名称时，应用行也不显示",
     "titleButtons": "标题栏按钮",
     "titleButtonShow": "显示“{label}”按钮",
     "titleButtonHide": "隐藏“{label}”按钮",
@@ -522,6 +532,8 @@
     "notRunning": "未运行",
     "menuAdd": "加入增幅器",
     "menuRemove": "移出增幅器",
+    "menuOpenSettings": "打开增幅器设置",
+    "boostFailed": "这个应用无法放大，已恢复原音量",
     "inBoost": "在增幅器中",
     "inReduce": "在音量减小中",
     "reduce": "音量减小",
@@ -539,7 +551,8 @@
     "reduceAppsEmpty": "还没有加入应用：从下面选，或在主面板右键应用“加入音量减小”",
     "reduceRemove": "移出音量减小",
     "reduceMenuAdd": "加入音量减小",
-    "reduceMenuRemove": "移出音量减小"
+    "reduceMenuRemove": "移出音量减小",
+    "reduceMenuOpenSettings": "打开音量减小设置"
   },
 
   "about": {
@@ -607,7 +620,38 @@
       "output": "输出设备",
       "wheel": "托盘与任务栏",
       "shortcuts": "快捷键",
+      "features": "功能一览",
       "done": "完成"
+    },
+    "presets": {
+      "title": "一键设置",
+      "description": "先选一个，再在下面细调",
+      "simple": "简洁",
+      "simpleHint": "不显示标题，只留设置按钮，排得更紧",
+      "standard": "标准",
+      "standardHint": "默认的样子",
+      "full": "全功能",
+      "fullHint": "标题栏显示全部按钮"
+    },
+    "featuresTitle": "还能这样用",
+    "featuresLead": "[b]右键[/]主窗口里的应用，大部分功能都在菜单里",
+    "features": {
+      "pin": "置顶",
+      "pinHint": "常用的应用固定在列表最上面",
+      "drag": "拖动排序",
+      "dragHint": "按住应用图标拖动，调整顺序或拖进分组",
+      "group": "分组",
+      "groupHint": "几个应用合成一组，一根音量条一起调",
+      "scene": "音量场景",
+      "sceneHint": "保存当前各应用的音量，之后一键切换。在“主窗口”一步里打开场景按钮",
+      "hide": "隐藏与重命名",
+      "hideHint": "隐藏用不到的应用，或改个好认的名字。在设置 › 应用里恢复",
+      "details": "应用详情",
+      "detailsHint": "单击应用，查看进程名、路径和播放状态",
+      "amp": "增幅器(Beta)",
+      "ampHint": "应用声音太小时，放大到超过 100%。在设置 › 增幅器里开启",
+      "reduce": "音量减小",
+      "reduceHint": "把应用的声音调得比音量条更小。在设置 › 增幅器里开启"
     },
     "welcome": "欢迎使用[wave][rainbow]更优雅的音量控制器[/][/]！",
     "trayLead": "按下图把托盘图标拖到任务栏上",
@@ -620,7 +664,7 @@
     "shortcutsTitle": "设置快捷键",
     "shortcutsLead": "可留空暂不设置",
     "doneTitle": "[rainbow]完成了！[/]",
-    "doneLead": "[b]右键[/]主窗口里的应用可隐藏或重命名\n单击托盘图标打开主窗口，更多选项在设置里",
+    "doneLead": "单击托盘图标打开主窗口，更多选项在设置里",
     "skip": "跳过",
     "prev": "上一步",
     "next": "下一步",
@@ -632,6 +676,7 @@
     "sceneDeleted": "已删除场景“{name}”",
     "groupDissolved": "已解散分组“{name}”",
     "appHistoryCleared": "已清空应用记录",
-    "outputHistoryCleared": "已清空设备记录"
+    "outputHistoryCleared": "已清空设备记录",
+    "settingReset": "已恢复“{title}”的默认值"
   }
 }

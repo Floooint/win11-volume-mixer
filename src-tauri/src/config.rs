@@ -473,6 +473,10 @@ pub struct Settings {
     pub show_scene_button: bool,
     /// 标题栏显示“设置”按钮。隐藏后从托盘右键菜单打开设置。
     pub show_settings_button: bool,
+    /// 主面板应用行显示名称。关掉时名称行整行去掉，悬停图标显示名称（极简模式）。
+    pub show_app_names: bool,
+    /// 正在出声的应用名称前显示跳动的播放图标。不显示名称时也不显示。
+    pub show_playing_icon: bool,
     /// 按住标题栏拖动主面板。位置不记住，下次打开仍贴近托盘。
     pub panel_drag: PanelDrag,
     /// 界面使用 GPU 渲染，默认开启。关闭时窗口显示期间少占约 70 MB 内存（实测见
@@ -618,6 +622,8 @@ impl Default for Settings {
             show_group_button: false,
             show_scene_button: false,
             show_settings_button: true,
+            show_app_names: true,
+            show_playing_icon: true,
             panel_drag: PanelDrag::default(),
             hardware_acceleration: true,
             theme: ThemeMode::System,
@@ -1359,6 +1365,8 @@ mod tests {
             show_group_button: false,
             show_scene_button: true,
             show_settings_button: false,
+            show_app_names: true,
+            show_playing_icon: false,
             panel_drag: PanelDrag::Always,
             hardware_acceleration: true,
             theme: ThemeMode::Dark,
@@ -1437,7 +1445,7 @@ mod tests {
         };
         assert_eq!(
             serde_json::to_string(&settings).unwrap(),
-            r##"{"windowPolicy":"smart","smartReleaseSeconds":60,"prewarmOnHover":false,"prewarmDelayMs":300,"loadTimeoutSeconds":5,"volumeFeedback":false,"unmuteOnVolumeChange":false,"animationFps":120,"popupDirection":"fromTop","popupStyle":"slideFromEdge","popupSpeed":"slow","popupGuard":false,"windowWidth":400,"windowMinHeightPercent":30,"windowMaxHeightPercent":60,"masterAtBottom":true,"appsReversed":true,"showTitle":true,"showPinButton":true,"showGroupButton":false,"showSceneButton":true,"showSettingsButton":false,"panelDrag":"always","hardwareAcceleration":true,"theme":"dark","accent":"#744DA9","font":"system","corners":"round","fontScale":110,"density":"compact","sliderStyle":"capsule","sliderTrack":"thick","sliderFollowCorners":false,"sliderPressMorph":false,"bounce":false,"motion":"reduced","textOverflow":"ellipsis","pinnedApps":[],"hiddenApps":[],"groups":[],"appAliases":[],"scenes":[],"hiddenOutputs":[],"outputAliases":[],"trayStyle":"number","taskbarWheel":true,"wheelStep":4,"wheelFeedback":false,"wheelFeedbackQuietWhenPlaying":true,"wheelOsd":true,"trayColor":"#FFFFFF","autostartPrompt":false,"autostart":true,"quickstartDone":true,"outputQuickSwitch":true,"favoriteOutputs":[{"id":"dev","name":"耳机","icon":"headset"}],"outputButtonStyle":"compact","outputButtonName":true,"outputButtonIcon":false,"outputMoreButton":true,"shortcutToggleWindow":"Ctrl+Alt+V","shortcutOpenSettings":null,"shortcutNextOutput":null,"shortcutVolumeUp":null,"shortcutVolumeDown":null,"shortcutToggleMute":"Ctrl+Alt+M","wheelModifierMaster":"LCtrl+LAlt","wheelModifierApp":null,"updateCheck":false,"updateLastCheck":1700000000000.0,"updateLatest":"0.6.0","recordAppHistory":false,"seenApps":[],"seenOutputs":[],"ampEnabled":true,"ampMode":"overall","ampApps":[{"appId":"music","name":"Music","boost":250}],"ampOverallBoost":300,"ampAllowExtended":false,"ampLimiter":"soft","ampDuckPercent":3,"reduceEnabled":true,"reduceMode":"apps","reduceApps":[{"appId":"chat","name":"Chat","percent":40}],"reduceOverallPercent":100}"##
+            r##"{"windowPolicy":"smart","smartReleaseSeconds":60,"prewarmOnHover":false,"prewarmDelayMs":300,"loadTimeoutSeconds":5,"volumeFeedback":false,"unmuteOnVolumeChange":false,"animationFps":120,"popupDirection":"fromTop","popupStyle":"slideFromEdge","popupSpeed":"slow","popupGuard":false,"windowWidth":400,"windowMinHeightPercent":30,"windowMaxHeightPercent":60,"masterAtBottom":true,"appsReversed":true,"showTitle":true,"showPinButton":true,"showGroupButton":false,"showSceneButton":true,"showSettingsButton":false,"showAppNames":true,"showPlayingIcon":false,"panelDrag":"always","hardwareAcceleration":true,"theme":"dark","accent":"#744DA9","font":"system","corners":"round","fontScale":110,"density":"compact","sliderStyle":"capsule","sliderTrack":"thick","sliderFollowCorners":false,"sliderPressMorph":false,"bounce":false,"motion":"reduced","textOverflow":"ellipsis","pinnedApps":[],"hiddenApps":[],"groups":[],"appAliases":[],"scenes":[],"hiddenOutputs":[],"outputAliases":[],"trayStyle":"number","taskbarWheel":true,"wheelStep":4,"wheelFeedback":false,"wheelFeedbackQuietWhenPlaying":true,"wheelOsd":true,"trayColor":"#FFFFFF","autostartPrompt":false,"autostart":true,"quickstartDone":true,"outputQuickSwitch":true,"favoriteOutputs":[{"id":"dev","name":"耳机","icon":"headset"}],"outputButtonStyle":"compact","outputButtonName":true,"outputButtonIcon":false,"outputMoreButton":true,"shortcutToggleWindow":"Ctrl+Alt+V","shortcutOpenSettings":null,"shortcutNextOutput":null,"shortcutVolumeUp":null,"shortcutVolumeDown":null,"shortcutToggleMute":"Ctrl+Alt+M","wheelModifierMaster":"LCtrl+LAlt","wheelModifierApp":null,"updateCheck":false,"updateLastCheck":1700000000000.0,"updateLatest":"0.6.0","recordAppHistory":false,"seenApps":[],"seenOutputs":[],"ampEnabled":true,"ampMode":"overall","ampApps":[{"appId":"music","name":"Music","boost":250}],"ampOverallBoost":300,"ampAllowExtended":false,"ampLimiter":"soft","ampDuckPercent":3,"reduceEnabled":true,"reduceMode":"apps","reduceApps":[{"appId":"chat","name":"Chat","percent":40}],"reduceOverallPercent":100}"##
         );
     }
 

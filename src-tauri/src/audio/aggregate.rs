@@ -3,18 +3,19 @@
 use std::collections::HashMap;
 
 use super::app_info::AppInfo;
-use super::types::{AppAudio, AudioSnapshot, DeviceInfo, OutputDevice, VolumeState};
+use super::types::{AppAudio, AudioSnapshot, DeviceInfo, OutputDevice, SessionInfo, VolumeState};
 
 /// 聚合前的单个会话数据。
 pub struct SessionData<'a> {
     pub app: &'a AppInfo,
     pub volume: VolumeState,
-    pub active: bool,
     /// 会话不在默认设备上时为所在设备的标识。
     pub other_output: Option<&'a str>,
+    pub info: SessionInfo,
 }
 
 /// 聚合规则：音量取各会话最大值；所有会话都静音才算静音；任一会话活跃即活跃。
+/// 会话列表排序，避免会话表的遍历顺序变化被当成应用有变化。
 pub fn aggregate<'a>(sessions: impl IntoIterator<Item = SessionData<'a>>) -> Vec<AppAudio> {
     let mut apps: HashMap<&str, AppAudio> = HashMap::new();
     for session in sessions {
@@ -29,13 +30,14 @@ pub fn aggregate<'a>(sessions: impl IntoIterator<Item = SessionData<'a>>) -> Vec
                 muted: true,
             },
             active: false,
-            session_count: 0,
+            sessions: Vec::new(),
             other_outputs: Vec::new(),
+            boost_failed: false,
         });
         app.volume.volume = app.volume.volume.max(session.volume.volume);
         app.volume.muted &= session.volume.muted;
-        app.active |= session.active;
-        app.session_count += 1;
+        app.active |= session.info.active;
+        app.sessions.push(session.info);
         if let Some(id) = session.other_output
             && !app.other_outputs.iter().any(|o| o == id)
         {
@@ -46,6 +48,7 @@ pub fn aggregate<'a>(sessions: impl IntoIterator<Item = SessionData<'a>>) -> Vec
     let mut apps: Vec<_> = apps.into_values().collect();
     for app in &mut apps {
         app.other_outputs.sort();
+        app.sessions.sort();
     }
     apps.sort_by(|a, b| {
         b.active
@@ -146,8 +149,14 @@ mod tests {
         SessionData {
             app,
             volume: vol(volume, muted),
-            active,
             other_output: None,
+            info: SessionInfo {
+                pid: 1,
+                device_id: "dev".into(),
+                guid: None,
+                grouping: "g".into(),
+                active,
+            },
         }
     }
 
@@ -183,7 +192,22 @@ mod tests {
         assert_eq!(app.volume.volume, 0.8, "音量取最大值");
         assert!(!app.volume.muted, "只有部分会话静音时不算静音");
         assert!(app.active, "任一会话活跃即活跃");
-        assert_eq!(app.session_count, 2);
+        assert_eq!(app.sessions.len(), 2);
+    }
+
+    #[test]
+    fn 会话列表顺序与遍历顺序无关() {
+        let edge = info("edge.exe", "Edge");
+        let with_pid = |pid| SessionData {
+            info: SessionInfo {
+                pid,
+                ..session(&edge, 1.0, false, true).info
+            },
+            ..session(&edge, 1.0, false, true)
+        };
+        let a = aggregate([with_pid(2), with_pid(1)]);
+        let b = aggregate([with_pid(1), with_pid(2)]);
+        assert_eq!(a, b);
     }
 
     #[test]

@@ -23,11 +23,13 @@ import { RollingNumber } from "@/components/RollingNumber";
 import { Tooltip } from "@/components/Tooltip";
 import { ignoreNonPrimary } from "@/components/VolumeSlider";
 import { STRETCH_CLASS, useElasticEdge } from "@/lib/elastic";
+import { isTextInput, returnToCard } from "@/lib/keyboard-nav";
 import { useSliderSpring } from "@/lib/slider-spring";
 import { plain } from "@/lib/rich-text";
 import { cn } from "@/lib/utils";
 import { fmt, t } from "@/lib/strings";
-import { reducedMotion } from "@/lib/motion";
+import { useSettingsStore } from "@/stores/settings";
+import { useUndoStore } from "@/stores/undo";
 
 /** 标题右上角的问号，悬停或聚焦时显示说明。 */
 function Help({ label, children }: { label: string; children: ReactNode }) {
@@ -36,8 +38,9 @@ function Help({ label, children }: { label: string; children: ReactNode }) {
       <button
         type="button"
         aria-label={fmt(t.controls.helpLabel, { label })}
-        // ↑ / ↓ 移到这一项时焦点放在控件上，不放在问号上（见 src/lib/keyboard-nav.ts）。
+        // ↑ / ↓ 移到这一项时焦点放在控件上，不放在问号上；F1 聚焦它显示说明（见 src/lib/keyboard-nav.ts）。
         data-nav-skip
+        data-nav-help
         className={cn(
           // 上标样式的问号，颜色较浅，不抢标题的注意力；悬停时加深。
           "-mt-1 inline-flex size-3.5 items-center justify-center rounded-sm",
@@ -141,17 +144,24 @@ export function SettingRow({
   const belowContent = below && (
     <div className={cn("pr-3.5 pb-3", nested || Icon ? TEXT_INDENT : "pl-3.5")}>{below}</div>
   );
-  // ↑ / ↓ 在设置项之间移动焦点（见 src/lib/keyboard-nav.ts）；子设置各算一项。
+  // 键盘焦点在这一项（不在子设置、输入框里）时按 Delete 恢复默认。
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== "Delete" || !onReset || isDefault || e.defaultPrevented || isTextInput(e.target)) return;
+    if ((e.target as Element).closest("[data-nav]") !== e.currentTarget) return;
+    e.preventDefault();
+    resetWithUndo(title, onReset);
+  };
+  // ↑ / ↓ / Tab 在设置项之间移动焦点（见 src/lib/keyboard-nav.ts）；子设置各算一项。
   if (nested) {
     return (
-      <div data-nav="setting">
+      <div data-nav="setting" onKeyDown={onKeyDown} className="nav-card">
         {head}
         {belowContent}
       </div>
     );
   }
   return (
-    <div data-nav="setting" className="rounded-lg border border-border bg-card">
+    <div data-nav="setting" onKeyDown={onKeyDown} className="nav-card rounded-lg border border-border bg-card">
       {head}
       {belowContent}
       {/* 设置窗口高度固定，展开时只是内容变高，不调整窗口。折叠动画期间保留最后一次渲染的内容。 */}
@@ -160,6 +170,26 @@ export function SettingRow({
       </Expand>
     </div>
   );
+}
+
+/**
+ * 键盘 Delete 恢复默认，给 5 秒撤销。按下前记下全部设置，撤销时把与之不同的项改回去
+ * （`onReset` 各处写法不同，可能改不止一项，所以不按单项记）。
+ */
+function resetWithUndo(title: string, onReset: () => void) {
+  const before = useSettingsStore.getState().settings;
+  onReset();
+  if (!before) return;
+  useUndoStore.getState().show(fmt(t.undo.settingReset, { title: plain(title) }), () => {
+    const now = useSettingsStore.getState().settings;
+    if (!now) return;
+    const patch = Object.fromEntries(
+      Object.entries(before).filter(
+        ([key, value]) => JSON.stringify(value) !== JSON.stringify(now[key as keyof typeof now]),
+      ),
+    );
+    if (Object.keys(patch).length > 0) void useSettingsStore.getState().save(patch);
+  });
 }
 
 /** `KeyboardEvent.code` 中支持的按键，转换为快捷键中的名称（与后端 `shortcuts.rs` 一致）。 */
@@ -338,12 +368,18 @@ export function SubSettings({ children, disabled }: { children: ReactNode; disab
   );
 }
 
-// 墨滴开关几何：40×20 轨道，14px 滑块，关/开时滑块中心分别在 x=10 / x=30。
-const INK_OFF = "circle(0px at 10px 50%)";
-const INK_ON = "circle(40px at 30px 50%)";
-const EASE_OUT = "cubic-bezier(.16, 1, .3, 1)";
-
-/** 墨滴开关：打开时墨水从滑块处晕开并溅出墨点，关闭时收回。 */
+/*
+ * From Uiverse.io by vinodjangid07 - https://uiverse.io/vinodjangid07/moody-rabbit-65
+ * MIT License, Copyright (c) vinodjangid07 (Vinod Jangid)
+ *
+ * From Uiverse.io by Galahhad - https://uiverse.io/Galahhad/happy-warthog-87
+ * MIT License, Copyright (c) Galahhad (Galahad)
+ */
+/**
+ * 开关：只用于“开 / 关”两种状态（启用或停用某个功能）。项目里所有开关都用它，不另写。
+ * 白色圆形滑块，打开时轨道变成强调色、滑块滑到右侧；按住时滑块拉长铺满轨道，松开后再滑到另一侧。
+ * 滑块用左右两边定位（不用平移加裁切），拉长时两端仍是圆的。
+ */
 export function Switch({
   checked,
   label,
@@ -353,88 +389,30 @@ export function Switch({
   label: string;
   onChange: (checked: boolean) => void;
 }) {
-  const fill = useRef<HTMLSpanElement>(null);
-  const knob = useRef<HTMLSpanElement>(null);
-  const drops = useRef<(HTMLElement | null)[]>([]);
-  const running = useRef<Animation[]>([]);
-
-  const toggle = () => {
-    const next = !checked;
-    onChange(next);
-    running.current.forEach((a) => a.cancel());
-    running.current = [];
-    if (reducedMotion()) return;
-    const play = (el: Element | null, frames: Keyframe[], opts: KeyframeAnimationOptions) => {
-      if (el) running.current.push(el.animate(frames, opts));
-    };
-    play(
-      knob.current,
-      [{ scale: "1 1" }, { scale: "1.12 .92", offset: 0.4 }, { scale: "1 1" }],
-      { duration: 360, easing: "ease-out" },
-    );
-    if (next) {
-      play(
-        fill.current,
-        [{ clipPath: INK_OFF }, { clipPath: "circle(7px at 10px 50%)", offset: 0.18 }, { clipPath: "circle(40px at 10px 50%)" }],
-        { duration: 640, easing: "cubic-bezier(.2,.75,.25,1)" },
-      );
-      drops.current.forEach((el, i) => {
-        const a = ((-60 + i * 60) * Math.PI) / 180;
-        const x = Math.cos(a) * (10 + i * 2);
-        const y = Math.sin(a) * 6;
-        play(
-          el,
-          [
-            { opacity: 1, transform: "translate(0, 0) scale(1)" },
-            { opacity: 1, transform: `translate(${x}px, ${y}px) scale(.9)`, offset: 0.55 },
-            { opacity: 0, transform: `translate(${x * 1.25}px, ${y * 1.25}px) scale(0)` },
-          ],
-          { duration: 460, delay: 40 + i * 30, easing: "cubic-bezier(.2,.8,.3,1)" },
-        );
-      });
-    } else {
-      play(
-        fill.current,
-        [{ clipPath: INK_ON }, { clipPath: "circle(9px at 30px 50%)", offset: 0.7 }, { clipPath: INK_OFF }],
-        { duration: 460, easing: "cubic-bezier(.5,0,.3,1)" },
-      );
-    }
-  };
-
   return (
     <button
       type="button"
       role="switch"
       aria-checked={checked}
       aria-label={plain(label)}
-      onClick={toggle}
+      onClick={() => onChange(!checked)}
       className={cn(
-        "group relative isolate h-5 w-10 shrink-0 overflow-hidden rounded-full bg-muted-foreground/30",
+        "group relative h-6 w-10 shrink-0 cursor-pointer rounded-full p-1 motion-safe:transition-colors motion-safe:duration-300",
+        checked ? "bg-primary" : "bg-muted-foreground/30",
         "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
       )}
     >
-      <span
-        ref={fill}
-        aria-hidden
-        className="absolute inset-0 bg-primary"
-        style={{ clipPath: checked ? INK_ON : INK_OFF }}
-      />
-      {[0, 1, 2].map((i) => (
-        <i
-          key={i}
-          ref={(el) => {
-            drops.current[i] = el;
-          }}
-          aria-hidden
-          className="pointer-events-none absolute top-1/2 left-2.5 -m-0.75 size-1.5 rounded-full bg-primary opacity-0"
+      {/* 内框 32×16，滑块 16×16：关时贴左（right 16px），开时贴右（left 16px），按住时左右都贴边。
+          尺寸都取 4 的倍数：125% / 150% / 175% 缩放下仍是整像素，四边空隙才对称（3px 在 125% 下左 3 右 4）。 */}
+      <span aria-hidden className="relative block size-full">
+        <span
+          className={cn(
+            "absolute inset-y-0 rounded-full bg-white motion-safe:transition-[left,right] motion-safe:duration-300",
+            checked ? "right-0 left-4" : "right-4 left-0",
+            "group-active:right-0 group-active:left-0",
+          )}
         />
-      ))}
-      <span
-        ref={knob}
-        aria-hidden
-        className="absolute top-0.75 left-0.75 size-3.5 rounded-full bg-white shadow-[0_1px_3px_rgb(0_0_0/0.3)] group-hover:shadow-[0_1px_3px_rgb(0_0_0/0.3),0_0_0_3px_color-mix(in_oklab,var(--primary)_25%,transparent)]"
-        style={{ translate: checked ? "20px 0" : "0 0", transition: `translate 360ms ${EASE_OUT}` }}
-      />
+      </span>
     </button>
   );
 }
@@ -527,12 +505,13 @@ export function NumberInput({
         }}
         ref={input}
         onKeyDown={(e) => {
-          if (e.key === "Enter") e.currentTarget.blur();
+          // 结束输入后焦点回到所在的设置项（见 src/lib/keyboard-nav.ts），失焦时保存或恢复。
+          if (e.key === "Enter") returnToCard(e.currentTarget);
           if (e.key === "Escape") {
             // 只取消编辑，不让外层（如设置窗口）把 Esc 当作关闭。
             e.stopPropagation();
             cancelled.current = true;
-            e.currentTarget.blur();
+            returnToCard(e.currentTarget);
           }
         }}
         // 平时不显示边框和底色，看起来是普通数字；悬停时提示可编辑，获得焦点后才是完整的输入框。

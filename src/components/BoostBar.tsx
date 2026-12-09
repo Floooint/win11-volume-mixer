@@ -3,6 +3,7 @@ import { Feather, Zap } from "lucide-react";
 import { useRef, useState } from "react";
 import { RollingNumber } from "@/components/RollingNumber";
 import { Tooltip } from "@/components/Tooltip";
+import { anchorStyle, useBubbleAnchors, ValueBubble } from "@/components/ValueBubble";
 import { cn } from "@/lib/utils";
 import { fmt, t } from "@/lib/strings";
 import { AMP_BOOST_MIN, type AmpKind, REDUCE_MAX, REDUCE_MIN } from "@/stores/settings";
@@ -18,6 +19,7 @@ const KINDS = {
  * 拖动时 `onChange`（只改后端，不写设置），松手时 `onCommit`。左侧图标的宽度与音量条左侧的静音按钮相同，
  * 两条滑块左端对齐。右侧数字与音量数字一样，点击后可直接输入。
  * `valueOnHover`：只在悬停或键盘焦点在这一行（`VolumeRow`）时显示。
+ * `bubble`：不显示应用名称时，数字改为拖柄上方的气泡（不能输入），条伸到最右端，与音量条对齐。
  */
 export function BoostBar({
   kind = "boost",
@@ -27,6 +29,7 @@ export function BoostBar({
   onChange,
   onCommit,
   valueOnHover = false,
+  bubble = false,
   className,
 }: {
   kind?: AmpKind;
@@ -37,11 +40,20 @@ export function BoostBar({
   onChange: (value: number) => void;
   onCommit: (value: number) => void;
   valueOnHover?: boolean;
+  bubble?: boolean;
   className?: string;
 }) {
   const { icon: Icon, tooltip, min, step } = KINDS[kind];
+  const anchors = useBubbleAnchors();
+  /** 按着这条时显示它的气泡（拖出这一行也显示），见 src/index.css 的 [data-value-bubble]。 */
+  const [pressed, setPressed] = useState(false);
   return (
-    <div data-no-details className={cn("flex items-center gap-1", className)}>
+    <div
+      data-no-details
+      data-amp-bar
+      data-pressed={pressed || undefined}
+      className={cn("flex items-center gap-1", className)}
+    >
       <Tooltip content={tooltip}>
         <span
           className={cn(
@@ -61,30 +73,42 @@ export function BoostBar({
         value={[Math.min(value, max)]}
         onValueChange={([v]) => v !== undefined && onChange(v)}
         onValueCommit={([v]) => v !== undefined && onCommit(v)}
+        onPointerDown={() => setPressed(true)}
+        onPointerUp={() => setPressed(false)}
+        onLostPointerCapture={() => setPressed(false)}
+        style={bubble ? anchorStyle(anchors.range) : undefined}
         className="relative flex h-4 min-w-0 flex-1 touch-none items-center select-none"
       >
         <SliderPrimitive.Track className="relative h-1 grow overflow-hidden rounded-full bg-muted">
           <SliderPrimitive.Range className="absolute h-full rounded-full bg-primary/70" />
         </SliderPrimitive.Track>
         <SliderPrimitive.Thumb
+          style={bubble ? anchorStyle(anchors.thumb) : undefined}
           className={cn(
             "block size-2.5 rounded-full bg-primary shadow-sm transition-transform",
             "hover:scale-125 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
           )}
         />
+        {bubble && (
+          <ValueBubble kind="amp" anchors={anchors}>
+            <RollingNumber value={value} />%
+          </ValueBubble>
+        )}
       </SliderPrimitive.Root>
-      <BoostValue
-        label={label}
-        value={value}
-        min={min}
-        max={max}
-        step={step}
-        onHover={valueOnHover}
-        onDone={(v) => {
-          onChange(v);
-          onCommit(v);
-        }}
-      />
+      {!bubble && (
+        <BoostValue
+          label={label}
+          value={value}
+          min={min}
+          max={max}
+          step={step}
+          onHover={valueOnHover}
+          onDone={(v) => {
+            onChange(v);
+            onCommit(v);
+          }}
+        />
+      )}
     </div>
   );
 }

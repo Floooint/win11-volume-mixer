@@ -112,6 +112,8 @@ pub enum Msg {
     DeviceRenamed {
         device_id: String,
     },
+    /// 放大线程出错退出（不是被要求停止）。
+    EngineStopped,
 }
 
 /// 读取由 COM 分配的字符串并释放内存。

@@ -7,7 +7,7 @@
 use std::mem::ManuallyDrop;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
-use std::sync::mpsc;
+use std::sync::mpsc::{self, Sender};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
@@ -34,6 +34,7 @@ use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
 use windows::Win32::System::Variant::VT_BLOB;
 use windows_core::{Error, HRESULT, HSTRING, IUnknown, Interface, Ref, Result, implement};
 
+use super::Msg;
 use super::limiter::{Limiter, LimiterMode};
 
 /// `WAVE_FORMAT_IEEE_FLOAT`，不为一个常量引入 `Win32_Media_Multimedia`。
@@ -79,7 +80,14 @@ fn mode_from_u8(value: u8) -> LimiterMode {
 }
 
 impl Engine {
-    pub fn start(pid: u32, device_id: String, gain: f32, mode: LimiterMode) -> Self {
+    /// 线程出错退出时往 `notify` 发 `Msg::EngineStopped`，音频线程据此还原这个应用的原声。
+    pub fn start(
+        pid: u32,
+        device_id: String,
+        gain: f32,
+        mode: LimiterMode,
+        notify: Sender<Msg>,
+    ) -> Self {
         let shared = Arc::new(Shared {
             stop: AtomicBool::new(false),
             done: AtomicBool::new(false),
@@ -90,7 +98,12 @@ impl Engine {
         let thread_device = device_id.clone();
         let thread = thread::Builder::new()
             .name(format!("amp-{pid}"))
-            .spawn(move || run(pid, &thread_device, &thread_shared))
+            .spawn(move || {
+                run(pid, &thread_device, &thread_shared);
+                if !thread_shared.stop.load(Ordering::Relaxed) {
+                    let _ = notify.send(Msg::EngineStopped);
+                }
+            })
             .map_err(|e| eprintln!("[amp] 无法创建放大线程：{e}"))
             .ok();
         if thread.is_none() {

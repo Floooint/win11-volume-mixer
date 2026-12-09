@@ -162,6 +162,28 @@ html[data-quiet-focus] :focus-visible {
   outline: none !important;
 }
 
+/* 键盘焦点所在的卡片（见 src/lib/keyboard-nav.ts）。卡片层：整张卡片画焦点环，里面主控件自己的不画；
+   进入卡片（控件层）后卡片换成浅色环，焦点环回到控件上。画在内侧，不被滚动区、折叠动画裁掉。
+   `.nav-card` 为设置项；焦点落在卡片本身的（有多个控件，keyboard-nav 给它加 tabindex="-1"）不用加。 */
+:is(.nav-card, [data-nav][tabindex="-1"]:not([data-nav-focus])) {
+  outline: none;
+
+  &[data-nav-current],
+  &:focus-visible {
+    box-shadow: inset 0 0 0 2px var(--ring);
+  }
+
+  &[data-nav-entered] {
+    box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--ring) 35%, transparent);
+  }
+}
+
+.nav-card[data-nav-current] :is(:focus-visible, :has(:focus-visible)) {
+  --tw-ring-shadow: 0 0 #0000 !important;
+  --tw-ring-offset-shadow: 0 0 #0000 !important;
+  outline: none !important;
+}
+
 html[data-window="main"][data-corners="square"] {
   --radius-sm: 0px;
   --radius-md: 0px;
@@ -407,6 +429,45 @@ html[data-window="main"][data-slider="capsule"][data-track="thick"] {
 
   [data-panel]:hover .scroll-area-autohide {
     --scrollbar-opacity: 1;
+  }
+
+  /* 拖柄上方的数字气泡（ValueBubble）：去掉 popover 的默认样式，水平居中对准拖柄，
+     到两端时挪进滑块的左右范围；上方到面板顶边放不下时（最上面一行、字号大）翻到拖柄下方；
+     拖柄被滚出列表时一起隐藏。平时透明，不接收鼠标。 */
+  [data-panel] {
+    anchor-name: --panel;
+  }
+
+  [data-value-bubble] {
+    margin: 0;
+    overflow: visible;
+    justify-self: anchor-center;
+    align-self: end;
+    position-try-fallbacks: flip-block;
+    position-visibility: anchors-visible;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 150ms ease-out;
+  }
+
+  /* 音量气泡：悬停这一行、键盘焦点在行内或按着音量条时显示；鼠标在增幅 / 减小条上、按着它或
+     键盘焦点在它上面时让给它的气泡。按着音量条拖到增幅条上时仍是音量气泡。两种不同时显示。 */
+  [data-volume-row]:is(:hover, :has(:focus-visible)):not(
+      :has([data-amp-bar]:is(:hover, [data-pressed], :has(:focus-visible)))
+    )
+    [data-value-bubble="volume"],
+  [data-volume-slider][data-pressed] [data-value-bubble="volume"],
+  [data-volume-row]:not(:has([data-volume-slider][data-pressed]))
+    [data-amp-bar]:is(:hover, [data-pressed], :has(:focus-visible))
+    [data-value-bubble="amp"] {
+    opacity: 1;
+  }
+
+  /* 拖动应用期间（按住移动后才算开始，见 MainPage 的 DragBadge）光标在哪里都是抓手，
+     不被滑块、按钮自己的光标盖掉。 */
+  :root[data-app-dragging],
+  :root[data-app-dragging] * {
+    cursor: grabbing !important;
   }
 
   /* 文案标记 [wave]：每个字依次上下浮动，一直播放（延迟由 RichText 按字设置）。

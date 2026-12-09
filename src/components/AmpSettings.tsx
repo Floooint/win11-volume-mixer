@@ -167,8 +167,9 @@ const avatarOf = (appId: string, name: string, icon: string | null): AppAudio =>
   exePath: null,
   volume: { volume: 1, muted: false },
   active: false,
-  sessionCount: 0,
+  sessions: [],
   otherOutputs: [],
+  boostFailed: false,
 });
 
 /**

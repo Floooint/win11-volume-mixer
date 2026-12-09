@@ -58,6 +58,10 @@ type SettingsState = {
   removeFromGroup: (appId: string) => Promise<void>;
   /** 组音量变化后记下，组内应用的“100% 时音量”不变。 */
   updateGroup: (groupId: string, patch: Partial<Omit<AppGroup, "id" | "apps">>) => Promise<void>;
+  /** 按新顺序排列分组（键盘 Alt+↑ / ↓）。 */
+  reorderGroups: (groupIds: string[]) => Promise<void>;
+  /** 按新顺序排列组内应用（键盘 Alt+↑ / ↓）。 */
+  reorderGroupApps: (groupId: string, appIds: string[]) => Promise<void>;
   /** 单独调节组内某个应用：`volume` 为它的新实际音量，换算后记下。 */
   setMemberVolume: (groupId: string, appId: string, volume: number) => Promise<void>;
   deleteGroup: (groupId: string) => Promise<void>;
@@ -310,6 +314,25 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     const s = get().settings;
     if (!s) return;
     await get().save({ groups: s.groups.map((g) => (g.id === groupId ? { ...g, ...patch } : g)) });
+  },
+  reorderGroups: async (groupIds) => {
+    const s = get().settings;
+    if (!s) return;
+    const byId = new Map(s.groups.map((g) => [g.id, g]));
+    const rest = s.groups.filter((g) => !groupIds.includes(g.id));
+    await get().save({ groups: [...groupIds.flatMap((id) => byId.get(id) ?? []), ...rest] });
+  },
+  reorderGroupApps: async (groupId, appIds) => {
+    const s = get().settings;
+    if (!s) return;
+    await get().save({
+      groups: s.groups.map((g) => {
+        if (g.id !== groupId) return g;
+        const byId = new Map(g.apps.map((a) => [a.appId, a]));
+        const rest = g.apps.filter((a) => !appIds.includes(a.appId));
+        return { ...g, apps: [...appIds.flatMap((id) => byId.get(id) ?? []), ...rest] };
+      }),
+    });
   },
   setMemberVolume: async (groupId, appId, volume) => {
     const s = get().settings;

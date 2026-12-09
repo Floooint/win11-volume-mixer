@@ -9,6 +9,7 @@ import {
   ArrowUpDown,
   ArrowUpFromLine,
   ALargeSmall,
+  AudioLines,
   Bell,
   BookmarkPlus,
   ChevronsUp,
@@ -58,6 +59,7 @@ import {
   Speaker,
   Sun,
   SunMoon,
+  Tag,
   Type,
   UnfoldVertical,
   Volume2,
@@ -91,7 +93,7 @@ import {
 } from "@/bindings";
 import { AboutPage } from "@/components/AboutPage";
 import { useUpdateStatus } from "@/lib/update";
-import { isTextInput } from "@/lib/keyboard-nav";
+import { focusFirstCard, isEntered, isTextInput, returnToCard } from "@/lib/keyboard-nav";
 import { AmpSettings } from "@/components/AmpSettings";
 import { AppsSettings } from "@/components/AppsSettings";
 import { ColorPicker, CustomSwatch } from "@/components/ColorPicker";
@@ -214,10 +216,10 @@ export function AccentSetting({
                 role="radio"
                 aria-checked={value === null}
                 aria-label={t.common.followSystem}
-                onClick={() => {
+                {...keyboardPick(() => {
                   setOpen(false);
                   onChange(null);
-                }}
+                }, value === null)}
                 style={{ backgroundColor: systemColor }}
                 className={cn(
                   "relative size-5.5 rounded-full ring-offset-2 ring-offset-card transition-shadow",
@@ -264,6 +266,24 @@ const ACCENT_SLOTS: OrbitSlot[] = [0, 1, 2, 3, 4, "system", "custom", 5, 6, 7, 8
 function orbitAt(slot: number, count: number, scale = 1): string {
   const deg = (slot * 360) / count;
   return `rotate(${deg}deg) translateY(-${ORBIT_RADIUS}px) rotate(${-deg}deg) scale(${scale})`;
+}
+
+/**
+ * 色环上色点的点击和键盘操作：进入这一项后用方向键、Tab 移到哪个色点就立即换成那个颜色，
+ * Enter / 空格选定并退回这一项（见 src/lib/keyboard-nav.ts）。预设色的鼠标选色由色环外层的指针事件处理，
+ * 传 `mouse = false`。
+ */
+function keyboardPick(pick: () => void, selected: boolean, mouse = true) {
+  return {
+    onFocus: (e: React.FocusEvent<HTMLElement>) => {
+      if (!selected && isEntered(e.currentTarget) && e.currentTarget.matches(":focus-visible")) pick();
+    },
+    onClick: (e: React.MouseEvent<HTMLElement>) => {
+      const keyboard = e.detail === 0;
+      if (keyboard || mouse) pick();
+      if (keyboard) returnToCard(e.currentTarget);
+    },
+  };
 }
 
 /**
@@ -378,8 +398,7 @@ function HueOrbit({
               role="radio"
               aria-checked={selected}
               aria-label={preset.label}
-              // 鼠标选色由外层的指针事件处理；这里只响应键盘（Enter / 空格）。
-              onClick={(e) => e.detail === 0 && onChange(preset.value)}
+              {...keyboardPick(() => onChange(preset.value), selected, false)}
               className={cn(
                 "absolute top-1/2 left-1/2 rounded-full",
                 outlined && "border border-border bg-clip-padding",
@@ -476,10 +495,10 @@ export function TrayColorSetting({
                 role="radio"
                 aria-checked={value === null}
                 aria-label={t.settings.trayColorAuto}
-                onClick={() => {
+                {...keyboardPick(() => {
                   setOpen(false);
                   onChange(null);
-                }}
+                }, value === null)}
                 style={{ background: `${TRAY_AUTO_BACKGROUND} padding-box` }}
                 className={cn(
                   "relative size-5.5 rounded-full border border-border ring-offset-2 ring-offset-card transition-shadow",
@@ -924,6 +943,8 @@ const PAGE_DEFAULTS: Partial<Record<PageKey, { keys: (keyof Settings)[]; note?: 
       "masterAtBottom",
       "appsReversed",
       "showTitle",
+      "showAppNames",
+      "showPlayingIcon",
       "showSceneButton",
       "showGroupButton",
       "showPinButton",
@@ -1131,14 +1152,33 @@ export function SettingsPage({
   useEffect(() => {
     commands.getRefreshRate().then(setRefreshRate);
   }, []);
-  // Esc 关闭设置窗口。对话框、下拉框、录入快捷键、拖动常用设备时由它们先处理（阻止冒泡或标记已处理），输入框里只取消输入。
+  // Esc：焦点在右侧页面里时先回到左侧导航，再按一次关闭设置窗口。对话框、下拉框、录入快捷键、拖动常用设备、
+  // 进入了的设置项（见 src/lib/keyboard-nav.ts）由它们先处理（阻止冒泡或标记已处理），输入框里只取消输入。
+  const navRef = useRef<HTMLElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !e.defaultPrevented && !isTextInput(e.target)) onClose();
+      if (e.key !== "Escape" || e.defaultPrevented || isTextInput(e.target)) return;
+      if (e.target instanceof Node && contentRef.current?.contains(e.target)) {
+        navRef.current?.querySelector<HTMLElement>("[aria-selected='true']")?.focus();
+        return;
+      }
+      onClose();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [onClose]);
+  // 用键盘在左侧导航选中页面后，焦点进入页面的第一项。等新页面渲染完再移，所以先记下。
+  const focusPanel = useRef(false);
+  const panelRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!focusPanel.current) return;
+    const frame = requestAnimationFrame(() => {
+      focusPanel.current = false;
+      if (panelRef.current) focusFirstCard(panelRef.current);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [page]);
 
   /** 某项是否为默认值；默认值尚未读取时视为默认，不显示“恢复默认”。 */
   const isDefault = <K extends keyof NonNullable<typeof settings>>(key: K) =>
@@ -1443,6 +1483,32 @@ export function SettingsPage({
                   label={t.settings.showTitle}
                   checked={s.showTitle}
                   onChange={(showTitle) => save({ showTitle })}
+                />
+              </SettingRow>
+              <SettingRow
+                icon={Tag}
+                title={t.settings.showAppNames}
+                help={t.settings.showAppNamesHelp}
+                isDefault={isDefault("showAppNames")}
+                onReset={() => reset("showAppNames")}
+              >
+                <Switch
+                  label={t.settings.showAppNames}
+                  checked={s.showAppNames}
+                  onChange={(showAppNames) => save({ showAppNames })}
+                />
+              </SettingRow>
+              <SettingRow
+                icon={AudioLines}
+                title={t.settings.showPlayingIcon}
+                help={t.settings.showPlayingIconHelp}
+                isDefault={isDefault("showPlayingIcon")}
+                onReset={() => reset("showPlayingIcon")}
+              >
+                <Switch
+                  label={t.settings.showPlayingIcon}
+                  checked={s.showPlayingIcon}
+                  onChange={(showPlayingIcon) => save({ showPlayingIcon })}
                 />
               </SettingRow>
               <SettingRow
@@ -1931,13 +1997,15 @@ export function SettingsPage({
         <h1 data-tauri-drag-region className="text-sm font-semibold">
           {t.common.settings}
         </h1>
-        <IconButton label={t.common.closeSettings} onClick={onClose}>
+        {/* 不在 Tab 顺序里：打开设置后第一次 Tab 就到左侧导航；键盘用 Esc 关闭。 */}
+        <IconButton label={t.common.closeSettings} onClick={onClose} tabIndex={-1}>
           <X size={16} />
         </IconButton>
       </header>
       {/* minmax(0, 1fr)：右侧内容不会被过长的文字（如设备名）撑宽，超出时在行内截断。 */}
       <div className="grid min-h-0 flex-1 grid-cols-[9.25rem_minmax(0,1fr)]">
         <nav
+          ref={navRef}
           role="tablist"
           aria-label={t.settings.nav}
           aria-orientation="vertical"
@@ -1952,11 +2020,21 @@ export function SettingsPage({
                 type="button"
                 role="tab"
                 aria-selected={selected}
-                // ↑ / ↓ 在页面之间移动焦点，Enter / 空格切换（见 src/lib/keyboard-nav.ts）。
+                // Tab 顺序里只有选中的一项，Tab 直接进入右侧页面；↑ / ↓ 在页面之间移动焦点，
+                // Enter / 空格打开页面并进入它的第一项（见 src/lib/keyboard-nav.ts）。
+                tabIndex={selected ? 0 : -1}
                 data-nav="page"
                 data-nav-focus
                 aria-controls="settings-panel"
-                onClick={() => setPage(item.key)}
+                onClick={(e) => {
+                  if (e.detail !== 0) return setPage(item.key);
+                  if (selected) {
+                    if (panelRef.current) focusFirstCard(panelRef.current);
+                    return;
+                  }
+                  focusPanel.current = true;
+                  setPage(item.key);
+                }}
                 className={cn(
                   "relative isolate flex h-8.5 items-center gap-2.5 rounded-md px-2.5 text-left transition-colors",
                   "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
@@ -1986,7 +2064,7 @@ export function SettingsPage({
             );
           })}
         </nav>
-        <div className="flex min-h-0 min-w-0 flex-col border-l border-border">
+        <div ref={contentRef} className="flex min-h-0 min-w-0 flex-col border-l border-border">
           {/* 放不下时右侧的按钮整体换到下一行，标题不被截断。 */}
           <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-2 gap-y-0.5 pt-1 pr-3 pb-1 pl-4">
             <h2 className="shrink-0 text-lg font-semibold">{current.label}</h2>
@@ -2004,6 +2082,7 @@ export function SettingsPage({
           {/* 以页面为 key：切换时滚动位置回到顶部，并播放淡入动画。 */}
           <div
             key={page}
+            ref={panelRef}
             id="settings-panel"
             role="tabpanel"
             aria-label={current.label}

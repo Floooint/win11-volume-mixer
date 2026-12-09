@@ -2,7 +2,7 @@
  * 点击应用行，在主窗口旁显示详情浮窗（见 src-tauri/src/details.rs）；再次点击同一应用、
  * 点击主窗口其他位置、列表滚动或主窗口失去焦点时消失。是否正在显示由后端判断。
  */
-import { type AppDetails, commands } from "@/bindings";
+import { type AppAudio, type AppDetails, commands } from "@/bindings";
 
 /** 应用行上的这些控件有自己的点击操作，点击它们不切换详情。音量滑块整行标记了 `data-no-details`。 */
 const CONTROLS = "button, input, textarea, a, [role='slider'], [data-no-details]";
@@ -31,6 +31,11 @@ export function toggleAppDetailsByKey(e: React.KeyboardEvent<HTMLElement>, detai
   // 空格默认会滚动页面。
   e.preventDefault();
   void commands.toggleAppDetails(details, e.currentTarget.getBoundingClientRect().top);
+}
+
+/** 应用有几个声音：同一分组参数的会话算一个，与系统音量合成器一致。 */
+export function soundCount(app: AppAudio) {
+  return new Set(app.sessions.map((s) => s.grouping)).size;
 }
 
 /** 隐藏详情浮窗（开始拖动、切换页面等）。 */

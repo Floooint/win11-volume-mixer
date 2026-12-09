@@ -23,7 +23,7 @@ use super::boost::{self, AmpConfig, Ducked, Effect};
 use super::device::{self as device, Device, DeviceNotifier, SessionSource};
 use super::outputs;
 use super::session::{self, TrackedSession};
-use super::types::{AudioSnapshot, DeviceInfo, OutputDevice, OutputRole, VolumeState};
+use super::types::{AudioSnapshot, DeviceInfo, OutputDevice, OutputRole, SessionInfo, VolumeState};
 use super::{Command, MasterStatus, Msg, Reply, Update};
 use crate::error::{AppError, AppResult, ErrorCode};
 
@@ -145,8 +145,10 @@ struct State {
     ducked_sessions: HashSet<String>,
     /// 放大中的进程（录音的进程树的根）。
     engines: HashMap<u32, Engine>,
-    /// 放大线程出错退出的进程和设备，不再重试，直到它不再需要放大。
+    /// 放大线程出错退出的进程和设备。进程还在这个设备上时不再重试，这个应用也不压低，保持原声。
     failed_engines: HashSet<(u32, String)>,
+    /// 要放大但放大失败的应用，主面板标出。
+    boost_failed: HashSet<String>,
     /// 不能放大的会话进程（见 `boost::blocked_pids`）和父进程表，会话增减时重新计算。
     blocked_pids: HashSet<u32>,
     parents: HashMap<u32, u32>,
@@ -194,6 +196,7 @@ impl State {
             ducked_sessions: HashSet::new(),
             engines: HashMap::new(),
             failed_engines: HashSet::new(),
+            boost_failed: HashSet::new(),
             blocked_pids: HashSet::new(),
             parents: HashMap::new(),
             recovery_due: None,
@@ -321,6 +324,11 @@ impl State {
             }
             Msg::DeviceRenamed { .. } => {
                 self.refresh_outputs();
+                self.mark_dirty(false);
+            }
+            // 还原放大失败的应用，主面板标出。
+            Msg::EngineStopped => {
+                self.sync_amp(false);
                 self.mark_dirty(false);
             }
         }
@@ -455,6 +463,10 @@ impl State {
                 let _ = reply.send(Ok(playing));
             }
             Command::SetAmp(config) => {
+                // 重新打开增幅器时，放大失败过的进程再试一次。
+                if config.enabled && !self.amp.enabled {
+                    self.failed_engines.clear();
+                }
                 let recovery = self.amp.recovery.take();
                 self.amp = *config;
                 // 设置里只有设置文件的位置，恢复文件的位置在启动时就定了。
@@ -609,9 +621,15 @@ impl State {
             Some(SessionData {
                 app: &session.app,
                 volume,
-                active: session.is_active(),
                 other_output: (session.device_id != device.id)
                     .then_some(session.device_id.as_str()),
+                info: SessionInfo {
+                    pid: session.pid,
+                    device_id: session.device_id.clone(),
+                    guid: session.guid.clone(),
+                    grouping: session.grouping.clone(),
+                    active: session.is_active(),
+                },
             })
         }));
         // 被压低的应用显示用户设的音量，不显示压低后的。
@@ -619,6 +637,7 @@ impl State {
             if let Some(entry) = self.ducked.get(&app.app_id) {
                 app.volume.volume = entry.volume;
             }
+            app.boost_failed = self.boost_failed.contains(&app.app_id);
         }
         AudioSnapshot {
             device: Some(DeviceInfo {
@@ -808,6 +827,7 @@ impl State {
     fn sync_amp(&mut self, tree_changed: bool) {
         // 两个都没开、也没有要还原的应用时什么都不用做（平时音量变化都会走到这里）。
         if !self.amp.any_enabled() && self.ducked.is_empty() && self.engines.is_empty() {
+            self.boost_failed.clear();
             return;
         }
         let own = std::process::id();
@@ -834,11 +854,45 @@ impl State {
             .filter(|(pid, _)| self.blocked_pids.contains(pid))
             .map(|(_, app_id)| app_id.as_str())
             .collect();
-        // 进程树不能录的应用不放大（减小不录音，不受影响）。
+        // 出错退出的放大线程（激活失败、设备被拔出等）记为失败。进程还在这个设备上出声（会话没过期）时
+        // 一直算失败，换了设备或重新启动后再试。
+        let failed = &mut self.failed_engines;
+        self.engines.retain(|pid, engine| {
+            let done = engine.is_done();
+            if done {
+                failed.insert((*pid, engine.device_id.clone()));
+            }
+            !done
+        });
+        let roots: Vec<(u32, &str, &str)> = self
+            .sessions
+            .values()
+            .filter(|s| s.pid != 0 && s.pid != own && !s.is_expired())
+            .map(|s| {
+                let root = boost::capture_root(s.pid, &session_pids, &self.parents);
+                (root, s.device_id.as_str(), s.app.app_id.as_str())
+            })
+            .collect();
+        failed.retain(|(pid, device)| roots.iter().any(|&(r, d, _)| r == *pid && d == device));
+        let failed_apps: HashSet<&str> = roots
+            .iter()
+            .filter(|&&(r, d, _)| failed.contains(&(r, d.to_owned())))
+            .map(|&(_, _, app_id)| app_id)
+            .collect();
+        // 进程树不能录、放大失败的应用不放大，也不压低（减小不录音，不受影响）。
         let target = |app_id: &str| match self.amp.effect_of(app_id) {
-            Some(Effect::Boost(_)) if blocked_apps.contains(app_id) => None,
+            Some(Effect::Boost(_))
+                if blocked_apps.contains(app_id) || failed_apps.contains(app_id) =>
+            {
+                None
+            }
             effect => effect,
         };
+        self.boost_failed = failed_apps
+            .iter()
+            .filter(|a| matches!(self.amp.effect_of(a), Some(Effect::Boost(_))))
+            .map(|a| (*a).to_owned())
+            .collect();
 
         // 按应用分组：会话标识和当前音量。
         let mut apps: HashMap<&str, Vec<(&str, f32)>> = HashMap::new();
@@ -928,25 +982,20 @@ impl State {
                 .entry(root)
                 .or_insert_with(|| (session.device_id.clone(), boost / self.amp.duck));
         }
-        let failed = &mut self.failed_engines;
-        failed.retain(|(pid, device)| wanted.get(pid).is_some_and(|(d, _)| d == device));
         self.engines.retain(|pid, engine| {
-            if engine.is_done() {
-                failed.insert((*pid, engine.device_id.clone()));
-                return false;
-            }
             wanted
                 .get(pid)
                 .is_some_and(|(device, _)| *device == engine.device_id)
         });
+        // 放大失败的应用不在 `wanted` 里（`target` 为 `None`），不会重试。
         for (pid, (device, gain)) in wanted {
             match self.engines.get(&pid) {
                 Some(engine) => engine.set(gain, self.amp.limiter),
-                None if !self.failed_engines.contains(&(pid, device.clone())) => {
-                    let engine = Engine::start(pid, device, gain, self.amp.limiter);
+                None => {
+                    let engine =
+                        Engine::start(pid, device, gain, self.amp.limiter, self.tx.clone());
                     self.engines.insert(pid, engine);
                 }
-                None => {}
             }
         }
         if structural || changed {

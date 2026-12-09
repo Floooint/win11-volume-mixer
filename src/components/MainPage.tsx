@@ -8,6 +8,7 @@ import {
   GripVertical,
   Phone,
   Pin,
+  TriangleAlert,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import {
@@ -56,8 +57,14 @@ import { VolumeRow } from "@/components/VolumeRow";
 import { type DragState, type DropTarget, sameTarget, useAppDrag } from "@/hooks/use-app-drag";
 import { announceHeightAnimation, useFitWindowHeight } from "@/hooks/use-fit-window-height";
 import { type MenuItem, menuData, onMenuAction } from "@/lib/context-menu";
-import { closeAppDetails, closeAppDetailsOnPointerDown, toggleAppDetails } from "@/lib/app-details";
+import {
+  closeAppDetails,
+  closeAppDetailsOnPointerDown,
+  soundCount,
+  toggleAppDetails,
+} from "@/lib/app-details";
 import { STRETCH_Y_CLASS, useOverscrollBounce } from "@/lib/elastic";
+import { enterCard, isEntered, leaveCard } from "@/lib/keyboard-nav";
 import { cn } from "@/lib/utils";
 import { useAudioStore } from "@/stores/audio";
 import { AMP_BOOST_MIN, ampBoostMax, useSettingsStore } from "@/stores/settings";
@@ -422,8 +429,8 @@ const MasterSection = memo(function MasterSection({
           setOpen(!open);
         }}
         className={cn(
-          "relative isolate rounded-xl border border-border bg-card px-3 py-card transition-colors",
-          canPick && !quick && "cursor-pointer hover:border-primary/40",
+          "relative isolate rounded-xl border border-border bg-card px-3 py-card transition-shadow",
+          canPick && !quick && "cursor-pointer hover:shadow-[0_1px_6px_rgb(0_0_0/0.06)]",
         )}
       >
         <Ripple disabled={quick || !canPick} />
@@ -483,6 +490,8 @@ const MasterSection = memo(function MasterSection({
             )
           }
           volume={device.master}
+          // 键盘：滑块上按 Enter 打开设备列表；快捷切换时进入这一行，在设备按钮之间移动（见 src/lib/keyboard-nav.ts）。
+          onEnter={!quick && canPick ? () => setOpen(!open) : undefined}
           onVolumeChange={onVolumeChange}
           onMuteChange={onMuteChange}
           onVolumeCommit={() => void commands.playVolumeFeedback()}
@@ -796,6 +805,9 @@ const AppItem = memo(function AppItem({
     s.settings?.reduceEnabled && s.settings.reduceMode === "apps" ? s.settings.reduceApps : null,
   );
   const reduce = reduceApps?.find((a) => a.appId === app.appId)?.percent;
+  // 开启时右键可打开对应设置（单应用、整体模式都显示）。
+  const ampOn = useSettingsStore((s) => !!s.settings?.ampEnabled) && app.appId !== "system";
+  const reduceOn = useSettingsStore((s) => !!s.settings?.reduceEnabled);
   const boostMax = useSettingsStore((s) => (s.settings ? ampBoostMax(s.settings) : AMP_BOOST_MIN));
   const previewAmpLevel = useSettingsStore((s) => s.previewAmpLevel);
   const commitAmpLevel = useSettingsStore((s) => s.commitAmpLevel);
@@ -804,6 +816,17 @@ const AppItem = memo(function AppItem({
   const name = alias ?? app.name;
   const otherOutputs = useOtherOutputNames(app.otherOutputs);
   const startDrag = (e: React.PointerEvent) => onDragStart(app.appId, name, placement.kind, e);
+  const showNames = useSettingsStore((s) => s.settings?.showAppNames ?? true);
+  const sounds = soundCount(app);
+  const detail =
+    [
+      otherOutputs && fmt(t.common.outputTo, { name: otherOutputs }),
+      sounds > 1 && fmt(t.common.soundCount, { count: sounds }),
+    ]
+      .filter(Boolean)
+      .join(" · ") || undefined;
+  // 不显示名称时，悬停图标显示名称和补充说明（如在哪个设备上播放）。
+  const avatarTip = showNames ? null : detail ? `${name}\n${detail}` : name;
 
   const groupMenu: MenuItem = {
     label: inGroup ? t.main.moveToGroup : t.main.addToGroup,
@@ -828,6 +851,8 @@ const AppItem = memo(function AppItem({
       transition={LIST_TRANSITION}
       // 点击显示 / 隐藏详情（滑块、按钮等控件除外）。
       data-details-row
+      // 键盘 Alt+↑ / ↓ 调顺序时找到这一行，见 MainPage 的 `moveByKey`。
+      data-app-id={app.appId}
       onClick={(e) =>
         !detailsDisabled &&
         toggleAppDetails(e, { app, alias: alias ?? null, running: true, lastSeen: null })
@@ -849,17 +874,19 @@ const AppItem = memo(function AppItem({
         remember && { separator: true },
         remember && { label: t.common.rename, action: `rename-app:${app.appId}` },
         remember && alias && { label: t.common.resetName, action: `reset-name:${app.appId}` },
-        remember && (ampApps || reduceApps) && { separator: true },
+        (ampOn || reduceOn) && { separator: true },
         remember &&
           ampApps &&
           (boost === undefined
             ? { label: t.amp.menuAdd, action: `amp-add:${app.appId}` }
             : { label: t.amp.menuRemove, action: `amp-remove:${app.appId}` }),
+        ampOn && { label: t.amp.menuOpenSettings, action: "open-amp" },
         remember &&
           reduceApps &&
           (reduce === undefined
             ? { label: t.amp.reduceMenuAdd, action: `reduce-add:${app.appId}` }
             : { label: t.amp.reduceMenuRemove, action: `reduce-remove:${app.appId}` }),
+        reduceOn && { label: t.amp.reduceMenuOpenSettings, action: "open-amp" },
         { separator: true },
         { label: t.main.manageAllApps, action: "open-apps" },
       ])}
@@ -896,16 +923,17 @@ const AppItem = memo(function AppItem({
       )}
       <VolumeRow
         name={name}
-        detail={
-          [
-            otherOutputs && fmt(t.common.outputTo, { name: otherOutputs }),
-            app.sessionCount > 1 && fmt(t.common.soundCount, { count: app.sessionCount }),
-          ]
-            .filter(Boolean)
-            .join(" · ") || undefined
-        }
-        // 键盘：滑块上按 Enter 与点击这一行相同。
+        detail={detail}
+        hideName={!showNames}
+        // 键盘：滑块上按 Enter 打开详情并进入这一行（↑ / ↓ / Tab 可到增幅条、静音按钮），
+        // 再按 Enter 或 Esc 关闭详情、退回（见 src/lib/keyboard-nav.ts）。
         onEnter={(row) => {
+          if (isEntered(row)) {
+            leaveCard();
+            closeAppDetails();
+            return;
+          }
+          enterCard(row);
           const li = row.closest("[data-details-row]");
           if (detailsDisabled || !li) return;
           void commands.toggleAppDetails(
@@ -913,29 +941,38 @@ const AppItem = memo(function AppItem({
             li.getBoundingClientRect().top,
           );
         }}
+        onLeave={closeAppDetails}
         volume={app.volume}
         active={app.active}
         leading={
           remember ? (
-            // 图标也可以按住拖动，与左侧的拖动手柄相同。
-            <Tooltip content={t.main.dragHint}>
-              <span
-                onPointerDown={startDrag}
-                data-no-details
-                className="block cursor-grab touch-none active:cursor-grabbing"
-              >
+            // 点击图标与点击这一行相同（不显示名称时只剩图标可点）；按住移动才开始拖动，
+            // 所以平时不显示抓手光标，开始拖动后才显示（见 `DragBadge`）。
+            <Tooltip content={avatarTip ?? t.main.dragHint}>
+              <span onPointerDown={startDrag} className="block touch-none">
                 <AppAvatar key={app.icon ?? ""} app={app} />
               </span>
             </Tooltip>
           ) : (
-            <AppAvatar key={app.icon ?? ""} app={app} />
+            <Tooltip content={avatarTip}>
+              <span className="block">
+                <AppAvatar key={app.icon ?? ""} app={app} />
+              </span>
+            </Tooltip>
           )
         }
         scrollAreaRef={scrollAreaRef}
         trailing={
-          placement.kind === "pinned" && (
-            <Pin size={11} aria-label={t.main.pinned} className="text-muted-foreground/70" />
-          )
+          <>
+            {app.boostFailed && (
+              <Tooltip content={t.amp.boostFailed}>
+                <TriangleAlert size={12} aria-label={t.amp.boostFailed} className="text-warning" />
+              </Tooltip>
+            )}
+            {placement.kind === "pinned" && (
+              <Pin size={11} aria-label={t.main.pinned} className="text-muted-foreground/70" />
+            )}
+          </>
         }
         onVolumeChange={(v) => setAppVolume(app.appId, v)}
         // 分组内的应用单独调节结束时，记下它在组音量 100% 时的音量（调节期间不写设置文件）。
@@ -954,6 +991,7 @@ const AppItem = memo(function AppItem({
               onChange={(v) => previewAmpLevel("boost", app.appId, v)}
               onCommit={(v) => void commitAmpLevel("boost", app.appId, v)}
               valueOnHover
+              bubble={!showNames}
             />
           ) : (
             reduce !== undefined && (
@@ -964,6 +1002,7 @@ const AppItem = memo(function AppItem({
                 onChange={(v) => previewAmpLevel("reduce", app.appId, v)}
                 onCommit={(v) => void commitAmpLevel("reduce", app.appId, v)}
                 valueOnHover
+                bubble={!showNames}
               />
             )
           )
@@ -972,6 +1011,24 @@ const AppItem = memo(function AppItem({
     </motion.li>
   );
 });
+
+/** 在 `ids` 里把 `id` 与 `step` 方向上最近的一个看得见（`shown`）的项交换，返回新顺序；已在一端时为 `null`。 */
+function swapWithNeighbour(
+  ids: string[],
+  id: string,
+  step: number,
+  shown: (id: string) => boolean,
+): string[] | null {
+  const i = ids.indexOf(id);
+  if (i < 0) return null;
+  for (let j = i + step; j >= 0 && j < ids.length; j += step) {
+    if (!shown(ids[j])) continue;
+    const next = [...ids];
+    [next[i], next[j]] = [next[j], next[i]];
+    return next;
+  }
+  return null;
+}
 
 /**
  * 拖动时标出可以放下的位置：平时是浅色虚线框，光标经过时变为强调色，并显示“松手…”提示。
@@ -1046,6 +1103,13 @@ const GroupItem = memo(function GroupItem({
   const updateGroup = useSettingsStore((s) => s.updateGroup);
 
   const running = group.apps.filter((m) => apps.some((a) => a.appId === m.appId));
+  // 如“2 个应用，1 个已隐藏，1 个正在运行”；空分组为空字符串。
+  const summary =
+    group.apps.length === 0
+      ? ""
+      : fmt(t.common.appCount, { count: group.apps.length }) +
+        (hiddenCount > 0 ? fmt(t.main.groupHidden, { count: hiddenCount }) : "") +
+        (running.length < group.apps.length ? fmt(t.main.groupRunning, { count: running.length }) : "");
   const muted = apps.length > 0 && apps.every((a) => a.volume.muted);
   const active = apps.some((a) => a.active);
   const dragging = dragAppId !== null;
@@ -1067,6 +1131,7 @@ const GroupItem = memo(function GroupItem({
       exit={{ opacity: 0, scale: 0.97 }}
       transition={LIST_TRANSITION}
       data-drop={`group:${group.id}`}
+      data-group-id={group.id}
       // 点击卡片等同于点击左侧的展开按钮：控件、组内应用行、选择文字时除外。
       onClick={(e) => {
         const target = e.target as Element;
@@ -1102,40 +1167,39 @@ const GroupItem = memo(function GroupItem({
       )}
       <VolumeRow
         name={group.name}
+        // 名称后面只写应用数，完整说明悬停箭头或名称时显示；空分组仍在下面一行提示怎么加入应用。
+        nameSuffix={summary && fmt(t.main.groupAppCount, { count: group.apps.length })}
+        nameTitle={summary ? `${group.name}\n${summary}` : undefined}
         detail={
-          // 放不下时跑马灯滚动显示，不截断。
-          <p className="flex text-xs text-muted-foreground">
-            <OverflowText>
-              {group.apps.length === 0
-                ? t.main.groupEmpty
-                : fmt(t.common.appCount, { count: group.apps.length }) +
-                  (hiddenCount > 0 ? fmt(t.main.groupHidden, { count: hiddenCount }) : "") +
-                  (running.length < group.apps.length
-                    ? fmt(t.main.groupRunning, { count: running.length })
-                    : "")}
-            </OverflowText>
-          </p>
+          !summary && (
+            // 放不下时跑马灯滚动显示，不截断。
+            <p className="flex text-xs text-muted-foreground">
+              <OverflowText>{t.main.groupEmpty}</OverflowText>
+            </p>
+          )
         }
         volume={{ volume: groupVolume, muted }}
         // 键盘：滑块上按 Enter 与点击卡片相同，展开 / 折叠。
         onEnter={() => void updateGroup(group.id, { expanded: !group.expanded })}
         active={active}
         leading={
-          <button
-            type="button"
-            aria-label={fmt(group.expanded ? t.main.collapseGroup : t.main.expandGroup, {
-              name: group.name,
-            })}
-            aria-expanded={group.expanded}
-            data-ripple-through
-            onClick={() => void updateGroup(group.id, { expanded: !group.expanded })}
-            className="flex size-8 shrink-0 items-center justify-center rounded-lg focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-          >
-            <ChevronRight
-              size={16}
-              className={cn("transition-transform duration-150", group.expanded && "rotate-90")}
-            />
-          </button>
+          <Tooltip content={summary}>
+            <button
+              type="button"
+              aria-label={fmt(group.expanded ? t.main.collapseGroup : t.main.expandGroup, {
+                name: group.name,
+              })}
+              aria-expanded={group.expanded}
+              data-ripple-through
+              onClick={() => void updateGroup(group.id, { expanded: !group.expanded })}
+              className="flex size-8 shrink-0 items-center justify-center rounded-lg focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            >
+              <ChevronRight
+                size={16}
+                className={cn("transition-transform duration-150", group.expanded && "rotate-90")}
+              />
+            </button>
+          </Tooltip>
         }
         trailing={<FolderClosed size={11} aria-label={t.main.group} className="text-muted-foreground/70" />}
         scrollAreaRef={scrollAreaRef}
@@ -1254,6 +1318,13 @@ function DragBadge({ drag }: { drag: DragState }) {
     window.addEventListener("pointermove", onMove);
     return () => window.removeEventListener("pointermove", onMove);
   }, [drag.x, drag.y]);
+  // 拖动期间光标在哪里都显示为抓手，见 index.css 的 [data-app-dragging]。
+  useEffect(() => {
+    document.documentElement.dataset.appDragging = "";
+    return () => {
+      delete document.documentElement.dataset.appDragging;
+    };
+  }, []);
   return (
     <div
       ref={ref}
@@ -1500,6 +1571,9 @@ export function MainPage({ onOpenSettings }: { onOpenSettings: () => void }) {
   const removeFromGroup = useSettingsStore((s) => s.removeFromGroup);
   const updateGroup = useSettingsStore((s) => s.updateGroup);
   const deleteGroup = useSettingsStore((s) => s.deleteGroup);
+  const reorderPinned = useSettingsStore((s) => s.reorderPinned);
+  const reorderGroups = useSettingsStore((s) => s.reorderGroups);
+  const reorderGroupApps = useSettingsStore((s) => s.reorderGroupApps);
   const renameApp = useSettingsStore((s) => s.renameApp);
   const appAliases = useSettingsStore((s) => s.settings?.appAliases ?? NO_ALIASES);
   // 缓存：传给 `GroupItem`，每次新建会让它无法跳过渲染。
@@ -1587,6 +1661,52 @@ export function MainPage({ onOpenSettings }: { onOpenSettings: () => void }) {
     else void unpinApp(appId);
   };
   const { drag, start: startDrag } = useAppDrag(moveTo);
+
+  /**
+   * 键盘 Alt+↑ / ↓：置顶应用、分组、组内应用与看得见的上一个 / 下一个交换位置。其他应用没有手动顺序，不处理。
+   * 捕获阶段拦下，滑块不把它当成调音量。换位后列表重新排列，焦点可能丢失，放回这一行的音量滑块。
+   */
+  const moveByKey = (e: React.KeyboardEvent) => {
+    if (!e.altKey || e.ctrlKey || e.shiftKey || e.metaKey) return;
+    if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (drag || e.repeat) return;
+    const target = e.target as Element;
+    const appRow = target.closest<HTMLElement>("[data-app-id]");
+    const groupRow = target.closest<HTMLElement>("[data-group-id]");
+    // 倒序时整个列表反过来，看到的“上”是顺序里的后一个；组内应用不倒序。
+    const down = e.key === "ArrowDown" ? 1 : -1;
+    const listStep = appsReversed ? -down : down;
+    const running = (id: string) => all.some((a) => a.appId === id);
+    let selector: string | null = null;
+    if (appRow && groupRow?.contains(appRow)) {
+      const appId = appRow.dataset.appId!;
+      const group = groups.find((g) => g.id === groupRow.dataset.groupId);
+      const ids = group && swapWithNeighbour(group.apps.map((m) => m.appId), appId, down, running);
+      if (group && ids) void reorderGroupApps(group.id, ids);
+      selector = `[data-app-id="${CSS.escape(appId)}"]`;
+    } else if (appRow) {
+      const appId = appRow.dataset.appId!;
+      if (!pinnedIds.has(appId)) return;
+      const ids = swapWithNeighbour(pinnedApps.map((a) => a.appId), appId, listStep, (id) => pinnedIds.has(id));
+      if (ids) void reorderPinned(ids);
+      selector = `[data-app-id="${CSS.escape(appId)}"]`;
+    } else if (groupRow) {
+      const groupId = groupRow.dataset.groupId!;
+      const ids = swapWithNeighbour(groups.map((g) => g.id), groupId, listStep, () => true);
+      if (ids) void reorderGroups(ids);
+      selector = `[data-group-id="${CSS.escape(groupId)}"]`;
+    }
+    if (!selector) return;
+    const sel = selector;
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        const slider = document.querySelector<HTMLElement>(`${sel} [data-volume-slider] [role=slider]`);
+        if (slider && document.activeElement !== slider) slider.focus();
+      }),
+    );
+  };
 
   // 列表结构：顺序、增减、会改变行高的内容（“输出到 …”一行、分组里的应用），以及拖动时出现的置顶区。
   // 传给各行作为 Motion 的 `layoutDependency`，只在它变化时测量位置、播放位置动画；只调音量时
@@ -1692,6 +1812,10 @@ export function MainPage({ onOpenSettings }: { onOpenSettings: () => void }) {
             break;
           case "open-apps":
             void commands.openSettingsWindow("apps");
+            break;
+          // 增幅器和音量减小在同一页。
+          case "open-amp":
+            void commands.openSettingsWindow("amp");
             break;
           case "amp-add":
             void addAmpApp("boost", savedOf(arg));
@@ -1939,6 +2063,7 @@ export function MainPage({ onOpenSettings }: { onOpenSettings: () => void }) {
                 // 切换输出设备时以设备为 key 重建，新设备的应用整体淡入（见下方注释）。
                 key={device?.id}
                 data-drop="list"
+                onKeyDownCapture={moveByKey}
                 className="relative flex flex-col gap-row-gap pr-1 pl-3 motion-safe:animate-page-in"
               >
                 {/* 拖动时在列表开头（倒序时在末尾）显示置顶区。 */}

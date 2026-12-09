@@ -1,6 +1,8 @@
 import * as SliderPrimitive from "@radix-ui/react-slider";
 import {
+  type CSSProperties,
   type PointerEvent,
+  type ReactNode,
   type RefObject,
   useEffect,
   useLayoutEffect,
@@ -8,6 +10,7 @@ import {
   useState,
 } from "react";
 import { PILL_THUMB_LOOK } from "@/components/SettingControls";
+import { anchorStyle, useBubbleAnchors, ValueBubble } from "@/components/ValueBubble";
 import { STRETCH_CLASS, useElasticEdge } from "@/lib/elastic";
 import { useSliderSpring } from "@/lib/slider-spring";
 import { cn } from "@/lib/utils";
@@ -80,6 +83,8 @@ type VolumeSliderProps = {
   /** 所在的滚动列表。列表可以滚动时，滚轮让给列表滚动，不再调节音量。 */
   scrollAreaRef?: RefObject<HTMLElement | null>;
   className?: string;
+  /** 拖柄上方的数字气泡内容（不显示应用名称时），见 `ValueBubble`。 */
+  bubble?: ReactNode;
 };
 
 /**
@@ -95,6 +100,7 @@ export function VolumeSlider({
   wheelAreaRef,
   scrollAreaRef,
   className,
+  bubble,
 }: VolumeSliderProps) {
   const [local, setLocal] = useState(value);
   const localRef = useRef(value);
@@ -118,6 +124,10 @@ export function VolumeSlider({
   /** 设置“跟随圆角”：胶囊的圆角随“圆角”设置（--radius-pill），关闭时始终为圆形。 */
   const round = useSettingsStore((s) => s.settings?.sliderFollowCorners ?? true) ? "rounded-pill" : "rounded-full";
   const downX = useRef(0);
+  const anchors = useBubbleAnchors();
+  /** 有气泡时把根元素、看得见的拖柄设为它的锚点。 */
+  const anchor = (name: string, style?: CSSProperties) =>
+    bubble === undefined ? style : anchorStyle(name, style);
 
   /** 到头后还往外调时轨道往外带一下，见 src/lib/elastic.ts。 */
   const edge = useElasticEdge(rootRef);
@@ -283,6 +293,10 @@ export function VolumeSlider({
     <SliderPrimitive.Root
       ref={rootRef}
       data-drag={(dragging && morph) || undefined}
+      // 按着时显示音量气泡（拖出这一行也显示），见 src/index.css 的 [data-value-bubble]。
+      data-volume-slider
+      data-pressed={dragging || undefined}
+      style={anchor(anchors.range)}
       className={cn(
         // 高度即可点击范围：比轨道高得多，便于点中；与旁边的静音按钮等高。
         "group relative flex h-7 w-full cursor-pointer touch-none items-center select-none",
@@ -351,7 +365,7 @@ export function VolumeSlider({
             className={cn("absolute inset-y-0 left-0 bg-(--slider-fill)", round)}
           />
           <span
-            style={{ left: `calc(${thumbX(CAPSULE_THUMB)} - ${CAPSULE_THUMB} / 2)` }}
+            style={anchor(anchors.thumb, { left: `calc(${thumbX(CAPSULE_THUMB)} - ${CAPSULE_THUMB} / 2)` })}
             className="absolute inset-y-0 w-(--capsule-thumb)"
           >
             <span
@@ -384,7 +398,7 @@ export function VolumeSlider({
       {!capsule && (
         <span
           aria-hidden
-          style={{ left: `calc(${thumbX(CLASSIC_THUMB)} - ${CLASSIC_THUMB} / 2)` }}
+          style={anchor(anchors.thumb, { left: `calc(${thumbX(CLASSIC_THUMB)} - ${CLASSIC_THUMB} / 2)` })}
           className={cn(
             "pointer-events-none absolute top-1/2 size-4 -translate-y-1/2 rounded-full",
             STRETCH_CLASS,
@@ -404,6 +418,11 @@ export function VolumeSlider({
           capsule ? cn("h-(--volume-track) w-(--capsule-thumb)", round) : "size-4 rounded-full",
         )}
       />
+      {bubble !== undefined && (
+        <ValueBubble kind="volume" anchors={anchors}>
+          {bubble}
+        </ValueBubble>
+      )}
     </SliderPrimitive.Root>
   );
 }

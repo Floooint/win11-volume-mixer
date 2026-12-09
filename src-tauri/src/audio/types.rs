@@ -35,9 +35,27 @@ pub struct AppAudio {
     pub volume: VolumeState,
     /// 是否有会话正在播放。
     pub active: bool,
-    pub session_count: u32,
+    /// 应用的各个音频会话（不含已过期的），按字段顺序排序，快照之间顺序稳定。
+    pub sessions: Vec<SessionInfo>,
     /// 应用在默认设备以外的哪些输出设备上播放（给应用另选了输出设备时），按标识排序。都在默认设备上时为空。
     pub other_outputs: Vec<String>,
+    /// 增幅器要放大它，但放大失败（如进程不让录音），已改回原声。
+    pub boost_failed: bool,
+}
+
+/// 应用的一个音频会话，详情浮窗逐个列出。同一分组参数的会话在系统音量合成器中显示为一项，
+/// 界面上的“N 个声音”也按分组计数。
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionInfo {
+    pub pid: u32,
+    /// 所在输出设备的标识。
+    pub device_id: String,
+    /// 应用创建会话时指定的 GUID（取自会话实例标识）；默认会话（全零 GUID）为 `None`。
+    pub guid: Option<String>,
+    /// 分组参数（GUID）。
+    pub grouping: String,
+    pub active: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]

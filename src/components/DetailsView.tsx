@@ -3,6 +3,7 @@ import { type AppDetails, commands, events } from "@/bindings";
 import { AppAvatar } from "@/components/AppAvatar";
 import { Tooltip } from "@/components/Tooltip";
 import { useApplyAccent, useSystemAccent } from "@/lib/accent";
+import { soundCount } from "@/lib/app-details";
 import { menuData, onMenuAction } from "@/lib/context-menu";
 import { formatLastSeen } from "@/lib/time";
 import { cn } from "@/lib/utils";
@@ -54,6 +55,7 @@ function PathLink({ path }: { path: string }) {
  */
 export function DetailsView() {
   const [details, setDetails] = useState<AppDetails | null>(null);
+  const [deviceNames, setDeviceNames] = useState<Map<string, string>>(new Map());
   const [accent, setAccent] = useState<string | null>(null);
   const system = useSystemAccent();
   useApplyAccent(accent, system);
@@ -72,8 +74,20 @@ export function DetailsView() {
   useEffect(() => {
     // 窗口尺寸即内容尺寸，不需要滚动条（尺寸调整的瞬间也不闪出滚动条）。
     document.documentElement.style.overflow = "hidden";
-    const unlisten = events.detailsShow.listen((e) => setDetails(e.payload.details));
-    void commands.getAppDetails().then((current) => current && setDetails(current));
+    // 会话所在设备的名称（用户起的名称优先）与详情一起更新，渲染后报告的高度才准确。
+    const show = async (next: AppDetails) => {
+      const [snapshot, settings] = await Promise.all([commands.getSnapshot(), commands.getSettings()]);
+      const outputs = snapshot.status === "ok" ? snapshot.data.outputs : [];
+      setDeviceNames(
+        new Map([
+          ...outputs.map((o): [string, string] => [o.id, o.name]),
+          ...settings.outputAliases.map((a): [string, string] => [a.id, a.alias]),
+        ]),
+      );
+      setDetails(next);
+    };
+    const unlisten = events.detailsShow.listen((e) => void show(e.payload.details));
+    void commands.getAppDetails().then((current) => current && show(current));
     void commands.getSettings().then((settings) => setAccent(settings.accent));
     return () => void unlisten.then((fn) => fn());
   }, []);
@@ -91,6 +105,7 @@ export function DetailsView() {
   if (!details) return null;
   const { app, alias } = details;
   const percent = Math.round(app.volume.volume * 100);
+  const sounds = soundCount(app);
   return (
     <div ref={contentRef} className="flex flex-col gap-3 p-3 text-xs">
       <div className="flex items-center gap-3">
@@ -115,7 +130,7 @@ export function DetailsView() {
             ? [
                 app.active ? t.common.playing : t.details.notPlaying,
                 app.volume.muted ? t.common.muted : fmt(t.details.volume, { percent }),
-                app.sessionCount > 1 ? fmt(t.common.soundCount, { count: app.sessionCount }) : null,
+                sounds > 1 ? fmt(t.common.soundCount, { count: sounds }) : null,
               ]
             : // 设置页“应用”列表中没在运行的应用：没有音量可显示。
               [
@@ -127,6 +142,29 @@ export function DetailsView() {
             .filter(Boolean)
             .join(" · ")}
         </Field>
+        {details.running && app.sessions.length > 0 && (
+          <Field label={t.details.sessions}>
+            <ul className="flex flex-col gap-1.5">
+              {app.sessions.map((s) => (
+                <li key={`${s.pid}|${s.deviceId}|${s.guid}|${s.grouping}`}>
+                  <p>
+                    {[
+                      s.active ? t.common.playing : t.details.notPlaying,
+                      deviceNames.get(s.deviceId) ?? t.names.unknownDevice,
+                      fmt(t.details.pid, { pid: s.pid }),
+                    ].join(" · ")}
+                  </p>
+                  <p className="font-mono text-11 text-muted-foreground">
+                    {fmt(t.details.sessionGuid, { guid: s.guid ?? t.details.defaultSession })}
+                  </p>
+                  <p className="font-mono text-11 text-muted-foreground">
+                    {fmt(t.details.grouping, { grouping: s.grouping })}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          </Field>
+        )}
       </dl>
     </div>
   );
