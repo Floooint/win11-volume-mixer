@@ -989,27 +989,30 @@ const AppItem = memo(function AppItem({
           )
         }
         scrollAreaRef={scrollAreaRef}
+        // 不显示名称时行尾小图标一律不显示，各行音量条一样长（2026-12-10 用户要求）。
         trailing={
-          <>
-            {app.boostFailed && (
-              <Tooltip content={t.amp.boostFailed}>
-                <TriangleAlert size={12} aria-label={t.amp.boostFailed} className="text-warning" />
-              </Tooltip>
-            )}
-            {app.background && (
-              <Tooltip content={backgroundTip}>
-                {/* 静音用带星星的月亮，调低用月亮（2026-12-10 用户选定）。 */}
-                {background?.action === "lower" ? (
-                  <Moon size={12} aria-label={backgroundTip} className="text-muted-foreground/70" />
-                ) : (
-                  <MoonStar size={12} aria-label={backgroundTip} className="text-muted-foreground/70" />
-                )}
-              </Tooltip>
-            )}
-            {placement.kind === "pinned" && (
-              <Pin size={11} aria-label={t.main.pinned} className="text-muted-foreground/70" />
-            )}
-          </>
+          showNames && (
+            <>
+              {app.boostFailed && (
+                <Tooltip content={t.amp.boostFailed}>
+                  <TriangleAlert size={12} aria-label={t.amp.boostFailed} className="text-warning" />
+                </Tooltip>
+              )}
+              {app.background && (
+                <Tooltip content={backgroundTip}>
+                  {/* 静音用带星星的月亮，调低用月亮（2026-12-10 用户选定）。 */}
+                  {background?.action === "lower" ? (
+                    <Moon size={12} aria-label={backgroundTip} className="text-muted-foreground/70" />
+                  ) : (
+                    <MoonStar size={12} aria-label={backgroundTip} className="text-muted-foreground/70" />
+                  )}
+                </Tooltip>
+              )}
+              {placement.kind === "pinned" && (
+                <Pin size={11} aria-label={t.main.pinned} className="text-muted-foreground/70" />
+              )}
+            </>
+          )
         }
         onVolumeChange={(v, fade) => setAppVolume(app.appId, v, fade)}
         // 分组内的应用单独调节结束时，记下它在组音量 100% 时的音量（调节期间不写设置文件）。

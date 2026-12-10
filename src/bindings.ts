@@ -753,7 +753,7 @@ export type Settings_Deserialize = {
 	ampApps?: AmpApp[],
 	/**  整体增幅模式的增幅（百分比）。 */
 	ampOverallBoost?: number,
-	/**  允许增幅最高到 2000%（默认最高 1000%）。 */
+	/**  允许增幅最高到 1000 倍（默认最高 10 倍）。 */
 	ampAllowExtended?: boolean,
 	ampLimiter?: LimiterMode,
 	/**  放大时把原声压到用户音量的百分之几（调试用）。 */
@@ -953,7 +953,7 @@ export type Settings_Serialize = {
 	ampApps: AmpApp[],
 	/**  整体增幅模式的增幅（百分比）。 */
 	ampOverallBoost: number,
-	/**  允许增幅最高到 2000%（默认最高 1000%）。 */
+	/**  允许增幅最高到 1000 倍（默认最高 10 倍）。 */
 	ampAllowExtended: boolean,
 	ampLimiter: LimiterMode,
 	/**  放大时把原声压到用户音量的百分之几（调试用）。 */

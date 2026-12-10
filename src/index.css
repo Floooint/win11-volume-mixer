@@ -128,6 +128,15 @@ html:not([data-font="system"]) {
 }
 
 /*
+ * 滚动条滑块左右各缩进多少（见 .scroll-area）：平时细，鼠标靠近时变宽。同上，注册后才能过渡。
+ */
+@property --scrollbar-inset {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 2px;
+}
+
+/*
  * 圆角。不放进 inline：工具类引用这些变量，主窗口按“圆角”设置整组替换（见下方 data-corners）。
  * panel 只用于主面板外框。
  */
@@ -374,9 +383,18 @@ html[data-window="main"][data-slider="capsule"][data-track="thick"] {
 @layer components {
   /* 可滚动区域：始终预留右侧滚动条的位置（宽 8 px），滚动条出现或消失时内容不再横向跳动。
      预留的空间在右侧，内容的右内边距相应减少 8 px（如 pr-1 代替 pr-3），与左侧对齐。
-     样式参考 Windows 11：细圆角滑块，悬停时加粗、加深。 */
+     样式参考 Windows 11：细圆角滑块，鼠标靠近时带动画变宽（data-scrollbar-near，见 src/lib/scrollbar.ts），
+     悬停在滑块上时加深。每个滚动区自己设缩进，嵌套的列表不跟着外层变宽。 */
   .scroll-area {
     scrollbar-gutter: stable;
+    --scrollbar-inset: 2px;
+    @variant motion-safe {
+      transition: --scrollbar-inset 150ms ease-out;
+    }
+  }
+
+  .scroll-area[data-scrollbar-near] {
+    --scrollbar-inset: 0px;
   }
 
   .scroll-area::-webkit-scrollbar {
@@ -392,20 +410,31 @@ html[data-window="main"][data-slider="capsule"][data-track="thick"] {
     display: none;
   }
 
+  /* 滑块：上下各留 2px，左右缩进 --scrollbar-inset。边框宽度会被取整到整像素，单靠边框变宽时一跳就到，
+     所以边框只取整数部分（圆头由它和圆角形成），不足 1px 的部分用背景渐变从两侧再收进去，逐帧连续变化。
+     渐变里的颜色放在 --scrollbar-thumb，悬停、按住时只换这个变量。 */
   .scroll-area::-webkit-scrollbar-thumb {
-    border: 2px solid transparent;
-    border-radius: 9999px;
-    background-clip: padding-box;
-    background-color: color-mix(
+    --scrollbar-thumb: color-mix(
       in oklch,
       var(--foreground) calc(28% * var(--scrollbar-opacity)),
       transparent
     );
+    --scrollbar-fraction: calc(var(--scrollbar-inset) - round(down, var(--scrollbar-inset), 1px));
+    border: 2px solid transparent;
+    border-inline-width: round(down, var(--scrollbar-inset), 1px);
+    /* 竖直方向的圆角加上 2px 的上下边框，两端才是半圆；只写 9999px 时滑块变宽后两端被压扁。 */
+    border-radius: 4px / calc(6px - var(--scrollbar-inset));
+    background-clip: padding-box;
+    background-image: linear-gradient(
+      90deg,
+      transparent var(--scrollbar-fraction),
+      var(--scrollbar-thumb) var(--scrollbar-fraction) calc(100% - var(--scrollbar-fraction)),
+      transparent calc(100% - var(--scrollbar-fraction))
+    );
   }
 
   .scroll-area::-webkit-scrollbar-thumb:hover {
-    border-width: 1px;
-    background-color: color-mix(
+    --scrollbar-thumb: color-mix(
       in oklch,
       var(--foreground) calc(45% * var(--scrollbar-opacity)),
       transparent
@@ -413,8 +442,7 @@ html[data-window="main"][data-slider="capsule"][data-track="thick"] {
   }
 
   .scroll-area::-webkit-scrollbar-thumb:active {
-    border-width: 1px;
-    background-color: color-mix(
+    --scrollbar-thumb: color-mix(
       in oklch,
       var(--foreground) calc(60% * var(--scrollbar-opacity)),
       transparent
@@ -425,6 +453,12 @@ html[data-window="main"][data-slider="capsule"][data-track="thick"] {
   .scroll-area-autohide {
     --scrollbar-opacity: 0;
     transition: --scrollbar-opacity 200ms;
+    /* 同时保留 .scroll-area 的变宽过渡，否则被这里的 transition 盖掉。 */
+    @variant motion-safe {
+      transition:
+        --scrollbar-opacity 200ms,
+        --scrollbar-inset 150ms ease-out;
+    }
   }
 
   [data-panel]:hover .scroll-area-autohide {

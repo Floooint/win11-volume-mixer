@@ -382,10 +382,10 @@ pub struct AmpApp {
     pub boost: u32,
 }
 
-/// 增幅的下限、默认上限和打开“允许最高 2000%”后的上限（百分比）。
+/// 增幅的下限、默认上限和打开“允许最高 1000 倍”后的上限（百分比）。
 pub const AMP_BOOST_MIN: u32 = 100;
 pub const AMP_BOOST_MAX: u32 = 1000;
-pub const AMP_BOOST_MAX_EXTENDED: u32 = 2000;
+pub const AMP_BOOST_MAX_EXTENDED: u32 = 100_000;
 /// 压低比例（百分比）的范围。
 pub const AMP_DUCK_RANGE: std::ops::RangeInclusive<u32> = 1..=30;
 
@@ -628,7 +628,7 @@ pub struct Settings {
     pub amp_apps: Vec<AmpApp>,
     /// 整体增幅模式的增幅（百分比）。
     pub amp_overall_boost: u32,
-    /// 允许增幅最高到 2000%（默认最高 1000%）。
+    /// 允许增幅最高到 1000 倍（默认最高 10 倍）。
     pub amp_allow_extended: bool,
     pub amp_limiter: crate::audio::LimiterMode,
     /// 放大时把原声压到用户音量的百分之几（调试用）。
@@ -1715,11 +1715,11 @@ mod tests {
 
         let settings = Settings {
             amp_allow_extended: true,
-            amp_overall_boost: 5000,
+            amp_overall_boost: 200_000,
             ..Settings::default()
         }
         .normalized();
-        assert_eq!(settings.amp_overall_boost, 2000);
+        assert_eq!(settings.amp_overall_boost, 100_000);
     }
 
     #[test]

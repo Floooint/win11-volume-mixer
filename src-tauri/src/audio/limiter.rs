@@ -176,12 +176,14 @@ mod tests {
 
     #[test]
     fn 预读限幅不超过上限() {
-        for gain in [2.0, 3.0, 4.0, 20.0 / 0.03] {
+        // 最后一个是最大增幅 1000 倍、原声压到最低 1% 时的增益。
+        for gain in [2.0, 3.0, 4.0, 20.0 / 0.03, 1000.0 / 0.01] {
             let mut limiter = Limiter::new(LimiterMode::Lookahead, 2, RATE, gain);
             let mut samples = sine(1000.0, 0.9, RATE as usize);
             // 中间突然来一个满幅脉冲。
             samples[40_000] = 1.0;
             limiter.process(&mut samples);
+            assert!(samples.iter().all(|s| s.is_finite()), "gain {gain}");
             assert!(peak(&samples) <= CEILING, "gain {gain}: {}", peak(&samples));
         }
     }

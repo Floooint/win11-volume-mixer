@@ -1,5 +1,5 @@
 import { Feather, Plus, Search, X, Zap } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { type AmpMode, type AppAudio, commands, type LimiterMode, type SavedApp } from "@/bindings";
 import { AppAvatar } from "@/components/AppAvatar";
 import { BoostBar } from "@/components/BoostBar";
@@ -18,6 +18,7 @@ import {
   SubSettings,
   Switch,
 } from "@/components/SettingControls";
+import { STRETCH_Y_CLASS, useOverscrollBounce } from "@/lib/elastic";
 import { formatLastSeen } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { plain } from "@/lib/rich-text";
@@ -79,6 +80,9 @@ export function AddAppPicker({
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
+  const listRef = useRef<HTMLUListElement>(null);
+  /** 列表滚到头后还往外滚时回弹，同主窗口和设置页（见 src/lib/elastic.ts）。 */
+  const onListWheel = useOverscrollBounce(listRef);
   const close = () => {
     setOpen(false);
     setQuery("");
@@ -130,33 +134,43 @@ export function AddAppPicker({
               {candidates.length === 0 ? t.amp.noCandidates : t.settings.appList.noMatch}
             </p>
           ) : (
-            <ul className="scroll-area flex max-h-56 flex-col overflow-y-auto">
-              {shown.map((c) => (
-                <li key={c.appId}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onAdd({ appId: c.appId, name: c.name });
-                      close();
-                    }}
-                    className={cn(
-                      "relative isolate flex w-full items-center gap-2.5 rounded-md px-1.5 py-1 text-left hover:bg-accent",
-                      "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset",
-                    )}
-                  >
-                    <Ripple />
-                    <AppAvatar key={c.icon ?? ""} app={avatarOf(c.appId, c.name, c.icon)} />
-                    <OverflowText className="min-w-0 flex-1 text-sm">{c.name}</OverflowText>
-                    <span className="shrink-0 text-xs text-muted-foreground">
-                      {c.note ??
-                        (c.lastSeen === null
-                          ? t.settings.appList.running
-                          : fmt(t.settings.appList.lastSeen, { time: formatLastSeen(c.lastSeen) }))}
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
+            // overscroll-contain：滚到头时只回弹，不接着滚设置页。
+            <div
+              onWheel={onListWheel}
+              className="scroll-area max-h-56 overflow-y-auto overscroll-contain"
+            >
+              <ul
+                ref={listRef}
+                // 先设为 0：变量会继承，没回弹过时会读到设置页的值，设置页回弹时列表多移一倍。
+                className={cn("flex flex-col [--list-stretch:0px]", STRETCH_Y_CLASS)}
+              >
+                {shown.map((c) => (
+                  <li key={c.appId}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onAdd({ appId: c.appId, name: c.name });
+                        close();
+                      }}
+                      className={cn(
+                        "relative isolate flex w-full items-center gap-2.5 rounded-md px-1.5 py-1 text-left hover:bg-accent",
+                        "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset",
+                      )}
+                    >
+                      <Ripple />
+                      <AppAvatar key={c.icon ?? ""} app={avatarOf(c.appId, c.name, c.icon)} />
+                      <OverflowText className="min-w-0 flex-1 text-sm">{c.name}</OverflowText>
+                      <span className="shrink-0 text-xs text-muted-foreground">
+                        {c.note ??
+                          (c.lastSeen === null
+                            ? t.settings.appList.running
+                            : fmt(t.settings.appList.lastSeen, { time: formatLastSeen(c.lastSeen) }))}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
           )}
         </div>
       </Expand>

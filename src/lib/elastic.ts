@@ -162,11 +162,15 @@ export function useElasticEdge(
   };
 }
 
-/** 从 `from` 往上到 `root`（不含）之间，有没有还能往 `down` 方向滚动的元素（如页面里嵌套的列表）。 */
+/**
+ * 从 `from` 往上到 `root`（不含）之间，有没有接下这次滚动的元素（如页面里嵌套的列表）：还能往 `down` 方向滚，
+ * 或滚到头但不把滚动传给外层（overscroll-behavior 不是 auto，如自带回弹的“加入应用”列表）。
+ */
 function innerCanScroll(from: Element, root: Element, down: boolean): boolean {
   for (let el: Element | null = from; el && el !== root; el = el.parentElement) {
     if (el.scrollHeight <= el.clientHeight) continue;
     if (down ? el.scrollTop + el.clientHeight < el.scrollHeight - 1 : el.scrollTop > 0) return true;
+    if (getComputedStyle(el).overscrollBehaviorY !== "auto") return true;
   }
   return false;
 }

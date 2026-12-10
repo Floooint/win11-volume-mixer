@@ -33,7 +33,7 @@ const WHEEL_END_MS = 250;
 const SHOWN_P = "clamp(0, var(--vol-p), 1)";
 
 /** 拖柄中心的横坐标：拖柄宽 `w`，不超出轨道，与 Radix 对拖柄的定位一致（同设置页的 `pillAt`）。 */
-const thumbX = (w: string) => `calc(${w} / 2 + ${SHOWN_P} * (100% - ${w}))`;
+export const thumbX = (w: string) => `calc(${w} / 2 + ${SHOWN_P} * (100% - ${w}))`;
 
 /** 经典样式的拖柄直径（size-4），改动时同步修改。 */
 const CLASSIC_THUMB = "16px";
@@ -45,13 +45,13 @@ const CAPSULE_THUMB = "var(--capsule-thumb)";
  * 按住拖柄的手感（设置“按住变形”，开着时根元素才带 data-drag）：按下时很快缩小一点，
  * 松手时按回弹曲线放大，略微越过原大小再落回，像按下又松开一颗按钮。只缩放，不变宽，不会越出轨道。
  */
-const PRESS_LOOK = cn(
+export const PRESS_LOOK = cn(
   "motion-safe:transition-[scale] motion-safe:duration-[400ms] ease-[cubic-bezier(0.3,1.6,0.5,1)]",
   "group-data-drag:scale-86 group-data-drag:duration-100 group-data-drag:ease-out",
 );
 
 /** 按下后指针移动超过这个距离（px）算拖动：拖柄改为紧跟指针，不再回弹。 */
-const DRAG_SLOP = 3;
+export const DRAG_SLOP = 3;
 
 /** 外部值变化超过这个量（0–1）时滑过去，见 `VolumeSlider` 中的同步。 */
 const GLIDE_MIN = 0.05;

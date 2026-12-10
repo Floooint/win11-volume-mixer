@@ -1485,12 +1485,16 @@ export function SettingsPage({
               <SettingRow
                 icon={Ellipsis}
                 title={t.settings.textOverflow}
-                help={t.settings.textOverflowHelp}
                 isDefault={isDefault("textOverflow")}
                 onReset={() => reset("textOverflow")}
                 below={
-                  <div className="w-44 rounded-md border border-border bg-background/60 px-2 py-1">
-                    <OverflowText className="text-sm">{t.settings.textOverflowSample}</OverflowText>
+                  <div className="flex items-center gap-3">
+                    <span className="flex-1 text-xs leading-relaxed text-muted-foreground">
+                      {t.settings.textOverflowNote}
+                    </span>
+                    <div className="w-44 shrink-0 rounded-md border border-border bg-background/60 px-2 py-1">
+                      <OverflowText className="text-sm">{t.settings.textOverflowSample}</OverflowText>
+                    </div>
                   </div>
                 }
               >

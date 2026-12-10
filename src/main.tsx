@@ -8,6 +8,7 @@ import { DetailsView } from "./components/DetailsView";
 import { installContextMenu } from "./lib/context-menu";
 import { installArrowNav, isTextInput } from "./lib/keyboard-nav";
 import { markOpen, readyAndReportOpenTiming } from "./lib/open-timing";
+import { installScrollbarHover } from "./lib/scrollbar";
 import "./index.css";
 
 // 打包后所有模块在同一个脚本中，执行到这里说明脚本已解析、各模块已初始化。
@@ -20,6 +21,7 @@ const isMain = label === "main";
 let listening: Promise<unknown> = Promise.resolve();
 
 installContextMenu();
+installScrollbarHover();
 if (!isDetails) installArrowNav();
 // 主窗口的页面背景透明，底色画在面板上（见 index.css）。
 if (isMain) {
