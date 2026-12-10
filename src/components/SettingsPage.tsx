@@ -1925,7 +1925,7 @@ export function SettingsPage({
         return (
           <>
             <SettingsGroup>
-              <ShortcutSettings />
+              <ShortcutSettings onOpenOutputs={() => setPage("outputs")} />
             </SettingsGroup>
             <SettingsGroup label={t.settings.groups.wheelModifier}>
               <WheelModifierSettings />

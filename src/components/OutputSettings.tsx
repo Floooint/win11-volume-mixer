@@ -81,7 +81,6 @@ export function OutputSettings() {
         <SettingRow
           icon={Zap}
           title={t.settings.outputRow}
-          description={t.settings.outputRowDescription}
           help={t.settings.outputRowHelp}
           isDefault={!defaults || outputRow === defaults.outputRow}
           onReset={() => defaults && save({ outputRow: defaults.outputRow })}
@@ -158,22 +157,10 @@ export function OutputSettings() {
   );
 }
 
-const STYLE_CHOICES: { value: OutputButtonStyle; label: string; hint: string }[] = [
-  {
-    value: "segmented",
-    label: t.settings.buttonStyles.segmented,
-    hint: t.settings.buttonStyles.segmentedHint,
-  },
-  {
-    value: "light",
-    label: t.settings.buttonStyles.light,
-    hint: t.settings.buttonStyles.lightHint,
-  },
-  {
-    value: "compact",
-    label: t.settings.buttonStyles.compact,
-    hint: t.settings.buttonStyles.compactHint,
-  },
+const STYLE_CHOICES: { value: OutputButtonStyle; label: string }[] = [
+  { value: "segmented", label: t.settings.buttonStyles.segmented },
+  { value: "light", label: t.settings.buttonStyles.light },
+  { value: "compact", label: t.settings.buttonStyles.compact },
 ];
 
 /** 还没有常用设备时，预览用的示例设备。 */
@@ -290,10 +277,7 @@ function ButtonStylePicker({
               >
                 {selected && <span className="size-1.5 rounded-full bg-primary" />}
               </span>
-              <span className="flex min-w-0 flex-col">
-                <span className={cn(selected && "font-medium")}>{choice.label}</span>
-                <span className="text-xs text-muted-foreground">{choice.hint}</span>
-              </span>
+              <span className={cn("min-w-0", selected && "font-medium")}>{choice.label}</span>
             </span>
             {/* 预览：和主窗口里总音量卡片中的样子相同。 */}
             <span aria-hidden className="pointer-events-none rounded-lg border border-border bg-card px-2.5 py-2">

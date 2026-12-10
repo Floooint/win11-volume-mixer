@@ -452,18 +452,14 @@
 
     "outputRow": "显示输出设备",
     "outputRows": { "name": "设备名", "favorites": "常用设备", "hidden": "不显示" },
-    "outputRowDescription": "总音量卡片里显示当前设备名，或常用设备按钮（点一下即切换）",
     "outputRowHelp": "[b]常用设备[/]：[b]右键[/]按钮可只用于播放或通话，最后的 [b]⋯[/] 打开全部设备\n[b]不显示[/]：点总音量卡片，或右键“打开设备列表”切换设备",
     "needQuickSwitch": "先把上面的“显示输出设备”选为“常用设备”",
     "noFavorites": "在下方点亮星标选择常用设备（最多 {max} 个）",
     "buttonStyle": "按钮样式",
     "buttonStyles": {
       "segmented": "分段控件",
-      "segmentedHint": "常用设备合在一条底色里，选中的一段凸起显示，像 Win11 设置里的切换控件",
       "light": "浅色按钮",
-      "lightHint": "选中的设备为浅色底，其余只有文字，悬停才出现底色",
-      "compact": "紧凑图标",
-      "compactHint": "只显示图标，放在“总音量”右侧，卡片最矮。各设备最好选不同的图标"
+      "compact": "紧凑图标"
     },
     "showName": "显示设备名",
     "showIcon": "显示图标",
@@ -503,7 +499,10 @@
     "volumeShortcutHelp": "每次调节的幅度为“托盘与任务栏 › 每格音量”，按住连续调节。音量浮层和提示音也按滚轮的设置",
     "toggleMuteHelp": "开启“显示 Windows 音量浮层”时，与键盘的静音键一样显示浮层",
     "nextFavoriteOutputHelp": "在常用输出设备之间按顺序循环切换",
-    "nextFavoriteOutputDisabled": "需先在输出设备页把“显示输出设备”选为“常用设备”，并添加常用设备",
+    "nextFavoriteOutputSettings":"前往“输出设备”页设置",
+    "nextFavoriteOutputNoFavorites": "还没有常用设备，前往“输出设备”页添加",
+    "nextFavoriteOutputEnable": "开启",
+    "nextFavoriteOutputEnableTip": "把“输出设备 › 显示输出设备”选为“常用设备”",
     "shortcutUsed": "已用于“{title}”",
     "wheelModifierMaster": "调总音量",
     "wheelModifierMasterHelp": "按住设置的键滚动滚轮，任何位置都能调总音量，全屏时不用切回桌面\n每格幅度、浮层和提示音同“托盘与任务栏”的滚轮设置\n[warn]Fn 键不能用；管理员身份运行的程序在前台时仍会收到滚轮[/]",

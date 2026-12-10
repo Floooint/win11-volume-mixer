@@ -1,5 +1,6 @@
 import {
   AppWindow,
+  ArrowRight,
   type LucideIcon,
   Mouse,
   MousePointerClick,
@@ -13,6 +14,7 @@ import { useEffect, useState } from "react";
 import { commands, type ShortcutAction, type ShortcutError } from "@/bindings";
 import { Ripple } from "@/components/Ripple";
 import { SettingRow, ShortcutInput } from "@/components/SettingControls";
+import { Tooltip } from "@/components/Tooltip";
 import { cn } from "@/lib/utils";
 import { useSettingsStore } from "@/stores/settings";
 import { fmt, t } from "@/lib/strings";
@@ -70,9 +72,16 @@ const SHORTCUTS: { key: ShortcutKey; action: ShortcutAction; title: string; icon
 
 /**
  * 全局快捷键：各项分别设置，默认都不设置。注册失败（被占用）的显示原因。
- * `hideNextOutput`：不显示“切换到下一个常用设备”（快速入门中还没设置常用设备，这一项只会置灰）。
+ * `hideNextOutput`：不显示“切换到下一个常用设备”（快速入门中还没设置常用设备，这一项用不了）。
+ * “切换到下一个常用设备”下方一直有跳到输出设备页的链接；没开常用设备时，右侧换成“开启”按钮。
  */
-export function ShortcutSettings({ hideNextOutput = false }: { hideNextOutput?: boolean }) {
+export function ShortcutSettings({
+  hideNextOutput = false,
+  onOpenOutputs,
+}: {
+  hideNextOutput?: boolean;
+  onOpenOutputs?: () => void;
+}) {
   const settings = useSettingsStore((s) => s.settings);
   const save = useSettingsStore((s) => s.save);
   const [errors, setErrors] = useState<ShortcutError[]>([]);
@@ -80,13 +89,62 @@ export function ShortcutSettings({ hideNextOutput = false }: { hideNextOutput?: 
   useEffect(refreshErrors, []);
 
   if (!settings) return null;
-  const quickSwitch = settings.outputRow === "favorites" && settings.favoriteOutputs.length > 0;
+  const favoritesOn = settings.outputRow === "favorites";
+  const quickSwitch = favoritesOn && settings.favoriteOutputs.length > 0;
   const shown = SHORTCUTS.filter(({ action }) => !(hideNextOutput && action === "nextOutput"));
+  const outputsLink = (text: string) =>
+    onOpenOutputs ? (
+      <button
+        type="button"
+        onClick={onOpenOutputs}
+        data-nav-skip
+        className={cn(
+          "relative isolate -mx-1 inline-flex items-center gap-1 rounded-md px-1 py-0.5 text-xs text-primary",
+          "hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+        )}
+      >
+        <Ripple />
+        {text}
+        <ArrowRight size={11} aria-hidden className="shrink-0" />
+      </button>
+    ) : (
+      text
+    );
 
   return (
     <>
       {shown.map(({ key, action, title, icon, help }) => {
         const error = errors.find((e) => e.action === action)?.message;
+        if (action === "nextOutput" && !quickSwitch) {
+          return (
+            <SettingRow
+              key={key}
+              icon={icon}
+              title={title}
+              help={help}
+              description={outputsLink(
+                favoritesOn ? t.settings.nextFavoriteOutputNoFavorites : t.settings.nextFavoriteOutputSettings,
+              )}
+            >
+              {!favoritesOn && (
+                <Tooltip content={t.settings.nextFavoriteOutputEnableTip}>
+                  <button
+                    type="button"
+                    onClick={() => void save({ outputRow: "favorites" })}
+                    className={cn(
+                      "relative isolate inline-flex h-8 min-w-28 items-center justify-center rounded-md px-2 text-xs font-medium",
+                      "bg-primary text-primary-foreground hover:bg-primary/90",
+                      "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+                    )}
+                  >
+                    <Ripple />
+                    {t.settings.nextFavoriteOutputEnable}
+                  </button>
+                </Tooltip>
+              )}
+            </SettingRow>
+          );
+        }
         return (
           <SettingRow
             key={key}
@@ -96,9 +154,7 @@ export function ShortcutSettings({ hideNextOutput = false }: { hideNextOutput?: 
             isDefault={settings[key] === null}
             onReset={() => void save({ [key]: null }).then(() => setTimeout(refreshErrors, 100))}
             resetAsClear
-            disabled={
-              action === "nextOutput" && !quickSwitch ? t.settings.nextFavoriteOutputDisabled : undefined
-            }
+            description={action === "nextOutput" ? outputsLink(t.settings.nextFavoriteOutputSettings) : undefined}
             below={error && <p className="text-xs text-destructive">{error}</p>}
           >
             <ShortcutInput
