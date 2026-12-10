@@ -3,7 +3,7 @@
 use tauri::{Manager, State};
 use tauri_specta::Event;
 
-use crate::audio::{AudioService, AudioSnapshot, Command, OutputRole};
+use crate::audio::{AudioService, AudioSnapshot, Command, FadeTime, OutputRole};
 use crate::config::{Config, Settings};
 use crate::debug_virtual::{Virtual, is_virtual};
 use crate::error::AppResult;
@@ -27,20 +27,42 @@ pub fn audio_service_running() -> bool {
     crate::audio::service_running()
 }
 
+/// 音量、静音命令的 `fade`：这次修改可以渐变（点击音量条、输入数字、静音），不能渐变的是拖动、滚轮、方向键。
+/// 开着“音量渐变”时换成渐变时长。
+fn fade_time(config: &Config, fade: bool) -> FadeTime {
+    if fade {
+        config.read(|s| s.fade_time())
+    } else {
+        None
+    }
+}
+
 #[tauri::command]
 #[specta::specta]
-pub async fn set_master_volume(audio: State<'_, AudioService>, volume: f32) -> AppResult<()> {
+pub async fn set_master_volume(
+    audio: State<'_, AudioService>,
+    config: State<'_, Config>,
+    volume: f32,
+    fade: bool,
+) -> AppResult<()> {
     let volume = clamp(volume);
+    let fade = fade_time(&config, fade);
     audio
-        .request(|reply| Command::SetMasterVolume(volume, reply))
+        .request(|reply| Command::SetMasterVolume(volume, fade, reply))
         .await
 }
 
 #[tauri::command]
 #[specta::specta]
-pub async fn set_master_mute(audio: State<'_, AudioService>, muted: bool) -> AppResult<()> {
+pub async fn set_master_mute(
+    audio: State<'_, AudioService>,
+    config: State<'_, Config>,
+    muted: bool,
+    fade: bool,
+) -> AppResult<()> {
+    let fade = fade_time(&config, fade);
     audio
-        .request(|reply| Command::SetMasterMute(muted, reply))
+        .request(|reply| Command::SetMasterMute(muted, fade, reply))
         .await
 }
 
@@ -48,15 +70,18 @@ pub async fn set_master_mute(audio: State<'_, AudioService>, muted: bool) -> App
 #[specta::specta]
 pub async fn set_app_volume(
     audio: State<'_, AudioService>,
+    config: State<'_, Config>,
     app_id: String,
     volume: f32,
+    fade: bool,
 ) -> AppResult<()> {
     if is_virtual(&app_id) {
         return Ok(());
     }
     let volume = clamp(volume);
+    let fade = fade_time(&config, fade);
     audio
-        .request(|reply| Command::SetAppVolume(app_id, volume, reply))
+        .request(|reply| Command::SetAppVolume(app_id, volume, fade, reply))
         .await
 }
 
@@ -64,14 +89,17 @@ pub async fn set_app_volume(
 #[specta::specta]
 pub async fn set_app_mute(
     audio: State<'_, AudioService>,
+    config: State<'_, Config>,
     app_id: String,
     muted: bool,
+    fade: bool,
 ) -> AppResult<()> {
     if is_virtual(&app_id) {
         return Ok(());
     }
+    let fade = fade_time(&config, fade);
     audio
-        .request(|reply| Command::SetAppMute(app_id, muted, reply))
+        .request(|reply| Command::SetAppMute(app_id, muted, fade, reply))
         .await
 }
 
@@ -120,8 +148,10 @@ pub fn play_volume_feedback(config: State<'_, Config>, feedback: State<'_, Feedb
 #[specta::specta]
 pub async fn set_group_volume(
     audio: State<'_, AudioService>,
+    config: State<'_, Config>,
     apps: Vec<(String, f32)>,
     volume: f32,
+    fade: bool,
 ) -> AppResult<()> {
     let volume = clamp(volume);
     let apps = apps
@@ -129,8 +159,9 @@ pub async fn set_group_volume(
         .filter(|(id, _)| !is_virtual(id))
         .map(|(id, v)| (id, clamp(v)))
         .collect();
+    let fade = fade_time(&config, fade);
     audio
-        .request(|reply| Command::SetGroupVolume(apps, volume, reply))
+        .request(|reply| Command::SetGroupVolume(apps, volume, fade, reply))
         .await
 }
 
@@ -182,12 +213,15 @@ pub async fn set_reduce_percent(
 #[specta::specta]
 pub async fn set_group_mute(
     audio: State<'_, AudioService>,
+    config: State<'_, Config>,
     app_ids: Vec<String>,
     muted: bool,
+    fade: bool,
 ) -> AppResult<()> {
     let app_ids = app_ids.into_iter().filter(|id| !is_virtual(id)).collect();
+    let fade = fade_time(&config, fade);
     audio
-        .request(|reply| Command::SetGroupMute(app_ids, muted, reply))
+        .request(|reply| Command::SetGroupMute(app_ids, muted, fade, reply))
         .await
 }
 
@@ -368,6 +402,13 @@ pub fn close_settings_window(app: tauri::AppHandle) {
 #[specta::specta]
 pub fn hide_main_window(app: tauri::AppHandle) {
     crate::window::hide_main(&app);
+}
+
+/// 设置页预览弹出动画：主窗口按当前设置收起再弹出。
+#[tauri::command]
+#[specta::specta]
+pub fn preview_popup(app: tauri::AppHandle) {
+    crate::window::preview_popup(&app);
 }
 
 /// 设置窗口首次渲染完成，此时定位并显示。

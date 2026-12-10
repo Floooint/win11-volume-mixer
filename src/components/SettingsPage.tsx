@@ -31,7 +31,9 @@ import {
   type LucideIcon,
   MemoryStick,
   Monitor,
+  MonitorPlay,
   Moon,
+  MoonStar,
   Mouse,
   Move,
   MoveVertical,
@@ -42,6 +44,7 @@ import {
   PanelTop,
   Palette,
   Pin,
+  Play,
   Power,
   RefreshCw,
   RotateCcw,
@@ -56,6 +59,7 @@ import {
   Sun,
   SunMoon,
   Tag,
+  TrendingUp,
   Type,
   UnfoldVertical,
   Volume2,
@@ -92,10 +96,11 @@ import { useUpdateStatus } from "@/lib/update";
 import { focusFirstCard, isEntered, isTextInput, returnToCard } from "@/lib/keyboard-nav";
 import { AmpSettings } from "@/components/AmpSettings";
 import { AppsSettings } from "@/components/AppsSettings";
+import { BackgroundApps } from "@/components/BackgroundApps";
 import { ColorPicker, CustomSwatch } from "@/components/ColorPicker";
 import { IconButton } from "@/components/IconButton";
 import { OverflowText } from "@/components/OverflowText";
-import { AppCardPreview, MasterCardPreview, PopupPreview, TitleBarPreview } from "@/components/SettingPreviews";
+import { AppCardPreview, MasterCardPreview, TitleBarPreview } from "@/components/SettingPreviews";
 import { OutputSettings } from "@/components/OutputSettings";
 import { UndoToast } from "@/components/UndoToast";
 import { RichText } from "@/components/RichText";
@@ -591,6 +596,16 @@ const presets = (values: number[]): PresetOption[] =>
   values.map((value) => ({ value, label: String(value) }));
 export const WHEEL_STEP_PRESETS = presets([1, 2, 5, 10, 20]);
 
+/** 与后端 `VOLUME_FADE_MS_RANGE` 保持一致。 */
+const MIN_VOLUME_FADE_MS = 100;
+const MAX_VOLUME_FADE_MS = 1000;
+const VOLUME_FADE_PRESETS = presets([100, 300, 500, 1000]);
+
+/** 与后端 `BACKGROUND_LOWER_RANGE` 保持一致。 */
+const MIN_BACKGROUND_LOWER = 1;
+const MAX_BACKGROUND_LOWER = 99;
+const BACKGROUND_LOWER_PRESETS = presets([30, 50, 70, 90]);
+
 /** 字号每 5% 一档，范围内的值都在档位上。 */
 export const FONT_SCALE_PRESETS = presets([90, 95, 100, 105, 110, 115, 120]);
 
@@ -854,7 +869,15 @@ function SystemSoundLinks() {
  */
 const PAGE_DEFAULTS: Partial<Record<PageKey, { keys: (keyof Settings)[]; note?: string }>> = {
   general: {
-    keys: ["updateCheck", "volumeFeedback", "unmuteOnVolumeChange"],
+    keys: [
+      "updateCheck",
+      "volumeFeedback",
+      "unmuteOnVolumeChange",
+      "volumeFade",
+      "volumeFadeMs",
+      "backgroundMute",
+      "backgroundLowerPercent",
+    ],
     note: t.settings.resetPageNotes.general,
   },
   appearance: {
@@ -1122,6 +1145,11 @@ export function SettingsPage({
     !settings || !defaults || settings[key] === defaults[key];
   const reset = <K extends keyof NonNullable<typeof settings>>(key: K) =>
     defaults && save({ [key]: defaults[key] });
+  /** 改弹出动画的设置：保存后让主面板按新设置收起再弹出一次。 */
+  const savePopup = (patch: Parameters<typeof save>[0]) =>
+    void save(patch).then((ok) => {
+      if (ok) void commands.previewPopup();
+    });
   const current = PAGES.find((p) => p.key === page) ?? PAGES[0];
   const pageDefaults = PAGE_DEFAULTS[page];
   const pageChanged =
@@ -1175,6 +1203,97 @@ export function SettingsPage({
                   label={t.settings.unmuteOnVolumeChange}
                   checked={s.unmuteOnVolumeChange}
                   onChange={(unmuteOnVolumeChange) => save({ unmuteOnVolumeChange })}
+                />
+              </SettingRow>
+              <SettingRow
+                icon={TrendingUp}
+                title={t.settings.volumeFade}
+                description={t.settings.volumeFadeDescription}
+                help={t.settings.volumeFadeHelp}
+                isDefault={isDefault("volumeFade")}
+                onReset={() => reset("volumeFade")}
+                subOpen={s.volumeFade}
+                sub={
+                  <SubSettings>
+                    <SettingRow
+                      title={t.settings.volumeFadeMs}
+                      isDefault={isDefault("volumeFadeMs")}
+                      onReset={() => reset("volumeFadeMs")}
+                      below={
+                        <PresetSlider
+                          label={t.settings.volumeFadeMsLabel}
+                          value={s.volumeFadeMs}
+                          presets={VOLUME_FADE_PRESETS}
+                          onChange={(volumeFadeMs) => volumeFadeMs !== null && save({ volumeFadeMs })}
+                        />
+                      }
+                    >
+                      <span className="flex items-center gap-1.5">
+                        <NumberInput
+                          label={t.settings.volumeFadeMsLabel}
+                          value={s.volumeFadeMs}
+                          min={MIN_VOLUME_FADE_MS}
+                          max={MAX_VOLUME_FADE_MS}
+                          step={50}
+                          onCommit={(volumeFadeMs) => volumeFadeMs !== null && save({ volumeFadeMs })}
+                        />
+                        {t.common.milliseconds}
+                      </span>
+                    </SettingRow>
+                  </SubSettings>
+                }
+              >
+                <Switch
+                  label={t.settings.volumeFade}
+                  checked={s.volumeFade}
+                  onChange={(volumeFade) => save({ volumeFade })}
+                />
+              </SettingRow>
+              {/* 暂时放在这里，功能齐了再统一调整设置排版（2026-12-10 用户决定）。 */}
+              <SettingRow
+                icon={MoonStar}
+                title={t.background.enable}
+                description={t.background.description}
+                help={t.background.help}
+                isDefault={isDefault("backgroundMute")}
+                onReset={() => reset("backgroundMute")}
+                subOpen={s.backgroundMute}
+                sub={
+                  <SubSettings>
+                    <SettingRow
+                      title={t.background.lower}
+                      help={t.background.lowerHelp}
+                      isDefault={isDefault("backgroundLowerPercent")}
+                      onReset={() => reset("backgroundLowerPercent")}
+                      below={
+                        <PresetSlider
+                          label={t.background.lowerLabel}
+                          value={s.backgroundLowerPercent}
+                          presets={BACKGROUND_LOWER_PRESETS}
+                          onChange={(v) => v !== null && save({ backgroundLowerPercent: v })}
+                        />
+                      }
+                    >
+                      <span className="flex items-center gap-1.5">
+                        <NumberInput
+                          label={t.background.lowerLabel}
+                          value={s.backgroundLowerPercent}
+                          min={MIN_BACKGROUND_LOWER}
+                          max={MAX_BACKGROUND_LOWER}
+                          step={5}
+                          onCommit={(v) => v !== null && save({ backgroundLowerPercent: v })}
+                        />
+                        %
+                      </span>
+                    </SettingRow>
+                    <SettingRow title={t.background.apps} below={<BackgroundApps />} />
+                  </SubSettings>
+                }
+              >
+                <Switch
+                  label={t.background.enable}
+                  checked={s.backgroundMute}
+                  onChange={(backgroundMute) => save({ backgroundMute })}
                 />
               </SettingRow>
             </SettingsGroup>
@@ -1516,14 +1635,11 @@ export function SettingsPage({
         return (
           <>
             <SettingsGroup label={t.settings.groups.popup}>
-              <SettingsCard>
-                <PopupPreview
-                  direction={s.popupDirection}
-                  style={s.popupStyle}
-                  speed={s.popupSpeed}
-                  windowWidth={s.windowWidth}
-                />
-              </SettingsCard>
+              <SettingRow icon={MonitorPlay} title={t.settings.popupPreview} description={t.settings.popupPreviewDesc}>
+                <IconButton label={t.settings.popupPreviewPlay} onClick={() => void commands.previewPopup()} className="size-8">
+                  <Play size={16} />
+                </IconButton>
+              </SettingRow>
               <SettingRow
                 icon={Move}
                 title={t.settings.popupDirection}
@@ -1534,7 +1650,7 @@ export function SettingsPage({
                   label={t.settings.popupDirection}
                   value={s.popupDirection}
                   options={POPUP_DIRECTIONS}
-                  onChange={(popupDirection) => save({ popupDirection })}
+                  onChange={(popupDirection) => savePopup({ popupDirection })}
                 />
               </SettingRow>
               <SettingRow
@@ -1555,7 +1671,7 @@ export function SettingsPage({
                           label={t.settings.popupSpeed}
                           value={s.popupSpeed}
                           options={POPUP_SPEEDS}
-                          onChange={(popupSpeed) => save({ popupSpeed })}
+                          onChange={(popupSpeed) => savePopup({ popupSpeed })}
                         />
                       </SettingRow>
                     </SubSettings>
@@ -1566,7 +1682,7 @@ export function SettingsPage({
                   label={t.settings.popupStyle}
                   value={s.popupStyle}
                   options={POPUP_STYLES}
-                  onChange={(popupStyle) => save({ popupStyle })}
+                  onChange={(popupStyle) => savePopup({ popupStyle })}
                 />
               </SettingRow>
               <SettingRow

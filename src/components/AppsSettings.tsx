@@ -54,6 +54,7 @@ function stoppedApp(info: Pick<AppAudio, "appId" | "name"> & Partial<AppAudio>):
     sessions: [],
     otherOutputs: [],
     boostFailed: false,
+    background: false,
   };
 }
 

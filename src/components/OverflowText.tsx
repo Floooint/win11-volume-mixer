@@ -86,6 +86,8 @@ export function OverflowText({
       <span
         ref={box}
         {...props}
+        // 右键“复制文字”认这个标记：文字层不接收指针事件，右键落在这一层（见 src/lib/context-menu.ts）。
+        data-overflow-text
         className={cn("block min-w-0 overflow-hidden text-ellipsis whitespace-nowrap", className)}
       >
         {/* 放不下时：跑马灯为 inline-block 才能位移；省略号为 inline，末尾才会显示“…”。 */}

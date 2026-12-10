@@ -4,14 +4,17 @@
 mod aggregate;
 mod amp;
 mod app_info;
+mod background;
 mod boost;
 mod device;
+mod fade;
 mod limiter;
 mod outputs;
 mod session;
 mod thread;
 mod types;
 
+pub use app_info::SYSTEM_APP_ID;
 pub use boost::AmpConfig;
 pub use limiter::LimiterMode;
 pub use thread::AudioService;
@@ -29,6 +32,9 @@ use crate::error::AppResult;
 pub const EVENT_CONTEXT: GUID = GUID::from_u128(0x6f1c2b9e_4a53_4d8e_9c1a_7e3b5d20a41f);
 
 type Reply<T> = oneshot::Sender<AppResult<T>>;
+
+/// 渐变时长，见 [`Command`]。
+pub type FadeTime = Option<std::time::Duration>;
 
 /// 音频线程推送出去的变化。
 #[derive(Debug)]
@@ -55,23 +61,26 @@ pub struct MasterStatus {
 }
 
 /// Tauri 命令发给音频线程的请求。
+///
+/// 带 `FadeTime` 的请求：可以渐变的操作（点击音量条、输入数字、静音、快捷键）且开着“音量渐变”时为渐变时长，
+/// 否则为 `None`（拖动、滚轮），遇到进行中的渐变只改终点，见 `fade::Fade::retarget`。
 pub enum Command {
     Snapshot(Reply<AudioSnapshot>),
-    SetMasterVolume(f32, Reply<()>),
-    SetMasterMute(bool, Reply<()>),
-    /// 在当前系统音量上增减，用于托盘滚轮。结果会推送给前端。
-    AdjustMasterVolume(f32, Reply<()>),
-    /// 切换系统静音，用于托盘中键。结果会推送给前端。
-    ToggleMasterMute(Reply<()>),
-    SetAppVolume(String, f32, Reply<()>),
+    SetMasterVolume(f32, FadeTime, Reply<()>),
+    SetMasterMute(bool, FadeTime, Reply<()>),
+    /// 在当前系统音量上增减，用于托盘滚轮、音量快捷键。结果会推送给前端。
+    AdjustMasterVolume(f32, FadeTime, Reply<()>),
+    /// 切换系统静音，用于托盘中键、静音快捷键。结果会推送给前端。
+    ToggleMasterMute(FadeTime, Reply<()>),
+    SetAppVolume(String, f32, FadeTime, Reply<()>),
     /// 在进程所属应用的当前音量上增减，用于按住键滚轮调前台应用。结果会推送给前端。
     /// 该应用没有在发声时返回错误。
     AdjustProcessVolume(u32, f32, Reply<()>),
-    SetAppMute(String, bool, Reply<()>),
+    SetAppMute(String, bool, FadeTime, Reply<()>),
     /// 组音量：按比例缩放组内应用。参数为组内应用、各应用在组音量 100% 时的音量、新的组音量。
-    SetGroupVolume(Vec<(String, f32)>, f32, Reply<()>),
+    SetGroupVolume(Vec<(String, f32)>, f32, FadeTime, Reply<()>),
     /// 组静音：组内所有应用一起静音或取消静音。
-    SetGroupMute(Vec<String>, bool, Reply<()>),
+    SetGroupMute(Vec<String>, bool, FadeTime, Reply<()>),
     /// 切换默认输出设备。
     SetDefaultOutput(String, OutputRole, Reply<()>),
     /// 是否有应用正在发声（不含系统声音、已静音或音量为 0 的），用于决定是否播放滚轮提示音。
@@ -83,6 +92,9 @@ pub enum Command {
     SetAmpBoost(Option<String>, f32, Reply<()>),
     /// 拖动音量减小条时只改比例（0–1），同 `SetAmpBoost`。
     SetReducePercent(Option<String>, f32, Reply<()>),
+    /// 前台窗口换了，参数为它所属的进程（见 `crate::foreground`），后台静音据此判断哪些应用在后台。
+    /// 本程序自己的窗口不发。
+    SetForeground(u32),
     Shutdown,
 }
 
@@ -95,6 +107,7 @@ pub enum Msg {
     SessionCreated,
     SessionVolumeChanged {
         is_self: bool,
+        session_id: String,
     },
     SessionStateChanged {
         session_id: String,

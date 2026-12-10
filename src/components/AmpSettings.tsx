@@ -14,7 +14,6 @@ import {
   Select,
   type SelectOption,
   SettingRow,
-  SettingsCard,
   SettingsGroup,
   SubSettings,
   Switch,
@@ -52,7 +51,7 @@ const canAdd = (kind: AmpKind, appId: string, own: string | null) =>
   (kind === "reduce" || appId !== "system") && appId !== own && !appId.startsWith("pid:");
 
 /** 可以加入的应用：正在运行的，或用过声音的（`seenApps`）。 */
-type Candidate = {
+export type Candidate = {
   appId: string;
   name: string;
   icon: string | null;
@@ -67,7 +66,7 @@ type Candidate = {
  * “+ 加入应用”：点开后在卡片里展开搜索框和应用列表（正在运行的在前，再是应用记录），点一项即加入并收起。
  * 搜索框里按 Esc 收起。
  */
-function AddAppPicker({
+export function AddAppPicker({
   candidates,
   onAdd,
 }: {
@@ -159,7 +158,7 @@ function AddAppPicker({
 }
 
 /** 没在运行的应用只有记下的信息，拼成 `AppAvatar` 要的样子。 */
-const avatarOf = (appId: string, name: string, icon: string | null): AppAudio => ({
+export const avatarOf = (appId: string, name: string, icon: string | null): AppAudio => ({
   appId,
   name,
   icon,
@@ -170,35 +169,21 @@ const avatarOf = (appId: string, name: string, icon: string | null): AppAudio =>
   sessions: [],
   otherOutputs: [],
   boostFailed: false,
+  background: false,
 });
 
 /**
- * 设置页“增幅器（Beta）”：增幅器的总开关（打开前确认风险），模式、限幅等；音量减小的开关、模式；
- * 以及两者单应用模式下加入的应用（从正在运行和用过声音的应用中挑，每个一条增幅条 / 减小条）。
- * 规则见 src-tauri/src/audio/boost.rs。
+ * 增幅器、音量减小、后台静音的应用名单共用：可以加入的应用（正在运行的在前、按名称排，再是应用记录，
+ * 按上次出现的时间），以及名单里显示用的名称（含重命名）、图标、是否在运行。设置还没读到时为 `null`。
  */
-export function AmpSettings() {
-  const settings = useSettingsStore((s) => s.settings);
-  const defaults = useSettingsStore((s) => s.defaults);
-  const save = useSettingsStore((s) => s.save);
-  const addAmpApp = useSettingsStore((s) => s.addAmpApp);
-  const removeAmpApp = useSettingsStore((s) => s.removeAmpApp);
-  const previewAmpLevel = useSettingsStore((s) => s.previewAmpLevel);
-  const commitAmpLevel = useSettingsStore((s) => s.commitAmpLevel);
+export function useAppCandidates() {
+  const s = useSettingsStore((s) => s.settings);
   const running = useAudioStore((s) => s.snapshot?.apps);
-  const [confirming, setConfirming] = useState<"enable" | "extended" | null>(null);
   const [own, setOwn] = useState<string | null>(null);
   useEffect(() => {
     void commands.getOwnAppId().then(setOwn);
   }, []);
-  if (!settings) return null;
-  const s = settings;
-
-  type Key = keyof typeof s;
-  const isDefault = (key: Key) => !defaults || s[key] === defaults[key];
-  const reset = (key: Key) => defaults && void save({ [key]: defaults[key] });
-  const max = ampBoostMax(s);
-
+  if (!s) return null;
   const aliases = new Map(s.appAliases.map((a) => [a.appId, a.alias]));
   const runningIds = new Set(running?.map((a) => a.appId));
   const icons = new Map<string, string | null>([
@@ -218,7 +203,32 @@ export function AmpSettings() {
       candidates.set(app.appId, { ...app, name: aliases.get(app.appId) ?? app.name });
     }
   }
-  const nameOf = (appId: string) => aliases.get(appId);
+  return { own, candidates, runningIds, icons, nameOf: (appId: string) => aliases.get(appId) };
+}
+
+/**
+ * 设置页“增幅器（Beta）”：增幅器的总开关（打开前确认风险），模式、限幅等；音量减小的开关、模式；
+ * 以及两者单应用模式下加入的应用（从正在运行和用过声音的应用中挑，每个一条增幅条 / 减小条）。
+ * 规则见 src-tauri/src/audio/boost.rs。
+ */
+export function AmpSettings() {
+  const settings = useSettingsStore((s) => s.settings);
+  const defaults = useSettingsStore((s) => s.defaults);
+  const save = useSettingsStore((s) => s.save);
+  const addAmpApp = useSettingsStore((s) => s.addAmpApp);
+  const removeAmpApp = useSettingsStore((s) => s.removeAmpApp);
+  const previewAmpLevel = useSettingsStore((s) => s.previewAmpLevel);
+  const commitAmpLevel = useSettingsStore((s) => s.commitAmpLevel);
+  const [confirming, setConfirming] = useState<"enable" | "extended" | null>(null);
+  const known = useAppCandidates();
+  if (!settings || !known) return null;
+  const s = settings;
+  const { own, candidates, runningIds, icons, nameOf } = known;
+
+  type Key = keyof typeof s;
+  const isDefault = (key: Key) => !defaults || s[key] === defaults[key];
+  const reset = (key: Key) => defaults && void save({ [key]: defaults[key] });
+  const max = ampBoostMax(s);
   const boostIds = new Set(s.ampApps.map((a) => a.appId));
   const reduceIds = new Set(s.reduceApps.map((a) => a.appId));
 
@@ -233,8 +243,11 @@ export function AmpSettings() {
     );
   };
 
-  /** 单应用模式下加入的应用：每个一条增幅条 / 减小条，下面是“+ 加入应用”。 */
-  const appsGroup = (kind: AmpKind) => {
+  /**
+   * 单应用模式下加入的应用：每个一条增幅条 / 减小条，下面是“+ 加入应用”。放在开关的子设置里，
+   * 和开关同一张卡片，看得出属于哪个功能。
+   */
+  const appsRow = (kind: AmpKind) => {
     const boost = kind === "boost";
     const items = boost
       ? s.ampApps.map((a) => ({ appId: a.appId, name: a.name, value: a.boost }))
@@ -248,8 +261,9 @@ export function AmpSettings() {
         other.has(c.appId) ? { ...c, note: boost ? t.amp.inReduce : t.amp.inBoost } : c,
       );
     return (
-      <SettingsGroup label={boost ? t.amp.apps : t.amp.reduceApps}>
-        <SettingsCard>
+      <SettingRow
+        title={boost ? t.amp.apps : t.amp.reduceApps}
+        below={
           <div className="flex flex-col gap-2">
             {items.length === 0 ? (
               <p className="text-xs text-muted-foreground">
@@ -299,8 +313,8 @@ export function AmpSettings() {
             )}
             <AddAppPicker candidates={addable} onAdd={(app) => void addAmpApp(kind, app)} />
           </div>
-        </SettingsCard>
-      </SettingsGroup>
+        }
+      />
     );
   };
 
@@ -330,6 +344,7 @@ export function AmpSettings() {
                   onChange={(mode) => setMode("boost", mode)}
                 />
               </SettingRow>
+              {s.ampMode === "apps" && appsRow("boost")}
               {s.ampMode === "overall" && (
                 <SettingRow
                   title={t.amp.overallBoost}
@@ -400,7 +415,6 @@ export function AmpSettings() {
           />
         </SettingRow>
       </SettingsGroup>
-      {s.ampEnabled && s.ampMode === "apps" && appsGroup("boost")}
       <SettingsGroup>
         <SettingRow
           icon={Feather}
@@ -424,6 +438,7 @@ export function AmpSettings() {
                   onChange={(mode) => setMode("reduce", mode)}
                 />
               </SettingRow>
+              {s.reduceMode === "apps" && appsRow("reduce")}
               {s.reduceMode === "overall" && (
                 <SettingRow
                   title={t.amp.overallReduce}
@@ -449,7 +464,6 @@ export function AmpSettings() {
           />
         </SettingRow>
       </SettingsGroup>
-      {s.reduceEnabled && s.reduceMode === "apps" && appsGroup("reduce")}
       {confirming === "enable" && (
         <ConfirmDialog
           title={t.amp.enableTitle}

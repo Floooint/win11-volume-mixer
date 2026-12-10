@@ -47,6 +47,7 @@ pub fn aggregate<'a>(sessions: impl IntoIterator<Item = SessionData<'a>>) -> Vec
             sessions: Vec::new(),
             other_outputs: Vec::new(),
             boost_failed: false,
+            background: false,
         });
         app.volume.volume = app.volume.volume.max(session.volume.volume);
         app.volume.muted &= session.volume.muted;

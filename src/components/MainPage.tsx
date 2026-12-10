@@ -6,6 +6,8 @@ import {
   FolderPlus,
   GripVertical,
   LayoutGrid,
+  Moon,
+  MoonStar,
   Phone,
   Pin,
   TriangleAlert,
@@ -227,8 +229,8 @@ const MasterSection = memo(function MasterSection({
   /** 正在重命名的设备（右键设备“重命名”）。 */
   renaming: string | null;
   onRenameDone: (name: string | null) => void;
-  onVolumeChange: (volume: number) => void;
-  onMuteChange: (muted: boolean) => void;
+  onVolumeChange: (volume: number, fade: boolean) => void;
+  onMuteChange: (muted: boolean, fade: boolean) => void;
 }) {
   const setDefaultOutput = useAudioStore((s) => s.setDefaultOutput);
   const favorites = useSettingsStore((s) => s.settings?.favoriteOutputs ?? NO_FAVORITES);
@@ -816,6 +818,16 @@ const AppItem = memo(function AppItem({
   // 开启时右键可打开对应设置（单应用、整体模式都显示）。
   const ampOn = useSettingsStore((s) => !!s.settings?.ampEnabled) && app.appId !== "system";
   const reduceOn = useSettingsStore((s) => !!s.settings?.reduceEnabled);
+  // 后台静音开着时右键可加入 / 移出；系统声音没有窗口，一直算后台，不能加入。
+  const backgroundApps = useSettingsStore((s) =>
+    s.settings?.backgroundMute && app.appId !== "system" ? s.settings.backgroundApps : null,
+  );
+  const background = backgroundApps?.find((a) => a.appId === app.appId);
+  const backgroundLower = useSettingsStore((s) => s.settings?.backgroundLowerPercent ?? 30);
+  const backgroundTip =
+    background?.action === "lower"
+      ? fmt(t.background.lowered, { percent: backgroundLower })
+      : t.background.muted;
   const boostMax = useSettingsStore((s) => (s.settings ? ampBoostMax(s.settings) : AMP_BOOST_MIN));
   const previewAmpLevel = useSettingsStore((s) => s.previewAmpLevel);
   const commitAmpLevel = useSettingsStore((s) => s.commitAmpLevel);
@@ -883,7 +895,7 @@ const AppItem = memo(function AppItem({
         remember && { separator: true },
         remember && { label: t.common.rename, action: `rename-app:${app.appId}` },
         remember && alias && { label: t.common.resetName, action: `reset-name:${app.appId}` },
-        (ampOn || reduceOn) && { separator: true },
+        (ampOn || reduceOn || (remember && backgroundApps)) && { separator: true },
         remember &&
           ampApps &&
           (boost === undefined
@@ -896,6 +908,11 @@ const AppItem = memo(function AppItem({
             ? { label: t.amp.reduceMenuAdd, action: `reduce-add:${app.appId}` }
             : { label: t.amp.reduceMenuRemove, action: `reduce-remove:${app.appId}` }),
         reduceOn && { label: t.amp.reduceMenuOpenSettings, action: "open-amp" },
+        remember &&
+          backgroundApps &&
+          (background === undefined
+            ? { label: t.background.menuAdd, action: `background-add:${app.appId}` }
+            : { label: t.background.menuRemove, action: `background-remove:${app.appId}` }),
         { separator: true },
         { label: t.main.manageAllApps, action: "open-apps" },
       ])}
@@ -979,19 +996,29 @@ const AppItem = memo(function AppItem({
                 <TriangleAlert size={12} aria-label={t.amp.boostFailed} className="text-warning" />
               </Tooltip>
             )}
+            {app.background && (
+              <Tooltip content={backgroundTip}>
+                {/* 静音用带星星的月亮，调低用月亮（2026-12-10 用户选定）。 */}
+                {background?.action === "lower" ? (
+                  <Moon size={12} aria-label={backgroundTip} className="text-muted-foreground/70" />
+                ) : (
+                  <MoonStar size={12} aria-label={backgroundTip} className="text-muted-foreground/70" />
+                )}
+              </Tooltip>
+            )}
             {placement.kind === "pinned" && (
               <Pin size={11} aria-label={t.main.pinned} className="text-muted-foreground/70" />
             )}
           </>
         }
-        onVolumeChange={(v) => setAppVolume(app.appId, v)}
+        onVolumeChange={(v, fade) => setAppVolume(app.appId, v, fade)}
         // 分组内的应用单独调节结束时，记下它在组音量 100% 时的音量（调节期间不写设置文件）。
         onVolumeCommit={
           placement.kind === "group"
             ? (v) => void setMemberVolume(placement.group.id, app.appId, v)
             : undefined
         }
-        onMuteChange={(m) => setAppMute(app.appId, m)}
+        onMuteChange={(m, fade) => setAppMute(app.appId, m, fade)}
         below={
           boost !== undefined ? (
             <BoostBar
@@ -1220,21 +1247,23 @@ const GroupItem = memo(function GroupItem({
           </span>
         }
         scrollAreaRef={scrollAreaRef}
-        onVolumeChange={(volume) => {
+        onVolumeChange={(volume, fade) => {
           setDragVolume(volume);
           setGroupVolume(
             running.map((m) => [m.appId, m.fullVolume]),
             volume,
+            fade,
           );
         }}
         onVolumeCommit={(volume) => {
           void updateGroup(group.id, { volume });
           setDragVolume(null);
         }}
-        onMuteChange={(m) =>
+        onMuteChange={(m, fade) =>
           setGroupMute(
             running.map((a) => a.appId),
             m,
+            fade,
           )
         }
       />
@@ -1583,6 +1612,8 @@ export function MainPage({ onOpenSettings }: { onOpenSettings: () => void }) {
   const hideApp = useSettingsStore((s) => s.hideApp);
   const addAmpApp = useSettingsStore((s) => s.addAmpApp);
   const removeAmpApp = useSettingsStore((s) => s.removeAmpApp);
+  const addBackgroundApp = useSettingsStore((s) => s.addBackgroundApp);
+  const removeBackgroundApp = useSettingsStore((s) => s.removeBackgroundApp);
   const createGroup = useSettingsStore((s) => s.createGroup);
   const addToGroup = useSettingsStore((s) => s.addToGroup);
   const removeFromGroup = useSettingsStore((s) => s.removeFromGroup);
@@ -1657,10 +1688,11 @@ export function MainPage({ onOpenSettings }: { onOpenSettings: () => void }) {
     for (const saved of scene.apps) {
       const app = findApp(saved.appId);
       if (!app) continue;
+      // 切换场景不渐变（2026-12-10 用户决定）。
       if (Math.round(app.volume.volume * 100) !== Math.round(saved.volume * 100)) {
-        setAppVolume(saved.appId, saved.volume);
+        setAppVolume(saved.appId, saved.volume, false);
       }
-      if (app.volume.muted !== saved.muted) setAppMute(saved.appId, saved.muted);
+      if (app.volume.muted !== saved.muted) setAppMute(saved.appId, saved.muted, false);
       changed.push([saved.appId, saved.volume]);
     }
     void syncGroupMembers(changed);
@@ -1848,6 +1880,12 @@ export function MainPage({ onOpenSettings }: { onOpenSettings: () => void }) {
             break;
           case "reduce-remove":
             void removeAmpApp("reduce", arg);
+            break;
+          case "background-add":
+            void addBackgroundApp(savedOf(arg));
+            break;
+          case "background-remove":
+            void removeBackgroundApp(arg);
             break;
           case "reset-output-name":
             void renameOutput(savedOutput(arg), null);

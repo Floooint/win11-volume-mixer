@@ -16,8 +16,9 @@ type VolumeRowProps = {
   /** 名称下方的补充说明，如设备名或“2 个会话”。 */
   detail?: ReactNode;
   volume: VolumeState;
-  onVolumeChange: (volume: number) => void;
-  onMuteChange: (muted: boolean) => void;
+  /** `fade`：这次修改可以渐变（点击音量条、输入数字、静音按钮、空格），见 `VolumeSlider` 的 `onChange`。 */
+  onVolumeChange: (volume: number, fade: boolean) => void;
+  onMuteChange: (muted: boolean, fade: boolean) => void;
   /** 一次音量调节结束时调用（松开拖动、滚轮停止、输入音量），参数为最终音量。 */
   onVolumeCommit?: (volume: number) => void;
   /** 是否正在发声：高亮显示并出现“播放中”动画。`undefined` 表示不区分（如系统音量）。 */
@@ -69,7 +70,7 @@ function VolumeValue({
   name: string;
   volume: VolumeState;
   alwaysVisible: boolean;
-  onChange: (volume: number) => void;
+  onChange: (volume: number, fade: boolean) => void;
   onCommit?: (volume: number) => void;
 }) {
   const percent = Math.round(volume.volume * 100);
@@ -82,7 +83,7 @@ function VolumeValue({
     setDraft(null);
     if (cancelled.current || Number.isNaN(value)) return;
     const volume = Math.min(100, Math.max(0, value)) / 100;
-    onChange(volume);
+    onChange(volume, true);
     onCommit?.(volume);
   };
 
@@ -191,9 +192,9 @@ export function VolumeRow({
   const unmute = useSettingsStore((s) => s.settings?.unmuteOnVolumeChange ?? true);
   const showPlayingIcon = useSettingsStore((s) => s.settings?.showPlayingIcon ?? true);
   // 静音时调到大于 0 先取消静音，否则拖上去仍然没有声音。取消后 `volume.muted` 随乐观更新变为 false，拖动中只触发一次。
-  const changeVolume = (next: number) => {
-    if (unmute && volume.muted && next > 0) onMuteChange(false);
-    onVolumeChange(next);
+  const changeVolume = (next: number, fade: boolean) => {
+    if (unmute && volume.muted && next > 0) onMuteChange(false, fade);
+    onVolumeChange(next, fade);
   };
   const value = (
     <VolumeValue
@@ -219,7 +220,7 @@ export function VolumeRow({
         if (e.repeat || e.altKey || e.ctrlKey || e.shiftKey || e.metaKey) return;
         if (e.key === " " && onSlider) {
           e.preventDefault();
-          onMuteChange(!volume.muted);
+          onMuteChange(!volume.muted, true);
         } else if (e.key === "Escape" && onLeave && isEntered(row) && !isTextInput(target)) {
           // 不阻止：退回这一行由 keyboard-nav 接着处理。
           onLeave();
@@ -287,7 +288,7 @@ export function VolumeRow({
         >
           <IconButton
             label={fmt(volume.muted ? t.volume.unmuteApp : t.volume.muteApp, { name })}
-            onClick={() => onMuteChange(!volume.muted)}
+            onClick={() => onMuteChange(!volume.muted, true)}
             className="-ml-1.5 size-7"
           >
             <VolumeIcon volume={volume.volume} muted={volume.muted} />

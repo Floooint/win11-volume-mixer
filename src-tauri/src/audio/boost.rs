@@ -5,15 +5,18 @@
 //! 压低比例那么大（3% 约低 30 dB）。按比例压（不是压到固定值），调应用音量时增益不变，音量 0 时也没有残留。
 //!
 //! 音量减小只压低、不录音：会话音量 = 用户设的音量 × 减小比例。
+//!
+//! 后台静音（`background.rs`）也只压低：会话音量再乘后台系数（静音为 0），与上面两种相乘。
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use super::FadeTime;
 use super::app_info::SYSTEM_APP_ID;
 use super::limiter::LimiterMode;
-use crate::config::{AmpMode, Settings};
+use crate::config::{AmpMode, BackgroundAction, Settings};
 
 /// 应用要怎么处理：放大（倍数）或减小（比例，0–1）。
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -49,6 +52,10 @@ pub struct AmpConfig {
     pub reduce_enabled: bool,
     pub reduce_overall: Option<f32>,
     pub reduce_apps: HashMap<String, f32>,
+    /// 后台静音：应用 → 切到后台时的系数（静音为 0）。没开后台静音时为空。
+    pub background: HashMap<String, f32>,
+    /// 切到后台、切回前台时的渐变时长，跟“音量渐变”设置走。
+    pub fade: FadeTime,
 }
 
 impl Default for AmpConfig {
@@ -63,6 +70,8 @@ impl Default for AmpConfig {
             reduce_enabled: false,
             reduce_overall: None,
             reduce_apps: HashMap::new(),
+            background: HashMap::new(),
+            fade: None,
         }
     }
 }
@@ -90,25 +99,40 @@ impl AmpConfig {
                 .iter()
                 .map(|a| (a.app_id.clone(), multiplier(a.percent)))
                 .collect(),
+            background: settings
+                .background_apps
+                .iter()
+                .filter(|_| settings.background_mute)
+                .map(|a| {
+                    let factor = match a.action {
+                        BackgroundAction::Mute => 0.0,
+                        BackgroundAction::Lower => multiplier(settings.background_lower_percent),
+                    };
+                    (a.app_id.clone(), factor)
+                })
+                .collect(),
+            fade: settings.fade_time(),
         }
     }
 
-    /// 增幅器或音量减小开着。
+    /// 增幅器、音量减小或后台静音开着。
     pub fn any_enabled(&self) -> bool {
-        self.enabled || self.reduce_enabled
+        self.enabled || self.reduce_enabled || !self.background.is_empty()
     }
 
-    /// 应用要放大还是减小，都不用时为 `None`（减小比例为 100% 也算不用）。
+    /// 应用要放大还是减小，都不用时为 `None`（增幅 1.0x、减小比例为 100% 也算不用）。
     /// 单应用名单优先于另一边的整体模式（2026-12-09 用户决定）。系统声音不放大：整体增幅也不含它
     /// （2026-12-08 用户决定），但能减小。
     pub fn effect_of(&self, app_id: &str) -> Option<Effect> {
         let boost_on = self.enabled && app_id != SYSTEM_APP_ID;
+        // 1.0x 不压低、不录音：放大要靠压低原声，程序被强制结束时应用会停在压低后的音量（2026-12-10 用户决定）。
+        let boost = |boost: f32| (boost > 1.0).then_some(Effect::Boost(boost));
         let reduce = |ratio: f32| (ratio < 1.0).then_some(Effect::Reduce(ratio));
         if boost_on
             && self.overall.is_none()
-            && let Some(&boost) = self.apps.get(app_id)
+            && let Some(&multiplier) = self.apps.get(app_id)
         {
-            return Some(Effect::Boost(boost));
+            return boost(multiplier);
         }
         if self.reduce_enabled
             && self.reduce_overall.is_none()
@@ -116,8 +140,8 @@ impl AmpConfig {
         {
             return reduce(ratio);
         }
-        if boost_on && let Some(boost) = self.overall {
-            return Some(Effect::Boost(boost));
+        if boost_on && let Some(multiplier) = self.overall {
+            return boost(multiplier);
         }
         self.reduce_overall
             .filter(|_| self.reduce_enabled)
@@ -225,7 +249,7 @@ pub fn capture_root(pid: u32, sessions: &HashMap<u32, String>, parents: &HashMap
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::{AmpApp, ReduceApp};
+    use crate::config::{AmpApp, BackgroundApp, ReduceApp};
 
     fn map(pairs: &[(u32, &str)]) -> HashMap<u32, String> {
         pairs.iter().map(|&(p, a)| (p, a.to_string())).collect()
@@ -258,6 +282,32 @@ mod tests {
             AmpConfig::from_settings(&settings, None).effect_of("edge"),
             None
         );
+    }
+
+    #[test]
+    fn 增幅1倍不放大() {
+        let mut settings = Settings {
+            amp_enabled: true,
+            amp_apps: vec![AmpApp {
+                app_id: "music".into(),
+                name: "Music".into(),
+                boost: 100,
+            }],
+            reduce_enabled: true,
+            reduce_mode: AmpMode::Overall,
+            reduce_overall_percent: 40,
+            ..Settings::default()
+        };
+        // 名单里 1.0x 的不放大，也不落到另一边的整体减小。
+        let config = AmpConfig::from_settings(&settings, None);
+        assert_eq!(config.effect_of("music"), None);
+        assert_eq!(config.effect_of("chat"), Some(Effect::Reduce(0.4)));
+
+        settings.reduce_enabled = false;
+        settings.amp_mode = AmpMode::Overall;
+        settings.amp_overall_boost = 100;
+        let config = AmpConfig::from_settings(&settings, None);
+        assert_eq!(config.effect_of("edge"), None);
     }
 
     #[test]
@@ -312,6 +362,35 @@ mod tests {
         assert_eq!(config.effect_of("chat"), None);
         assert_eq!(config.effect_of("music"), Some(Effect::Boost(2.5)));
         assert!(config.any_enabled());
+    }
+
+    #[test]
+    fn 后台静音按设置给出各应用的系数() {
+        let app = |id: &str, action| BackgroundApp {
+            app_id: id.into(),
+            name: id.into(),
+            action,
+        };
+        let mut settings = Settings {
+            background_mute: true,
+            background_apps: vec![
+                app("game", BackgroundAction::Mute),
+                app("video", BackgroundAction::Lower),
+            ],
+            background_lower_percent: 70,
+            ..Settings::default()
+        };
+        let config = AmpConfig::from_settings(&settings, None);
+        assert_eq!(
+            config.background,
+            HashMap::from([("game".into(), 0.0), ("video".into(), 0.7)])
+        );
+        assert!(config.any_enabled());
+
+        settings.background_mute = false;
+        let config = AmpConfig::from_settings(&settings, None);
+        assert!(config.background.is_empty());
+        assert!(!config.any_enabled());
     }
 
     #[test]

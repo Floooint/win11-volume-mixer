@@ -369,6 +369,7 @@ mod tests {
             sessions: Vec::new(),
             other_outputs: Vec::new(),
             boost_failed: false,
+            background: false,
         }
     }
 

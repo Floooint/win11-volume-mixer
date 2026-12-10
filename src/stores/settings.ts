@@ -86,6 +86,9 @@ type SettingsState = {
   previewAmpLevel: (kind: AmpKind, appId: string | null, value: number) => void;
   /** 增幅条 / 减小条松手：写进设置。 */
   commitAmpLevel: (kind: AmpKind, appId: string | null, value: number) => Promise<void>;
+  /** 加入 / 移出后台静音，新加入的切到后台时静音。 */
+  addBackgroundApp: (app: SavedApp) => Promise<void>;
+  removeBackgroundApp: (appId: string) => Promise<void>;
 };
 
 /** 增幅器（`boost`）或音量减小（`reduce`）。 */
@@ -435,6 +438,15 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   commitAmpLevel: async (kind, appId, value) => {
     const s = get().settings;
     if (s) await get().save(ampLevelPatch(s, kind, appId, value));
+  },
+  addBackgroundApp: async (app) => {
+    const s = get().settings;
+    if (!s || s.backgroundApps.some((a) => a.appId === app.appId)) return;
+    await get().save({ backgroundApps: [...s.backgroundApps, { ...app, action: "mute" }] });
+  },
+  removeBackgroundApp: async (appId) => {
+    const s = get().settings;
+    if (s) await get().save({ backgroundApps: without(s.backgroundApps, appId) });
   },
   syncGroupMembers: async (volumes) => {
     const s = get().settings;

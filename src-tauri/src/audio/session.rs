@@ -161,6 +161,7 @@ impl IAudioSessionEvents_Impl for SessionEvents_Impl {
     ) -> Result<()> {
         let _ = self.tx.send(Msg::SessionVolumeChanged {
             is_self: unsafe { context.as_ref() } == Some(&EVENT_CONTEXT),
+            session_id: self.session_id.clone(),
         });
         Ok(())
     }

@@ -10,13 +10,13 @@ export const commands = {
 	getSnapshot: () => typedError<AudioSnapshot, AppError>(__TAURI_INVOKE("get_snapshot")),
 	/**  Windows 音频服务是否在运行。主面板没有输出设备时据此区分“没有设备”和“音频服务未运行”。 */
 	audioServiceRunning: () => __TAURI_INVOKE<boolean>("audio_service_running"),
-	setMasterVolume: (volume: number) => typedError<null, AppError>(__TAURI_INVOKE("set_master_volume", { volume })),
-	setMasterMute: (muted: boolean) => typedError<null, AppError>(__TAURI_INVOKE("set_master_mute", { muted })),
-	setAppVolume: (appId: string, volume: number) => typedError<null, AppError>(__TAURI_INVOKE("set_app_volume", { appId, volume })),
-	setAppMute: (appId: string, muted: boolean) => typedError<null, AppError>(__TAURI_INVOKE("set_app_mute", { appId, muted })),
+	setMasterVolume: (volume: number, fade: boolean) => typedError<null, AppError>(__TAURI_INVOKE("set_master_volume", { volume, fade })),
+	setMasterMute: (muted: boolean, fade: boolean) => typedError<null, AppError>(__TAURI_INVOKE("set_master_mute", { muted, fade })),
+	setAppVolume: (appId: string, volume: number, fade: boolean) => typedError<null, AppError>(__TAURI_INVOKE("set_app_volume", { appId, volume, fade })),
+	setAppMute: (appId: string, muted: boolean, fade: boolean) => typedError<null, AppError>(__TAURI_INVOKE("set_app_mute", { appId, muted, fade })),
 	/**  组音量：`apps` 为组内应用及其在组音量 100% 时的音量，按比例缩放后写入。 */
-	setGroupVolume: (apps: ([string, number])[], volume: number) => typedError<null, AppError>(__TAURI_INVOKE("set_group_volume", { apps: apps.map(i=>i), volume })),
-	setGroupMute: (appIds: string[], muted: boolean) => typedError<null, AppError>(__TAURI_INVOKE("set_group_mute", { appIds, muted })),
+	setGroupVolume: (apps: ([string, number])[], volume: number, fade: boolean) => typedError<null, AppError>(__TAURI_INVOKE("set_group_volume", { apps: apps.map(i=>i), volume, fade })),
+	setGroupMute: (appIds: string[], muted: boolean, fade: boolean) => typedError<null, AppError>(__TAURI_INVOKE("set_group_mute", { appIds, muted, fade })),
 	/**
 	 *  拖动增幅条时调用：只改增益，不写设置文件，松手后前端保存设置。`app_id` 为空时是整体增幅。
 	 *  `boost` 为百分比。
@@ -107,6 +107,8 @@ export const commands = {
 	closeSettingsWindow: () => __TAURI_INVOKE<void>("close_settings_window"),
 	/**  收起主窗口（主窗口里按 Esc）。 */
 	hideMainWindow: () => __TAURI_INVOKE<void>("hide_main_window"),
+	/**  设置页预览弹出动画：主窗口按当前设置收起再弹出。 */
+	previewPopup: () => __TAURI_INVOKE<void>("preview_popup"),
 	/**  设置窗口是否打开着（主界面挂载时读取，之后由 `settings://window` 事件更新）。 */
 	isSettingsWindowOpen: () => __TAURI_INVOKE<boolean>("is_settings_window_open"),
 	/**  设置窗口首次渲染完成，此时定位并显示。 */
@@ -204,6 +206,8 @@ export type AppAudio = {
 	otherOutputs: string[],
 	/**  增幅器要放大它，但放大失败（如进程不让录音），已改回原声。 */
 	boostFailed: boolean,
+	/**  后台静音名单里的应用切到后台了，正被静音或调低。 */
+	background: boolean,
 };
 
 /**  浮窗显示的内容。 */
@@ -261,6 +265,18 @@ export type AudioSnapshot = {
 
 /**  设备切换或需要整体重建时推送完整状态。 */
 export type AudioSnapshotEvent = AudioSnapshot;
+
+/**  后台静音名单里的应用切到后台时怎么处理。 */
+export type BackgroundAction = "mute" | 
+/**  调到原音量的 `background_lower_percent`%。 */
+"lower";
+
+/**  加入后台静音的应用。 */
+export type BackgroundApp = {
+	appId: string,
+	name: string,
+	action: BackgroundAction,
+};
 
 /**
  *  主面板的圆角风格。每一档里面板、卡片、应用行、按钮的圆角分别设定（见 src/index.css），
@@ -573,6 +589,12 @@ export type Settings_Deserialize = {
 	volumeFeedback?: boolean,
 	/**  静音时在主面板把音量调到大于 0（拖动、滚轮、输入数字），先取消静音。默认开启，与 Win11 自带面板一致。 */
 	unmuteOnVolumeChange?: boolean,
+	/**
+	 *  音量渐变：在本程序里点击音量条、输入数字、静音 / 取消静音、用快捷键调音量时，音量在 `volume_fade_ms`
+	 *  毫秒内逐渐变过去。拖动音量条、滚轮、方向键和外部修改（音量键、音量合成器）不渐变。默认开启。
+	 */
+	volumeFade?: boolean,
+	volumeFadeMs?: number,
 	/**  窗口滑入 / 滑出动画的帧率（帧 / 秒）。`None` 表示跟随显示器刷新率。 */
 	animationFps?: number | null,
 	/**  窗口弹出的方向，默认跟随任务栏位置。 */
@@ -743,6 +765,11 @@ export type Settings_Deserialize = {
 	reduceApps?: ReduceApp[],
 	/**  整体减小模式的比例（百分比）。 */
 	reduceOverallPercent?: number,
+	/**  后台静音：名单里的应用切到后台时静音或调低，默认关闭。见 `audio/background.rs`。 */
+	backgroundMute?: boolean,
+	backgroundApps?: BackgroundApp[],
+	/**  “调低”调到原音量的百分之几，所有应用共用。 */
+	backgroundLowerPercent?: number,
 };
 
 export type Settings_Serialize = {
@@ -762,6 +789,12 @@ export type Settings_Serialize = {
 	volumeFeedback: boolean,
 	/**  静音时在主面板把音量调到大于 0（拖动、滚轮、输入数字），先取消静音。默认开启，与 Win11 自带面板一致。 */
 	unmuteOnVolumeChange: boolean,
+	/**
+	 *  音量渐变：在本程序里点击音量条、输入数字、静音 / 取消静音、用快捷键调音量时，音量在 `volume_fade_ms`
+	 *  毫秒内逐渐变过去。拖动音量条、滚轮、方向键和外部修改（音量键、音量合成器）不渐变。默认开启。
+	 */
+	volumeFade: boolean,
+	volumeFadeMs: number,
 	/**  窗口滑入 / 滑出动画的帧率（帧 / 秒）。`None` 表示跟随显示器刷新率。 */
 	animationFps: number | null,
 	/**  窗口弹出的方向，默认跟随任务栏位置。 */
@@ -932,6 +965,11 @@ export type Settings_Serialize = {
 	reduceApps: ReduceApp[],
 	/**  整体减小模式的比例（百分比）。 */
 	reduceOverallPercent: number,
+	/**  后台静音：名单里的应用切到后台时静音或调低，默认关闭。见 `audio/background.rs`。 */
+	backgroundMute: boolean,
+	backgroundApps: BackgroundApp[],
+	/**  “调低”调到原音量的百分之几，所有应用共用。 */
+	backgroundLowerPercent: number,
 };
 
 /**  快捷键对应的操作。 */

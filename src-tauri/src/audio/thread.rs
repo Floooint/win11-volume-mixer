@@ -19,12 +19,14 @@ use windows_core::Interface;
 use super::aggregate::{self, SessionData};
 use super::amp::Engine;
 use super::app_info;
+use super::background::{self, Factor};
 use super::boost::{self, AmpConfig, Ducked, Effect};
 use super::device::{self as device, Device, DeviceNotifier, SessionSource};
+use super::fade::{self, Fade};
 use super::outputs;
 use super::session::{self, TrackedSession};
 use super::types::{AudioSnapshot, DeviceInfo, OutputDevice, OutputRole, SessionInfo, VolumeState};
-use super::{Command, MasterStatus, Msg, Reply, Update};
+use super::{Command, FadeTime, MasterStatus, Msg, Reply, Update};
 use crate::error::{AppError, AppResult, ErrorCode};
 
 /// 变化合并窗口：同一窗口内的多次变化只推送一次。
@@ -154,6 +156,23 @@ struct State {
     parents: HashMap<u32, u32>,
     /// 恢复文件该写入的时间。
     recovery_due: Option<Instant>,
+    /// 进行中的音量渐变，见 `set_volume`、`set_mute`。
+    fades: HashMap<FadeTarget, Fade>,
+    /// 下一步渐变该写入的时间。
+    fade_due: Option<Instant>,
+    /// 前台窗口所属的进程，本程序的窗口不算（见 `crate::foreground`）。
+    foreground: Option<u32>,
+    /// 算作前台的应用，后台静音开着时才算，见 `refresh_foreground`。
+    foreground_apps: HashSet<String>,
+    /// 后台静音名单里正在运行的应用（和刚移出名单、还在恢复的）的后台系数。
+    background: HashMap<String, Factor>,
+}
+
+/// 渐变的对象。组音量按组内应用分别渐变。
+#[derive(PartialEq, Eq, Hash, Clone)]
+enum FadeTarget {
+    Master,
+    App(String),
 }
 
 impl State {
@@ -200,6 +219,11 @@ impl State {
             blocked_pids: HashSet::new(),
             parents: HashMap::new(),
             recovery_due: None,
+            fades: HashMap::new(),
+            fade_due: None,
+            foreground: crate::foreground::foreground_pid().filter(|&p| p != std::process::id()),
+            foreground_apps: HashSet::new(),
+            background: HashMap::new(),
         };
         // 打开设备失败时按“没有设备”继续运行，之后设备变化时会重试；
         // 若直接返回错误，音频线程会退出，程序只能重启才能恢复。
@@ -217,10 +241,10 @@ impl State {
 
     fn event_loop(&mut self, rx: &Receiver<Msg>) {
         loop {
-            let deadline = match (self.pending.deadline, self.recovery_due) {
-                (Some(a), Some(b)) => Some(a.min(b)),
-                (a, b) => a.or(b),
-            };
+            let deadline = [self.pending.deadline, self.recovery_due, self.fade_due]
+                .into_iter()
+                .flatten()
+                .min();
             let first = match deadline {
                 Some(deadline) => {
                     match rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
@@ -249,9 +273,12 @@ impl State {
         }
     }
 
-    /// 推送到期的变化、写入到期的恢复文件。
+    /// 推送到期的变化、写入到期的恢复文件、走一步渐变。
     fn flush_due(&mut self) {
         let now = Instant::now();
+        if self.fade_due.is_some_and(|d| now >= d) {
+            self.step_fades();
+        }
         if self.pending.deadline.is_some_and(|d| now >= d) {
             self.flush();
         }
@@ -263,18 +290,31 @@ impl State {
     /// 返回 `false` 表示应退出事件循环。
     fn handle(&mut self, msg: Msg) -> bool {
         match msg {
-            Msg::Command(Command::Shutdown) => return false,
+            // 渐变到一半就退出的话，音量会停在半路。
+            Msg::Command(Command::Shutdown) => {
+                self.finish_fades();
+                return false;
+            }
             Msg::Command(command) => self.handle_command(command),
             // 自身修改：前端已持有最新值，不再推送回去，避免滑块回跳。托盘图标仍需更新。
+            // 外部修改（音量键、音量合成器）不渐变，进行中的渐变停下，以外部的值为准。
             Msg::MasterChanged { is_self } => {
                 self.report_master();
                 if !is_self {
+                    self.fades.remove(&FadeTarget::Master);
                     self.mark_dirty(false);
                 }
             }
-            Msg::SessionVolumeChanged { is_self: true } => {}
+            Msg::SessionVolumeChanged { is_self: true, .. } => {}
             // 被压低的应用在音量合成器里被改了音量时，当作用户设的新音量，再压回去。
-            Msg::SessionVolumeChanged { is_self: false } => {
+            Msg::SessionVolumeChanged {
+                is_self: false,
+                session_id,
+            } => {
+                if let Some(session) = self.sessions.get(&session_id) {
+                    let target = FadeTarget::App(session.app.app_id.clone());
+                    self.fades.remove(&target);
+                }
                 self.sync_amp(false);
                 self.mark_dirty(false);
             }
@@ -341,16 +381,16 @@ impl State {
             Command::Snapshot(reply) => {
                 let _ = reply.send(Ok(self.snapshot()));
             }
-            Command::SetMasterVolume(volume, reply) => {
-                let result = self.device().and_then(|d| Ok(d.set_master_volume(volume)?));
+            Command::SetMasterVolume(volume, fade, reply) => {
+                let result = self.set_volume(FadeTarget::Master, volume, fade);
                 self.reply_after_set(reply, result, |last| {
                     if let Some(device) = &mut last.device {
                         device.master.volume = volume;
                     }
                 });
             }
-            Command::SetMasterMute(muted, reply) => {
-                let result = self.device().and_then(|d| Ok(d.set_master_mute(muted)?));
+            Command::SetMasterMute(muted, fade, reply) => {
+                let result = self.set_mute(FadeTarget::Master, muted, fade);
                 self.reply_after_set(reply, result, |last| {
                     if let Some(device) = &mut last.device {
                         device.master.muted = muted;
@@ -358,23 +398,24 @@ impl State {
                 });
             }
             // 这两个请求不是由前端发起的，前端不知道新值，因此按外部变化推送。
-            Command::AdjustMasterVolume(delta, reply) => {
-                let result = self.device().and_then(|d| {
-                    let volume = (d.master()?.volume + delta).clamp(0.0, 1.0);
-                    Ok(d.set_master_volume(volume)?)
+            // 渐变途中按渐变结束后的值增减、切换。
+            Command::AdjustMasterVolume(delta, fade, reply) => {
+                let result = self.volume_of(&FadeTarget::Master).and_then(|v| {
+                    let volume = (v.volume + delta).clamp(0.0, 1.0);
+                    self.set_volume(FadeTarget::Master, volume, fade)
                 });
                 self.mark_dirty(false);
                 let _ = reply.send(result);
             }
-            Command::ToggleMasterMute(reply) => {
+            Command::ToggleMasterMute(fade, reply) => {
                 let result = self
-                    .device()
-                    .and_then(|d| Ok(d.set_master_mute(!d.master()?.muted)?));
+                    .volume_of(&FadeTarget::Master)
+                    .and_then(|v| self.set_mute(FadeTarget::Master, !v.muted, fade));
                 self.mark_dirty(false);
                 let _ = reply.send(result);
             }
-            Command::SetAppVolume(app_id, volume, reply) => {
-                let result = self.set_app_volume(&app_id, volume);
+            Command::SetAppVolume(app_id, volume, fade, reply) => {
+                let result = self.set_volume(FadeTarget::App(app_id.clone()), volume, fade);
                 self.reply_after_set(reply, result, |last| {
                     patch_app(last, &app_id, |v| v.volume = volume);
                 });
@@ -382,26 +423,30 @@ impl State {
             Command::AdjustProcessVolume(pid, delta, reply) => {
                 // 发声的常常是另一个进程（如浏览器的子进程），按应用标识找，不按进程找。
                 let app_id = app_info::app_id_of(pid);
-                let result = match self.ducked.get(&app_id) {
-                    Some(entry) => {
-                        let volume = (entry.volume + delta).clamp(0.0, 1.0);
-                        self.set_app_volume(&app_id, volume)
-                    }
-                    None => self.for_app_sessions(&app_id, |s| {
-                        let volume = (s.volume()?.volume + delta).clamp(0.0, 1.0);
-                        s.set_volume(volume)
-                    }),
-                };
+                let target = FadeTarget::App(app_id.clone());
+                // 被压低的应用按用户设的音量增减，渐变中的按渐变结束后的值。
+                let result =
+                    if self.ducked.contains_key(&app_id) || self.fades.contains_key(&target) {
+                        self.volume_of(&target).and_then(|v| {
+                            let volume = (v.volume + delta).clamp(0.0, 1.0);
+                            self.set_volume(target, volume, None)
+                        })
+                    } else {
+                        self.for_app_sessions(&app_id, |s| {
+                            let volume = (s.volume()?.volume + delta).clamp(0.0, 1.0);
+                            s.set_volume(volume)
+                        })
+                    };
                 // 不同步基准状态：变化由下一次差异推送给前端。
                 self.mark_dirty(false);
                 let _ = reply.send(result);
             }
-            Command::SetGroupVolume(apps, volume, reply) => {
+            Command::SetGroupVolume(apps, volume, fade, reply) => {
                 // 组内应用可能刚好退出，只要有一个成功就算成功。
                 let scaled = aggregate::scaled_volumes(&apps, volume);
                 let mut results = Vec::new();
                 for &(app_id, v) in &scaled {
-                    results.push(self.set_app_volume(app_id, v));
+                    results.push(self.set_volume(FadeTarget::App(app_id.to_owned()), v, fade));
                 }
                 self.reply_after_set(reply, any_ok(results), |last| {
                     for &(app_id, volume) in &scaled {
@@ -409,10 +454,10 @@ impl State {
                     }
                 });
             }
-            Command::SetGroupMute(app_ids, muted, reply) => {
+            Command::SetGroupMute(app_ids, muted, fade, reply) => {
                 let results: Vec<_> = app_ids
                     .iter()
-                    .map(|app_id| self.for_app_sessions(app_id, |s| s.set_mute(muted)))
+                    .map(|app_id| self.set_mute(FadeTarget::App(app_id.clone()), muted, fade))
                     .collect();
                 self.reply_after_set(reply, any_ok(results), |last| {
                     for app_id in &app_ids {
@@ -420,8 +465,8 @@ impl State {
                     }
                 });
             }
-            Command::SetAppMute(app_id, muted, reply) => {
-                let result = self.for_app_sessions(&app_id, |s| s.set_mute(muted));
+            Command::SetAppMute(app_id, muted, fade, reply) => {
+                let result = self.set_mute(FadeTarget::App(app_id.clone()), muted, fade);
                 self.reply_after_set(reply, result, |last| {
                     patch_app(last, &app_id, |v| v.muted = muted);
                 });
@@ -506,6 +551,15 @@ impl State {
                 }
                 self.sync_amp(false);
                 let _ = reply.send(Ok(()));
+            }
+            Command::SetForeground(pid) => {
+                self.foreground = Some(pid);
+                if !self.amp.background.is_empty() {
+                    self.refresh_foreground();
+                    self.sync_amp(false);
+                    // 主面板上“后台静音中”的图标。
+                    self.mark_dirty(false);
+                }
             }
             Command::Shutdown => unreachable!("在 handle 中处理"),
         }
@@ -595,7 +649,7 @@ impl State {
                 apps: Vec::new(),
             };
         };
-        let master = match device.master() {
+        let mut master = match device.master() {
             Ok(master) => master,
             Err(e) => {
                 eprintln!("[audio] 读取系统音量失败：{e}");
@@ -632,12 +686,24 @@ impl State {
                 },
             })
         }));
-        // 被压低的应用显示用户设的音量，不显示压低后的。
+        // 被压低的应用显示用户设的音量，不显示压低后的；渐变中的显示渐变结束后的。
         for app in &mut apps {
             if let Some(entry) = self.ducked.get(&app.app_id) {
                 app.volume.volume = entry.volume;
             }
             app.boost_failed = self.boost_failed.contains(&app.app_id);
+            app.background = self
+                .background
+                .get(&app.app_id)
+                .is_some_and(|f| f.target() < 1.0);
+            if !self.fades.is_empty()
+                && let Some(fade) = self.fades.get(&FadeTarget::App(app.app_id.clone()))
+            {
+                fade.show(&mut app.volume);
+            }
+        }
+        if let Some(fade) = self.fades.get(&FadeTarget::Master) {
+            fade.show(&mut master);
         }
         AudioSnapshot {
             device: Some(DeviceInfo {
@@ -687,6 +753,11 @@ impl State {
     }
 
     fn rebuild_device(&mut self) {
+        // 原设备上的渐变一下子做完，不带到新设备上。
+        if let Some(fade) = self.fades.remove(&FadeTarget::Master) {
+            let result = self.finish_fade(&FadeTarget::Master, &fade);
+            self.log_app_err(result);
+        }
         self.close_device();
         let result = self.open_device();
         self.log_err(result);
@@ -803,12 +874,174 @@ impl State {
             .map(|session| Ok(action(session)?))
             .collect();
         if results.is_empty() {
-            return Err(AppError::new(
-                ErrorCode::AppNotFound,
-                &crate::strings::t().errors.app_stopped,
-            ));
+            return Err(app_stopped());
         }
         any_ok(results)
+    }
+
+    /// 本程序发起的音量修改，`fade` 见 [`Command`]。
+    fn set_volume(&mut self, target: FadeTarget, volume: f32, fade: FadeTime) -> AppResult<()> {
+        let now = Instant::now();
+        if let Some(f) = self.fades.get_mut(&target) {
+            match fade {
+                // 从当前位置重新开始；静音途中只改静音后写回的音量。
+                Some(duration) if f.mute_restore.is_none() => {
+                    *f = Fade::new(f.value(now), volume, duration, now);
+                }
+                _ => f.retarget(volume),
+            }
+            return Ok(());
+        }
+        if let Some(duration) = fade {
+            let current = self.volume_of(&target)?.volume;
+            if current != volume {
+                self.start_fade(target, Fade::new(current, volume, duration, now));
+                return Ok(());
+            }
+        }
+        self.write_volume(&target, volume)
+    }
+
+    /// 本程序发起的静音、取消静音。渐变时静音先降到 0 再静音，取消静音先把音量设为 0 再升上去，
+    /// 音量合成器里的数值跟着变，结束后回到原来的音量。
+    fn set_mute(&mut self, target: FadeTarget, muted: bool, fade: FadeTime) -> AppResult<()> {
+        let now = Instant::now();
+        if let Some(f) = self.fades.remove(&target) {
+            // 正在往同一个方向变：不用再做什么。
+            if muted == f.mute_restore.is_some() {
+                self.fades.insert(target, f);
+                return Ok(());
+            }
+            // 还没真正静音（静音只在降到 0 之后），从当前位置转向。
+            let (from, volume) = (f.value(now), f.end_volume());
+            return match fade {
+                Some(duration) if muted => {
+                    self.start_fade(target, Fade::to_mute(from, volume, duration, now));
+                    Ok(())
+                }
+                Some(duration) => {
+                    self.start_fade(target, Fade::new(from, volume, duration, now));
+                    Ok(())
+                }
+                None => self
+                    .write_volume(&target, volume)
+                    .and_then(|()| self.write_mute(&target, muted)),
+            };
+        }
+        let Some(duration) = fade else {
+            return self.write_mute(&target, muted);
+        };
+        let current = self.volume_of(&target)?;
+        if current.muted == muted || current.volume == 0.0 {
+            return self.write_mute(&target, muted);
+        }
+        if muted {
+            self.start_fade(
+                target,
+                Fade::to_mute(current.volume, current.volume, duration, now),
+            );
+        } else {
+            self.write_volume(&target, 0.0)?;
+            self.write_mute(&target, false)?;
+            self.start_fade(target, Fade::new(0.0, current.volume, duration, now));
+        }
+        Ok(())
+    }
+
+    fn start_fade(&mut self, target: FadeTarget, fade: Fade) {
+        self.fades.insert(target, fade);
+        self.fade_due
+            .get_or_insert_with(|| Instant::now() + fade::TICK);
+    }
+
+    /// 每个渐变走一步，到终点的结束。应用退出、设备断开等写入失败时停下。
+    fn step_fades(&mut self) {
+        let now = Instant::now();
+        for (target, fade) in std::mem::take(&mut self.fades) {
+            if fade.is_done(now) {
+                let result = self.finish_fade(&target, &fade);
+                self.log_app_err(result);
+            } else if self.write_volume(&target, fade.value(now)).is_ok() {
+                self.fades.insert(target, fade);
+            }
+        }
+        // 后台系数在 `sync_amp` 里按此刻的值写进会话，到头的这一步写终点值。
+        if self.background.values().any(Factor::is_fading) {
+            self.sync_amp(false);
+            self.background
+                .values_mut()
+                .for_each(|f| f.finish_if_done(now));
+        }
+        let fading = !self.fades.is_empty() || self.background.values().any(Factor::is_fading);
+        self.fade_due = fading.then(|| now + fade::TICK);
+    }
+
+    /// 直接写入渐变结束后的状态。
+    fn finish_fade(&mut self, target: &FadeTarget, fade: &Fade) -> AppResult<()> {
+        match fade.mute_restore {
+            Some(restore) => self
+                .write_mute(target, true)
+                .and_then(|()| self.write_volume(target, restore)),
+            None => self.write_volume(target, fade.end_volume()),
+        }
+    }
+
+    fn finish_fades(&mut self) {
+        for (target, fade) in std::mem::take(&mut self.fades) {
+            let result = self.finish_fade(&target, &fade);
+            self.log_app_err(result);
+        }
+        self.fade_due = None;
+    }
+
+    /// 音量和静音状态，同主界面显示的：应用取各会话中最大的音量，全部静音才算静音；被压低的取用户设的音量；
+    /// 渐变中的取渐变结束后的。
+    fn volume_of(&self, target: &FadeTarget) -> AppResult<VolumeState> {
+        let mut state = match target {
+            FadeTarget::Master => self.device()?.master()?,
+            FadeTarget::App(app_id) => {
+                let mut state: Option<VolumeState> = None;
+                for session in self.sessions.values().filter(|s| s.app.app_id == *app_id) {
+                    let Ok(v) = session.volume() else { continue };
+                    state = Some(match state {
+                        Some(s) => VolumeState {
+                            volume: s.volume.max(v.volume),
+                            muted: s.muted && v.muted,
+                        },
+                        None => v,
+                    });
+                }
+                let mut state = state.ok_or_else(app_stopped)?;
+                if let Some(entry) = self.ducked.get(app_id) {
+                    state.volume = entry.volume;
+                }
+                state
+            }
+        };
+        if let Some(fade) = self.fades.get(target) {
+            fade.show(&mut state);
+        }
+        Ok(state)
+    }
+
+    fn write_volume(&mut self, target: &FadeTarget, volume: f32) -> AppResult<()> {
+        match target {
+            FadeTarget::Master => Ok(self.device()?.set_master_volume(volume)?),
+            FadeTarget::App(app_id) => self.set_app_volume(app_id, volume),
+        }
+    }
+
+    fn write_mute(&self, target: &FadeTarget, muted: bool) -> AppResult<()> {
+        match target {
+            FadeTarget::Master => Ok(self.device()?.set_master_mute(muted)?),
+            FadeTarget::App(app_id) => self.for_app_sessions(app_id, |s| s.set_mute(muted)),
+        }
+    }
+
+    fn log_app_err(&self, result: AppResult<()>) {
+        if let Err(e) = result {
+            eprintln!("[audio] 音量渐变：{}", e.message);
+        }
     }
 
     /// 设置应用音量。被压低的应用记下用户设的音量，会话音量写压低后的值。
@@ -825,11 +1058,20 @@ impl State {
     /// 让会话音量和放大线程与增幅器、音量减小的设置一致：要放大的应用压低、开放大线程，要减小的
     /// 只压低，都不用的还原。`tree_changed`：会话有增减，要重新读父进程表。
     fn sync_amp(&mut self, tree_changed: bool) {
-        // 两个都没开、也没有要还原的应用时什么都不用做（平时音量变化都会走到这里）。
-        if !self.amp.any_enabled() && self.ducked.is_empty() && self.engines.is_empty() {
+        // 都没开、也没有要还原的应用时什么都不用做（平时音量变化都会走到这里）。
+        if !self.amp.any_enabled()
+            && self.ducked.is_empty()
+            && self.engines.is_empty()
+            && self.background.is_empty()
+        {
             self.boost_failed.clear();
             return;
         }
+        let now = Instant::now();
+        if tree_changed && !self.amp.background.is_empty() {
+            self.refresh_foreground();
+        }
+        self.update_background(now);
         let own = std::process::id();
         // 会话进程 → 所属应用（不含本程序和系统声音）。
         let session_pids: HashMap<u32, String> = self
@@ -908,13 +1150,20 @@ impl State {
             }
         }
 
+        // 会话音量压到用户音量的多少：放大、减小的比例再乘后台系数，都不用时为 `None`。
+        let ratio_of = |app_id: &str| {
+            let factor = self.background.get(app_id).map_or(1.0, |f| f.value(now));
+            match target(app_id) {
+                Some(effect) => Some(effect.ratio(self.amp.duck) * factor),
+                None => (factor < 1.0).then_some(factor),
+            }
+        };
         let mut writes: Vec<(String, f32)> = Vec::new();
         let mut structural = false;
         let mut changed = false;
         for (app_id, sessions) in &apps {
-            match (target(app_id), self.ducked.get(*app_id).copied()) {
-                (Some(effect), entry) => {
-                    let ratio = effect.ratio(self.amp.duck);
+            match (ratio_of(app_id), self.ducked.get(*app_id).copied()) {
+                (Some(ratio), entry) => {
                     // 第一次压低：用户设的音量取各会话的最大值（与主界面显示的一致）。
                     let mut entry = entry.unwrap_or_else(|| {
                         structural = true;
@@ -941,7 +1190,7 @@ impl State {
                     }
                     self.ducked.insert((*app_id).to_owned(), entry);
                 }
-                // 不再放大或减小：还原压低过的会话。没压低过、音量也不是压低值的（用户在本程序没运行时改过）不动。
+                // 不再放大、减小或后台静音：还原压低过的会话。没压低过、音量也不是压低值的（用户在本程序没运行时改过）不动。
                 (None, Some(entry)) => {
                     for &(id, v) in sessions {
                         if self.ducked_sessions.contains(id) || boost::same_volume(v, entry.level())
@@ -1003,6 +1252,66 @@ impl State {
         }
     }
 
+    /// 重新算哪些应用算前台：前台进程和它没有窗口的子孙进程（`background::foreground_family`）里出声的
+    /// 应用，以及和前台进程同一个 exe 的应用（浏览器的音频进程等）。桌面、任务栏在前台时只算资源管理器
+    /// 自己，否则从开始菜单打开、只在托盘运行的应用都会算前台。
+    fn refresh_foreground(&mut self) {
+        self.foreground_apps.clear();
+        let Some(pid) = self.foreground else {
+            return;
+        };
+        let foreground_app = app_info::app_id_of(pid);
+        let family = if crate::foreground::shell_pid() == Some(pid) {
+            HashSet::from([pid])
+        } else {
+            background::foreground_family(
+                pid,
+                &app_info::parent_pids(),
+                &crate::foreground::pids_with_windows(),
+            )
+        };
+        self.foreground_apps = self
+            .sessions
+            .values()
+            .filter(|s| family.contains(&s.pid))
+            .map(|s| s.app.app_id.clone())
+            .collect();
+        self.foreground_apps.insert(foreground_app);
+    }
+
+    /// 按设置和前台应用更新各应用后台系数的目标值，开着“音量渐变”时开始渐变。
+    /// 应用刚出现、刚加入名单时直接用目标值，不渐变。
+    fn update_background(&mut self, now: Instant) {
+        let running: HashSet<&str> = self
+            .sessions
+            .values()
+            .map(|s| s.app.app_id.as_str())
+            .collect();
+        let listed = &self.amp.background;
+        // 退出的应用不再记；移出名单的恢复到 1 后不再记。
+        self.background.retain(|app_id, f| {
+            running.contains(app_id.as_str())
+                && (listed.contains_key(app_id) || f.target() < 1.0 || f.is_fading())
+        });
+        for app_id in running {
+            let target = match listed.get(app_id) {
+                Some(&factor) if !self.foreground_apps.contains(app_id) => factor,
+                _ => 1.0,
+            };
+            match self.background.get_mut(app_id) {
+                Some(factor) => factor.set(target, self.amp.fade, now),
+                None if listed.contains_key(app_id) => {
+                    self.background
+                        .insert(app_id.to_owned(), Factor::new(target));
+                }
+                None => {}
+            }
+        }
+        if self.background.values().any(Factor::is_fading) {
+            self.fade_due.get_or_insert(now + fade::TICK);
+        }
+    }
+
     /// 恢复文件要更新。`now`：增减了压低的应用，马上写；只改了音量的稍后写，拖动音量条时不频繁写文件。
     fn mark_recovery(&mut self, now: bool) {
         let due = Instant::now()
@@ -1033,6 +1342,8 @@ impl Drop for State {
         // 退出时还原所有被压低的应用；已退出的应用留在恢复文件里，下次出现时还原。
         self.amp.enabled = false;
         self.amp.reduce_enabled = false;
+        self.amp.background.clear();
+        self.background.clear();
         self.sync_amp(false);
         self.save_recovery();
         self.close_device();
@@ -1044,6 +1355,13 @@ impl Drop for State {
 }
 
 /// 一组操作中只要有一个成功就算成功；全部失败时返回第一个错误。
+fn app_stopped() -> AppError {
+    AppError::new(
+        ErrorCode::AppNotFound,
+        &crate::strings::t().errors.app_stopped,
+    )
+}
+
 fn any_ok(results: Vec<AppResult<()>>) -> AppResult<()> {
     if results.iter().any(Result::is_ok) {
         return Ok(());
@@ -1121,9 +1439,9 @@ fn coalesce_requests(batch: Vec<Msg>) -> Vec<Msg> {
         .filter_map(|(i, msg)| match target(&msg) {
             Some(t) if last_index[&t] != i => {
                 if let Msg::Command(
-                    Command::SetMasterVolume(_, reply)
-                    | Command::SetAppVolume(_, _, reply)
-                    | Command::SetGroupVolume(_, _, reply)
+                    Command::SetMasterVolume(_, _, reply)
+                    | Command::SetAppVolume(_, _, _, reply)
+                    | Command::SetGroupVolume(_, _, _, reply)
                     | Command::SetAmpBoost(_, _, reply),
                 ) = msg
                 {
@@ -1142,20 +1460,20 @@ mod tests {
 
     fn set_master(volume: f32) -> (Msg, oneshot::Receiver<AppResult<()>>) {
         let (tx, rx) = oneshot::channel();
-        (Msg::Command(Command::SetMasterVolume(volume, tx)), rx)
+        (Msg::Command(Command::SetMasterVolume(volume, None, tx)), rx)
     }
 
     fn set_app(app_id: &str, volume: f32) -> (Msg, oneshot::Receiver<AppResult<()>>) {
         let (tx, rx) = oneshot::channel();
         (
-            Msg::Command(Command::SetAppVolume(app_id.into(), volume, tx)),
+            Msg::Command(Command::SetAppVolume(app_id.into(), volume, None, tx)),
             rx,
         )
     }
 
     fn volume_of(msg: &Msg) -> f32 {
         match msg {
-            Msg::Command(Command::SetMasterVolume(v, _) | Command::SetAppVolume(_, v, _)) => *v,
+            Msg::Command(Command::SetMasterVolume(v, ..) | Command::SetAppVolume(_, v, ..)) => *v,
             _ => panic!("不是音量请求"),
         }
     }

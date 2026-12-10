@@ -42,6 +42,8 @@ pub struct AppAudio {
     pub other_outputs: Vec<String>,
     /// 增幅器要放大它，但放大失败（如进程不让录音），已改回原声。
     pub boost_failed: bool,
+    /// 后台静音名单里的应用切到后台了，正被静音或调低。
+    pub background: bool,
 }
 
 /// 应用的一个音频会话，详情浮窗逐个列出。同一分组参数的会话在系统音量合成器中显示为一项，

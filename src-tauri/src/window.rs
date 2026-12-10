@@ -1321,6 +1321,70 @@ fn hide<R: Runtime>(window: &tauri::Window<R>) {
     });
 }
 
+/// 设置页预览弹出动画：主窗口按当前设置滑出屏幕，停一下再滑入，焦点交回设置窗口。
+/// 不走 `hide`：那样会关闭设置窗口、按运行模式释放主窗口。期间任何真正的打开 / 收起都会取消预览。
+pub fn preview_popup<R: Runtime>(app: &AppHandle<R>) {
+    let Some(window) = main_window(app) else {
+        return;
+    };
+    let state = state_of(app);
+    if !window.is_visible().unwrap_or(false) || state.hiding.load(Ordering::SeqCst) {
+        return;
+    }
+    let generation = state.animation.next();
+    state.entering.store(false, Ordering::SeqCst);
+    state.resize.next();
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let state = state_of(&app);
+        let (Ok(origin), Ok(Some(monitor)), Ok(size)) = (
+            window.outer_position(),
+            window.current_monitor(),
+            window.outer_size(),
+        ) else {
+            return;
+        };
+        let popup = popup(&window, &monitor);
+        let to = offscreen_position(
+            popup.edge,
+            (origin.x, origin.y),
+            visible_part(&window, size),
+            monitor_rects(&monitor).0,
+        );
+        let completed = animation::slide(
+            popup.exit,
+            fps(&window.as_ref().window()),
+            (origin.x, origin.y),
+            to,
+            || state.animation.is_current(generation),
+            |x, y| {
+                let _ = window.set_position(PhysicalPosition::new(x, y));
+            },
+        );
+        if !completed || !state.animation.is_current(generation) {
+            return;
+        }
+        let _ = window.hide();
+        // 没有托盘位置时 `present` 按当前位置弹出，先移回原位。
+        let _ = window.set_position(origin);
+        // 停一下再滑入，看清楚是从哪里进来的。
+        std::thread::sleep(Duration::from_millis(400));
+        if !state.animation.is_current(generation) {
+            return;
+        }
+        let handle = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            if !state_of(&handle).animation.is_current(generation) {
+                return;
+            }
+            present(&window, None);
+            if let Some(settings) = handle.get_webview_window(crate::settings_window::LABEL) {
+                let _ = settings.set_focus();
+            }
+        });
+    });
+}
+
 /// 告诉 WebView2 页面是否可见。只隐藏窗口时 WebView2 不知道，页面仍按可见每帧渲染（动画、
 /// 布局照常跑，后台一直占 CPU 和 GPU）；设为不可见后按后台页面处理，动画循环和渲染都暂停。
 /// 与 `show` / `hide` 一样经事件循环按顺序执行，在 `show` 之前调用，第一帧就按可见渲染。

@@ -30,6 +30,10 @@ pub const LOAD_TIMEOUT_RANGE: std::ops::RangeInclusive<u32> = 1..=30;
 pub const PREWARM_DELAY_RANGE: std::ops::RangeInclusive<u32> = 0..=1000;
 const DEFAULT_LOAD_TIMEOUT: u32 = 3;
 
+/// 音量渐变的毫秒数范围。
+pub const VOLUME_FADE_MS_RANGE: std::ops::RangeInclusive<u32> = 100..=1000;
+const DEFAULT_VOLUME_FADE_MS: u32 = 300;
+
 /// 托盘 / 任务栏滚轮每格调节的百分点。
 pub const WHEEL_STEP_RANGE: std::ops::RangeInclusive<u32> = 1..=100;
 const DEFAULT_WHEEL_STEP: u32 = 2;
@@ -398,6 +402,28 @@ pub struct ReduceApp {
 /// 音量减小比例（百分比）的范围。
 pub const REDUCE_RANGE: std::ops::RangeInclusive<u32> = 1..=100;
 
+/// 后台静音名单里的应用切到后台时怎么处理。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum BackgroundAction {
+    #[default]
+    Mute,
+    /// 调到原音量的 `background_lower_percent`%。
+    Lower,
+}
+
+/// 加入后台静音的应用。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct BackgroundApp {
+    pub app_id: String,
+    pub name: String,
+    pub action: BackgroundAction,
+}
+
+/// 后台静音“调低”比例（百分比）的范围。
+pub const BACKGROUND_LOWER_RANGE: std::ops::RangeInclusive<u32> = 1..=99;
+
 /// 最多记录的应用数，超出时去掉最久没出现的。
 pub const MAX_SEEN_APPS: usize = 50;
 
@@ -458,6 +484,10 @@ pub struct Settings {
     pub volume_feedback: bool,
     /// 静音时在主面板把音量调到大于 0（拖动、滚轮、输入数字），先取消静音。默认开启，与 Win11 自带面板一致。
     pub unmute_on_volume_change: bool,
+    /// 音量渐变：在本程序里点击音量条、输入数字、静音 / 取消静音、用快捷键调音量时，音量在 `volume_fade_ms`
+    /// 毫秒内逐渐变过去。拖动音量条、滚轮、方向键和外部修改（音量键、音量合成器）不渐变。默认开启。
+    pub volume_fade: bool,
+    pub volume_fade_ms: u32,
     /// 窗口滑入 / 滑出动画的帧率（帧 / 秒）。`None` 表示跟随显示器刷新率。
     pub animation_fps: Option<u32>,
     /// 窗口弹出的方向，默认跟随任务栏位置。
@@ -610,6 +640,11 @@ pub struct Settings {
     pub reduce_apps: Vec<ReduceApp>,
     /// 整体减小模式的比例（百分比）。
     pub reduce_overall_percent: u32,
+    /// 后台静音：名单里的应用切到后台时静音或调低，默认关闭。见 `audio/background.rs`。
+    pub background_mute: bool,
+    pub background_apps: Vec<BackgroundApp>,
+    /// “调低”调到原音量的百分之几，所有应用共用。
+    pub background_lower_percent: u32,
 }
 
 impl Default for Settings {
@@ -622,6 +657,8 @@ impl Default for Settings {
             load_timeout_seconds: DEFAULT_LOAD_TIMEOUT,
             volume_feedback: true,
             unmute_on_volume_change: true,
+            volume_fade: true,
+            volume_fade_ms: DEFAULT_VOLUME_FADE_MS,
             animation_fps: None,
             popup_direction: PopupDirection::default(),
             popup_style: PopupStyle::default(),
@@ -706,11 +743,20 @@ impl Default for Settings {
             reduce_mode: AmpMode::default(),
             reduce_apps: Vec::new(),
             reduce_overall_percent: *REDUCE_RANGE.end(),
+            background_mute: false,
+            background_apps: Vec::new(),
+            background_lower_percent: 30,
         }
     }
 }
 
 impl Settings {
+    /// 可以渐变的操作用的渐变时长，没开“音量渐变”时为 `None`。
+    pub fn fade_time(&self) -> crate::audio::FadeTime {
+        self.volume_fade
+            .then(|| std::time::Duration::from_millis(self.volume_fade_ms.into()))
+    }
+
     /// 把超出范围的值修正到合法范围，防止手动编辑设置文件写入异常值。
     fn normalized(mut self) -> Self {
         self.smart_release_seconds = self
@@ -720,6 +766,9 @@ impl Settings {
             .load_timeout_seconds
             .clamp(*LOAD_TIMEOUT_RANGE.start(), *LOAD_TIMEOUT_RANGE.end());
         self.prewarm_delay_ms = self.prewarm_delay_ms.min(*PREWARM_DELAY_RANGE.end());
+        self.volume_fade_ms = self
+            .volume_fade_ms
+            .clamp(*VOLUME_FADE_MS_RANGE.start(), *VOLUME_FADE_MS_RANGE.end());
         self.animation_fps = self
             .animation_fps
             .map(|fps| fps.clamp(*FPS_RANGE.start(), *FPS_RANGE.end()));
@@ -813,6 +862,17 @@ impl Settings {
         if self.amp_mode == AmpMode::Overall && self.reduce_mode == AmpMode::Overall {
             self.reduce_mode = AmpMode::Apps;
         }
+        self.background_lower_percent = self.background_lower_percent.clamp(
+            *BACKGROUND_LOWER_RANGE.start(),
+            *BACKGROUND_LOWER_RANGE.end(),
+        );
+        // 系统声音没有窗口，一直算后台，不参与。
+        let mut seen = std::collections::HashSet::new();
+        self.background_apps.retain(|app| {
+            !app.app_id.starts_with("pid:")
+                && app.app_id != crate::audio::SYSTEM_APP_ID
+                && seen.insert(app.app_id.clone())
+        });
         self
     }
 
@@ -1336,6 +1396,11 @@ mod tests {
         assert_eq!(settings.prewarm_delay_ms, 0, "默认进入托盘区即预加载");
         assert!(settings.volume_feedback, "默认开启提示音");
         assert!(settings.unmute_on_volume_change, "默认调音量时取消静音");
+        assert_eq!(
+            settings.fade_time(),
+            Some(std::time::Duration::from_millis(300)),
+            "默认渐变 300 毫秒"
+        );
         assert_eq!(settings.animation_fps, None, "默认跟随显示器刷新率");
         assert_eq!(
             settings.popup_direction,
@@ -1383,6 +1448,8 @@ mod tests {
             load_timeout_seconds: 5,
             volume_feedback: false,
             unmute_on_volume_change: false,
+            volume_fade: true,
+            volume_fade_ms: 400,
             animation_fps: Some(120),
             popup_direction: PopupDirection::FromTop,
             popup_style: PopupStyle::SlideFromEdge,
@@ -1477,10 +1544,17 @@ mod tests {
                 percent: 40,
             }],
             reduce_overall_percent: 100,
+            background_mute: true,
+            background_apps: vec![BackgroundApp {
+                app_id: "game".into(),
+                name: "Game".into(),
+                action: BackgroundAction::Lower,
+            }],
+            background_lower_percent: 70,
         };
         assert_eq!(
             serde_json::to_string(&settings).unwrap(),
-            r##"{"windowPolicy":"smart","smartReleaseSeconds":60,"prewarmOnHover":false,"prewarmDelayMs":300,"loadTimeoutSeconds":5,"volumeFeedback":false,"unmuteOnVolumeChange":false,"animationFps":120,"popupDirection":"fromTop","popupStyle":"slideFromEdge","popupSpeed":"slow","popupGuard":false,"windowWidth":400,"windowMinHeightPercent":30,"windowMaxHeightPercent":60,"masterAtBottom":true,"appsReversed":true,"showTitle":true,"showPinButton":true,"showGroupButton":false,"showSceneButton":true,"showSettingsButton":false,"showAppNames":true,"showPlayingIcon":false,"showAppInfo":false,"showMasterTitle":false,"panelDrag":"always","hardwareAcceleration":true,"theme":"dark","accent":"#744DA9","font":"system","corners":"round","fontScale":110,"density":"compact","sliderStyle":"capsule","sliderTrack":"thick","sliderFollowCorners":false,"sliderPressMorph":false,"bounce":false,"motion":"reduced","textOverflow":"ellipsis","pinnedApps":[],"hiddenApps":[],"groups":[],"appAliases":[],"scenes":[],"hiddenOutputs":[],"outputAliases":[],"trayStyle":"number","taskbarWheel":true,"wheelStep":4,"wheelFeedback":false,"wheelFeedbackQuietWhenPlaying":true,"wheelOsd":true,"trayColor":"#FFFFFF","autostartPrompt":false,"autostart":true,"quickstartDone":true,"outputRow":"favorites","favoriteOutputs":[{"id":"dev","name":"耳机","icon":"headset"}],"outputButtonStyle":"compact","outputButtonName":true,"outputButtonIcon":false,"outputMoreButton":true,"shortcutToggleWindow":"Ctrl+Alt+V","shortcutOpenSettings":null,"shortcutNextOutput":null,"shortcutVolumeUp":null,"shortcutVolumeDown":null,"shortcutToggleMute":"Ctrl+Alt+M","wheelModifierMaster":"LCtrl+LAlt","wheelModifierApp":null,"updateCheck":false,"updateLastCheck":1700000000000.0,"updateLatest":"0.6.0","recordAppHistory":false,"seenApps":[],"seenOutputs":[],"ampEnabled":true,"ampMode":"overall","ampApps":[{"appId":"music","name":"Music","boost":250}],"ampOverallBoost":300,"ampAllowExtended":false,"ampLimiter":"soft","ampDuckPercent":3,"reduceEnabled":true,"reduceMode":"apps","reduceApps":[{"appId":"chat","name":"Chat","percent":40}],"reduceOverallPercent":100}"##
+            r##"{"windowPolicy":"smart","smartReleaseSeconds":60,"prewarmOnHover":false,"prewarmDelayMs":300,"loadTimeoutSeconds":5,"volumeFeedback":false,"unmuteOnVolumeChange":false,"volumeFade":true,"volumeFadeMs":400,"animationFps":120,"popupDirection":"fromTop","popupStyle":"slideFromEdge","popupSpeed":"slow","popupGuard":false,"windowWidth":400,"windowMinHeightPercent":30,"windowMaxHeightPercent":60,"masterAtBottom":true,"appsReversed":true,"showTitle":true,"showPinButton":true,"showGroupButton":false,"showSceneButton":true,"showSettingsButton":false,"showAppNames":true,"showPlayingIcon":false,"showAppInfo":false,"showMasterTitle":false,"panelDrag":"always","hardwareAcceleration":true,"theme":"dark","accent":"#744DA9","font":"system","corners":"round","fontScale":110,"density":"compact","sliderStyle":"capsule","sliderTrack":"thick","sliderFollowCorners":false,"sliderPressMorph":false,"bounce":false,"motion":"reduced","textOverflow":"ellipsis","pinnedApps":[],"hiddenApps":[],"groups":[],"appAliases":[],"scenes":[],"hiddenOutputs":[],"outputAliases":[],"trayStyle":"number","taskbarWheel":true,"wheelStep":4,"wheelFeedback":false,"wheelFeedbackQuietWhenPlaying":true,"wheelOsd":true,"trayColor":"#FFFFFF","autostartPrompt":false,"autostart":true,"quickstartDone":true,"outputRow":"favorites","favoriteOutputs":[{"id":"dev","name":"耳机","icon":"headset"}],"outputButtonStyle":"compact","outputButtonName":true,"outputButtonIcon":false,"outputMoreButton":true,"shortcutToggleWindow":"Ctrl+Alt+V","shortcutOpenSettings":null,"shortcutNextOutput":null,"shortcutVolumeUp":null,"shortcutVolumeDown":null,"shortcutToggleMute":"Ctrl+Alt+M","wheelModifierMaster":"LCtrl+LAlt","wheelModifierApp":null,"updateCheck":false,"updateLastCheck":1700000000000.0,"updateLatest":"0.6.0","recordAppHistory":false,"seenApps":[],"seenOutputs":[],"ampEnabled":true,"ampMode":"overall","ampApps":[{"appId":"music","name":"Music","boost":250}],"ampOverallBoost":300,"ampAllowExtended":false,"ampLimiter":"soft","ampDuckPercent":3,"reduceEnabled":true,"reduceMode":"apps","reduceApps":[{"appId":"chat","name":"Chat","percent":40}],"reduceOverallPercent":100,"backgroundMute":true,"backgroundApps":[{"appId":"game","name":"Game","action":"lower"}],"backgroundLowerPercent":70}"##
         );
     }
 
@@ -1584,6 +1658,22 @@ mod tests {
             ..Settings::default()
         };
         assert_eq!(too_large.normalized().prewarm_delay_ms, 1000);
+    }
+
+    #[test]
+    fn 音量渐变时长限制在100到1000毫秒() {
+        let fade = |volume_fade_ms| {
+            Settings {
+                volume_fade: true,
+                volume_fade_ms,
+                ..Settings::default()
+            }
+            .normalized()
+            .fade_time()
+        };
+        assert_eq!(fade(0), Some(std::time::Duration::from_millis(100)));
+        assert_eq!(fade(250), Some(std::time::Duration::from_millis(250)));
+        assert_eq!(fade(5000), Some(std::time::Duration::from_millis(1000)));
     }
 
     #[test]

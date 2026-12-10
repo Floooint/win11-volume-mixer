@@ -12,6 +12,7 @@ mod details;
 mod error;
 mod events;
 mod feedback;
+mod foreground;
 mod icon;
 mod settings_window;
 mod shell;
@@ -73,6 +74,7 @@ fn specta_builder() -> Builder<tauri::Wry> {
             commands::toggle_settings_window,
             commands::close_settings_window,
             commands::hide_main_window,
+            commands::preview_popup,
             commands::is_settings_window_open,
             commands::settings_ready,
             commands::clear_app_history,
@@ -189,6 +191,7 @@ pub fn run() {
                 let mut amp = config::amp_config(&app.state::<config::Config>());
                 amp.enabled = false;
                 amp.reduce_enabled = false;
+                amp.background.clear();
                 AudioService::start(amp, |_| {}).shutdown();
                 std::process::exit(0);
             }
@@ -206,6 +209,7 @@ pub fn run() {
                 }
             }));
             accent::watch(app.handle());
+            foreground::watch(app.handle());
             tray::create(app)?;
             shortcuts::apply(app.handle());
             update::start(app.handle());

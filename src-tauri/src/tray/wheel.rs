@@ -34,9 +34,8 @@ use windows::Win32::UI::Input::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, FindWindowExW, GA_ROOT, GetAncestor, GetClassNameW,
-    GetCursorPos, GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId, HWND_MESSAGE,
-    RI_MOUSE_WHEEL, RegisterClassW, WINDOW_EX_STYLE, WINDOW_STYLE, WM_INPUT, WNDCLASSW,
-    WindowFromPoint,
+    GetCursorPos, GetWindowRect, HWND_MESSAGE, RI_MOUSE_WHEEL, RegisterClassW, WINDOW_EX_STYLE,
+    WINDOW_STYLE, WM_INPUT, WNDCLASSW, WindowFromPoint,
 };
 use windows_core::w;
 
@@ -209,7 +208,7 @@ impl Listener {
             let notches = take_steps(&mut self.remainder, delta);
             if notches != 0 {
                 match target {
-                    Target::Master => adjust_master(&self.app, notches),
+                    Target::Master => adjust_master(&self.app, notches, false),
                     Target::ForegroundApp => adjust_foreground_app(&self.app, notches),
                 }
             }
@@ -244,26 +243,29 @@ impl Listener {
         }
         let notches = take_steps(&mut self.remainder, delta);
         if notches != 0 {
-            adjust_master(&self.app, notches);
+            adjust_master(&self.app, notches, false);
         }
     }
 }
 
 /// 把系统音量调高（`notches` 为正）或调低 `notches` 格，每格为设置中的“每格音量”。
 /// 按设置显示 Windows 音量浮层、调节停止后播放提示音。托盘 / 任务栏滚轮和音量快捷键共用。
-pub fn adjust_master(app: &AppHandle, notches: i32) {
-    let (step, feedback, quiet_when_playing, show_osd) = app.state::<Config>().read(|s| {
+/// `fade`：按“音量渐变”设置渐变（快捷键），滚轮不渐变。
+pub fn adjust_master(app: &AppHandle, notches: i32, fade: bool) {
+    let (step, feedback, quiet_when_playing, show_osd, fade) = app.state::<Config>().read(|s| {
         (
             s.wheel_step,
             s.wheel_feedback,
             s.wheel_feedback_quiet_when_playing,
             s.wheel_osd,
+            s.fade_time().filter(|_| fade),
         )
     });
-    let (direct, system) = split(notches, step, show_osd);
+    // 渐变时不显示浮层：浮层要让系统改一次音量，系统的修改不渐变（2026-12-10 用户决定渐变优先）。
+    let (direct, system) = split(notches, step, show_osd && fade.is_none());
     if system == 0 {
         app.state::<AudioService>()
-            .post(|reply| Command::AdjustMasterVolume(direct as f32 / 100.0, reply));
+            .post(|reply| Command::AdjustMasterVolume(direct as f32 / 100.0, fade, reply));
     } else {
         adjust_with_osd(app.clone(), direct, system);
     }
@@ -275,12 +277,9 @@ pub fn adjust_master(app: &AppHandle, notches: i32) {
 /// 把前台窗口所属应用的音量调高或调低 `notches` 格（每格为设置中的“每格音量”），调节停止后按设置
 /// 播放提示音。前台应用没有在发声时什么也不做。系统音量浮层显示的是总音量，这里不显示。
 fn adjust_foreground_app(app: &AppHandle, notches: i32) {
-    let mut pid = 0;
-    // SAFETY: 只读取前台窗口所属的进程。
-    unsafe { GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut pid)) };
-    if pid == 0 {
+    let Some(pid) = crate::foreground::foreground_pid() else {
         return;
-    }
+    };
     let (step, feedback, quiet_when_playing) = app.state::<Config>().read(|s| {
         (
             s.wheel_step,
@@ -302,10 +301,12 @@ fn adjust_foreground_app(app: &AppHandle, notches: i32) {
 }
 
 /// 切换系统静音（静音快捷键）。按设置显示 Windows 音量浮层：交给系统切换，与键盘静音键相同。
+/// 开着“音量渐变”时由本程序渐变，不显示浮层，见 `adjust_master`。
 pub fn toggle_mute(app: &AppHandle) {
-    let show_osd = app.state::<Config>().read(|s| s.wheel_osd);
-    if !(show_osd && osd::toggle_mute()) {
-        app.state::<AudioService>().post(Command::ToggleMasterMute);
+    let (show_osd, fade) = app.state::<Config>().read(|s| (s.wheel_osd, s.fade_time()));
+    if !(show_osd && fade.is_none() && osd::toggle_mute()) {
+        app.state::<AudioService>()
+            .post(|reply| Command::ToggleMasterMute(fade, reply));
     }
 }
 
@@ -490,12 +491,12 @@ fn adjust_with_osd(app: AppHandle, direct: i32, system: i32) {
         let audio = app.state::<AudioService>();
         if direct != 0 {
             let _ = audio
-                .request(|reply| Command::AdjustMasterVolume(direct as f32 / 100.0, reply))
+                .request(|reply| Command::AdjustMasterVolume(direct as f32 / 100.0, None, reply))
                 .await;
         }
         if !osd::adjust(system > 0) {
             let fallback = (system * osd::SYSTEM_STEP as i32) as f32 / 100.0;
-            audio.post(|reply| Command::AdjustMasterVolume(fallback, reply));
+            audio.post(|reply| Command::AdjustMasterVolume(fallback, None, reply));
         }
     });
 }

@@ -350,6 +350,8 @@
       "fromRight": "从右往左"
     },
     "popupStyle": "弹出样式",
+    "popupPreview": "预览",
+    "popupPreviewDesc": "主面板预览动画",
     "popupPreviewPlay": "播放预览",
     "popupStyleHelp": "[b]轻微滑入[/]：短距离滑入\n[b]从屏幕边缘滑入[/]：整段滑入\n[b]无动画[/]：直接显示",
     "popupStyles": { "slide": "轻微滑入", "slideFromEdge": "从屏幕边缘滑入", "none": "无动画" },
@@ -363,6 +365,11 @@
     "volumeFeedback": "拖动音量后播放提示音",
     "unmuteOnVolumeChange": "静音时调音量自动取消静音",
     "unmuteOnVolumeChangeHelp": "静音时拖动滑块、滚动滚轮或输入数字，把音量调到大于 0 时先取消静音。关闭后保持静音，只改音量",
+    "volumeFade": "音量渐变",
+    "volumeFadeDescription": "调音量时逐渐变大变小，不突然跳变",
+    "volumeFadeHelp": "点音量条、输入数字、静音和用快捷键调音量时渐变，快捷键不再显示 Windows 音量浮层。\n拖动、滚轮、方向键和键盘上的音量键不渐变",
+    "volumeFadeMs": "渐变时长",
+    "volumeFadeMsLabel": "渐变时长（毫秒）",
     "recordAppHistory": "记录历史应用",
     "recordAppHistoryDescription": "关闭后不再记录新的应用，已有的记录保留",
 
@@ -471,7 +478,7 @@
     "resetPageTitle": "将“{page}”页恢复默认？",
     "resetPageBody": "本页的设置会恢复为默认值。",
     "resetPageNotes": {
-      "general": "开机自启不受影响。",
+      "general": "开机自启和后台静音的应用名单不受影响。",
       "outputs": "常用设备，以及隐藏、重命名的设备不受影响。",
       "shortcuts": "本页的快捷键和“按住键 + 滚轮”会全部清除。"
     },
@@ -574,6 +581,27 @@
     "reduceMenuAdd": "加入音量减小",
     "reduceMenuRemove": "移出音量减小",
     "reduceMenuOpenSettings": "打开音量减小设置"
+  },
+
+  "background": {
+    "enable": "后台静音",
+    "description": "名单里的应用切到后台时静音或调低，切回来后恢复",
+    "help": "应用的窗口不在最前面就算后台，没有窗口、只在托盘运行的应用一直算后台\n打开本程序的主面板、设置时保持原样\n开着“音量渐变”时按它的时长渐变",
+    "lower": "调低到",
+    "lowerHelp": "选了“调低”的应用切到后台时，音量调到原来的百分之几",
+    "lowerLabel": "调低到原音量的百分比",
+    "apps": "加入后台静音的应用",
+    "appsEmpty": "还没有加入应用：从下面选，或在主面板右键应用“加入后台静音”",
+    "actionLabel": "{name} 切到后台时",
+    "actions": {
+      "mute": "静音",
+      "lower": "调低"
+    },
+    "remove": "移出后台静音",
+    "menuAdd": "加入后台静音",
+    "menuRemove": "移出后台静音",
+    "muted": "在后台，已静音",
+    "lowered": "在后台，已调低到 {percent}%"
   },
 
   "about": {

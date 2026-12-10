@@ -20,16 +20,17 @@ type AudioState = {
   connect: () => () => void;
   /** 首次获取失败后重试。 */
   retry: () => Promise<void>;
-  setMasterVolume: (volume: number) => void;
-  setMasterMute: (muted: boolean) => void;
-  setAppVolume: (appId: string, volume: number) => void;
-  setAppMute: (appId: string, muted: boolean) => void;
+  // `fade`：这次修改可以渐变（点击音量条、输入数字、静音），开着“音量渐变”时后端逐渐变过去。
+  setMasterVolume: (volume: number, fade: boolean) => void;
+  setMasterMute: (muted: boolean, fade: boolean) => void;
+  setAppVolume: (appId: string, volume: number, fade: boolean) => void;
+  setAppMute: (appId: string, muted: boolean, fade: boolean) => void;
   /**
    * 组音量：`apps` 为组内应用及其在组音量 100% 时的音量，按比例缩放后写入。
    * 界面中组内应用的音量同时更新。
    */
-  setGroupVolume: (apps: [string, number][], volume: number) => void;
-  setGroupMute: (appIds: string[], muted: boolean) => void;
+  setGroupVolume: (apps: [string, number][], volume: number, fade: boolean) => void;
+  setGroupMute: (appIds: string[], muted: boolean, fade: boolean) => void;
   /** 切换默认输出设备。切换后后端推送新设备的完整快照，这里不做乐观更新。 */
   setDefaultOutput: (deviceId: string, role: OutputRole) => Promise<void>;
   clearError: () => void;
@@ -205,47 +206,47 @@ export const useAudioStore = create<AudioState>((set, get) => {
         listeners.then((unlisten) => unlisten.forEach((fn) => fn()));
       };
     },
-    setMasterVolume: (volume) =>
+    setMasterVolume: (volume, fade) =>
       run(
         [MASTER],
         "volume",
         () => applyMaster({ volume }),
-        () => commands.setMasterVolume(volume),
+        () => commands.setMasterVolume(volume, fade),
       ),
-    setMasterMute: (muted) =>
+    setMasterMute: (muted, fade) =>
       run(
         [MASTER],
         "muted",
         () => applyMaster({ muted }),
-        () => commands.setMasterMute(muted),
+        () => commands.setMasterMute(muted, fade),
       ),
-    setAppVolume: (appId, volume) =>
+    setAppVolume: (appId, volume, fade) =>
       run(
         [appId],
         "volume",
         () => applyApp(appId, { volume }),
-        () => commands.setAppVolume(appId, volume),
+        () => commands.setAppVolume(appId, volume, fade),
       ),
-    setAppMute: (appId, muted) =>
+    setAppMute: (appId, muted, fade) =>
       run(
         [appId],
         "muted",
         () => applyApp(appId, { muted }),
-        () => commands.setAppMute(appId, muted),
+        () => commands.setAppMute(appId, muted, fade),
       ),
-    setGroupVolume: (apps, volume) =>
+    setGroupVolume: (apps, volume, fade) =>
       run(
         apps.map(([appId]) => appId),
         "volume",
         () => apps.forEach(([appId, full]) => applyApp(appId, { volume: full * volume })),
-        () => commands.setGroupVolume(apps, volume),
+        () => commands.setGroupVolume(apps, volume, fade),
       ),
-    setGroupMute: (appIds, muted) =>
+    setGroupMute: (appIds, muted, fade) =>
       run(
         appIds,
         "muted",
         () => appIds.forEach((appId) => applyApp(appId, { muted })),
-        () => commands.setGroupMute(appIds, muted),
+        () => commands.setGroupMute(appIds, muted, fade),
       ),
     setDefaultOutput: async (deviceId, role) => {
       const result = await commands.setDefaultOutput(deviceId, role);

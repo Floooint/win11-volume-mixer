@@ -55,8 +55,14 @@ export function installContextMenu() {
           // 属性值无效时忽略，不影响菜单
         }
       }
-      // 只取直接点中的文字元素（没有子元素），不把整行内容拼在一起。
-      const text = target && target.children.length === 0 ? target.textContent?.trim() : "";
+      // 只取直接点中的文字元素（没有子元素），不把整行内容拼在一起。单行文字（OverflowText）的文字层
+      // 不接收指针事件，右键落在它的外层上，外层带 `data-overflow-text`，取整段文字。
+      const single = target?.closest<HTMLElement>("[data-overflow-text]");
+      const text = single
+        ? single.textContent?.trim()
+        : target && target.children.length === 0
+          ? target.textContent?.trim()
+          : "";
       const duplicate = items.some((item) => "value" in item && item.value === text);
       if (text && text.length <= MAX_TEXT && !duplicate) {
         items = [{ label: t.contextMenu.copyText, value: text }, ...items];

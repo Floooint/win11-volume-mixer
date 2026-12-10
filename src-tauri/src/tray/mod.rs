@@ -140,7 +140,9 @@ pub fn create(app: &App) -> tauri::Result<()> {
             // 标题栏的设置按钮可以隐藏，这里始终能打开设置。
             MENU_SETTINGS => window::open_settings(app, rect(app)),
             MENU_MUTE => {
-                app.state::<AudioService>().post(Command::ToggleMasterMute);
+                let fade = app.state::<Config>().read(|s| s.fade_time());
+                app.state::<AudioService>()
+                    .post(|reply| Command::ToggleMasterMute(fade, reply));
                 // 点击时菜单项会自己切换勾选；清掉记录并刷新，按实际静音状态重新同步（切换失败时也不会错）。
                 if let Ok(mut inner) = app.state::<TrayState>().0.lock() {
                     inner.mute_state = None;
@@ -189,7 +191,11 @@ pub fn create(app: &App) -> tauri::Result<()> {
                     button: MouseButton::Middle,
                     button_state: MouseButtonState::Up,
                     ..
-                } => app.state::<AudioService>().post(Command::ToggleMasterMute),
+                } => {
+                    let fade = app.state::<Config>().read(|s| s.fade_time());
+                    app.state::<AudioService>()
+                        .post(|reply| Command::ToggleMasterMute(fade, reply));
+                }
                 TrayIconEvent::Enter { rect, .. } | TrayIconEvent::Move { rect, .. } => {
                     wheel::hover(app, physical_rect(rect))
                 }

@@ -82,7 +82,7 @@ winget install --id Microsoft.VisualStudio.2022.BuildTools --override "--wait --
 设置页结构：
 
 - 一组设置用 `SettingsGroup`，每项用 `SettingRow`（卡片、左侧图标），值不是默认值时用 `onReset` / `isDefault` 显示“恢复默认”。
-- 依赖上一项的设置放在它的 `sub` 里，用 `SubSettings` 包起来；依赖没开启时传 `disabled="原因"`，置灰不隐藏。
+- 依赖上一项的设置放在它的 `sub` 里，用 `SubSettings` 包起来。上一项关闭时折叠收起，不置灰：`sub` 一直传，用 `subOpen={开关的值}` 控制展开 / 折叠（带高度动画），参考输出设备页“显示输出设备”、增幅与减小页。只有“开着但暂时不能改”这类需要说明原因的情况（如图标和名称至少显示一项）才用 `disabled="原因"` 置灰。属于某个开关的应用名单（增幅器、音量减小、后台静音）也放进它的 `sub`，做成一行 `SettingRow`、名单放 `below`，不另起一组，免得看成另一个功能（2026-12-10 用户决定）。
 - 不是单项设置的内容（应用列表、设备列表）用 `SettingsCard`。
 - 一眼要看到的说明放 `description`，复杂或少用的放 `help`（问号提示）。
 

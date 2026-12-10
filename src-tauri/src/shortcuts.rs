@@ -279,8 +279,8 @@ fn run(app: &AppHandle, action: ShortcutAction) {
     match action {
         ShortcutAction::ToggleWindow => crate::window::toggle_visible(app, crate::tray::rect(app)),
         ShortcutAction::OpenSettings => crate::window::open_settings(app, crate::tray::rect(app)),
-        ShortcutAction::VolumeUp => crate::tray::adjust_master(app, 1),
-        ShortcutAction::VolumeDown => crate::tray::adjust_master(app, -1),
+        ShortcutAction::VolumeUp => crate::tray::adjust_master(app, 1, true),
+        ShortcutAction::VolumeDown => crate::tray::adjust_master(app, -1, true),
         ShortcutAction::ToggleMute => crate::tray::toggle_mute(app),
         ShortcutAction::NextOutput => {
             let favorites: Vec<String> = app

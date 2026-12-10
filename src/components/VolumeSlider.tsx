@@ -72,8 +72,11 @@ export function ignoreNonPrimary(e: PointerEvent): boolean {
 type VolumeSliderProps = {
   /** 当前音量，0–1。 */
   value: number;
-  /** 拖动、滚轮或键盘调节时调用，已节流。 */
-  onChange: (value: number) => void;
+  /**
+   * 拖动、滚轮或键盘调节时调用，已节流。`fade`：点在轨道上跳过去的（按下后还没拖动），
+   * 开着“音量渐变”时渐变；拖动、滚轮、键盘不渐变。
+   */
+  onChange: (value: number, fade: boolean) => void;
   /** 一次调节结束时调用，参数为最终音量：松开拖动、滚轮停止、键盘松开。数值没有变化时不调用。 */
   onCommit?: (value: number) => void;
   muted?: boolean;
@@ -110,7 +113,7 @@ export function VolumeSlider({
   const lastSent = useRef(0);
   const trailing = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** 节流中尚未发送的值。 */
-  const pending = useRef<number | null>(null);
+  const pending = useRef<{ value: number; fade: boolean } | null>(null);
   /** 调节结束时递增，让下面的同步重新执行：调节期间被忽略的外部值此时补上。 */
   const [sync, setSync] = useState(0);
   /** 正在拖动：拖柄变宽，见下方拖柄样式。 */
@@ -207,24 +210,24 @@ export function VolumeSlider({
     [],
   );
 
-  const emit = (next: number) => {
+  const emit = (next: number, fade: boolean) => {
     pending.current = null;
     lastSent.current = Date.now();
-    onChangeRef.current(next);
+    onChangeRef.current(next, fade);
   };
 
-  const send = (next: number) => {
+  const send = (next: number, fade: boolean) => {
     if (trailing.current) clearTimeout(trailing.current);
     trailing.current = null;
     const wait = SEND_INTERVAL_MS - (Date.now() - lastSent.current);
     if (wait <= 0) {
-      emit(next);
+      emit(next, fade);
     } else {
       // 节流窗口内的最后一个值延后发送，保证最终值一定送达。
-      pending.current = next;
+      pending.current = { value: next, fade };
       trailing.current = setTimeout(() => {
         trailing.current = null;
-        emit(next);
+        emit(next, fade);
       }, wait);
     }
   };
@@ -235,7 +238,7 @@ export function VolumeSlider({
     localRef.current = clamped;
     dirty.current = true;
     setLocal(clamped);
-    send(clamped);
+    send(clamped, pressBounce.current);
   };
 
   /**
@@ -247,7 +250,7 @@ export function VolumeSlider({
       clearTimeout(trailing.current);
       trailing.current = null;
     }
-    if (pending.current !== null) emit(pending.current);
+    if (pending.current !== null) emit(pending.current.value, pending.current.fade);
     adjusting.current = false;
     pressBounce.current = false;
     if (following.current) {
