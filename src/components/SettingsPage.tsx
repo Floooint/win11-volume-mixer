@@ -1209,7 +1209,6 @@ export function SettingsPage({
                 icon={TrendingUp}
                 title={t.settings.volumeFade}
                 description={t.settings.volumeFadeDescription}
-                help={t.settings.volumeFadeHelp}
                 isDefault={isDefault("volumeFade")}
                 onReset={() => reset("volumeFade")}
                 subOpen={s.volumeFade}
@@ -1262,7 +1261,6 @@ export function SettingsPage({
                   <SubSettings>
                     <SettingRow
                       title={t.background.lower}
-                      help={t.background.lowerHelp}
                       isDefault={isDefault("backgroundLowerPercent")}
                       onReset={() => reset("backgroundLowerPercent")}
                       below={
@@ -1432,7 +1430,6 @@ export function SettingsPage({
               <SettingRow
                 icon={GitCommitHorizontal}
                 title={t.settings.sliderStyle}
-                help={t.settings.sliderStyleHelp}
                 isDefault={isDefault("sliderStyle")}
                 onReset={() => reset("sliderStyle")}
                 sub={
@@ -1656,7 +1653,6 @@ export function SettingsPage({
               <SettingRow
                 icon={Sparkles}
                 title={t.settings.popupStyle}
-                help={t.settings.popupStyleHelp}
                 isDefault={isDefault("popupStyle")}
                 onReset={() => reset("popupStyle")}
                 sub={
@@ -1703,7 +1699,6 @@ export function SettingsPage({
               <SettingRow
                 icon={MoveVertical}
                 title={t.settings.bounce}
-                help={t.settings.bounceHelp}
                 isDefault={isDefault("bounce")}
                 onReset={() => reset("bounce")}
               >
@@ -1731,7 +1726,7 @@ export function SettingsPage({
                 icon={Activity}
                 title={t.settings.animationFps}
                 help={
-                  fmt(t.settings.animationFpsHelp, { min: MIN_FPS, max: MAX_FPS }) +
+                  t.settings.animationFpsHelp +
                   (refreshRate ? fmt(t.settings.animationFpsCurrent, { rate: refreshRate }) : "")
                 }
                 isDefault={isDefault("animationFps")}
@@ -1836,6 +1831,7 @@ export function SettingsPage({
               <SettingRow
                 icon={Mouse}
                 title={t.settings.taskbarWheel}
+                description={t.settings.taskbarWheelDescription}
                 help={t.settings.taskbarWheelHelp}
                 isDefault={isDefault("taskbarWheel")}
                 onReset={() => reset("taskbarWheel")}
@@ -1849,7 +1845,7 @@ export function SettingsPage({
               <SettingRow
                 icon={SlidersVertical}
                 title={t.settings.wheelStep}
-                help={fmt(t.settings.wheelStepHelp, { min: MIN_WHEEL_STEP, max: MAX_WHEEL_STEP })}
+                help={t.settings.wheelStepHelp}
                 isDefault={isDefault("wheelStep")}
                 onReset={() => reset("wheelStep")}
                 below={
@@ -1896,7 +1892,6 @@ export function SettingsPage({
                     <SubSettings>
                       <SettingRow
                         title={t.settings.quietWhenPlaying}
-                        help={t.settings.quietWhenPlayingHelp}
                         isDefault={isDefault("wheelFeedbackQuietWhenPlaying")}
                         onReset={() => reset("wheelFeedbackQuietWhenPlaying")}
                       >
@@ -1948,7 +1943,7 @@ export function SettingsPage({
                       {s.windowPolicy === "smart" && (
                         <SettingRow
                           title={t.settings.releaseSeconds}
-                          help={fmt(t.settings.releaseSecondsHelp, { min: MIN_SECONDS, max: MAX_SECONDS })}
+                          help={t.settings.releaseSecondsHelp}
                           isDefault={isDefault("smartReleaseSeconds")}
                           onReset={() => reset("smartReleaseSeconds")}
                           below={
@@ -1979,7 +1974,7 @@ export function SettingsPage({
                       )}
                       <SettingRow
                         title={t.settings.prewarm}
-                        help={t.settings.prewarmHelp}
+                        description={t.settings.prewarmDescription}
                         isDefault={isDefault("prewarmOnHover")}
                         onReset={() => reset("prewarmOnHover")}
                       >
@@ -1992,7 +1987,7 @@ export function SettingsPage({
                       {s.prewarmOnHover && (
                         <SettingRow
                           title={t.settings.prewarmDelay}
-                          help={fmt(t.settings.prewarmDelayHelp, { max: MAX_PREWARM_DELAY })}
+                          help={t.settings.prewarmDelayHelp}
                           isDefault={isDefault("prewarmDelayMs")}
                           onReset={() => reset("prewarmDelayMs")}
                         >
@@ -2045,7 +2040,7 @@ export function SettingsPage({
               <SettingRow
                 icon={Hourglass}
                 title={t.settings.loadTimeout}
-                help={fmt(t.settings.loadTimeoutHelp, { min: MIN_LOAD_TIMEOUT, max: MAX_LOAD_TIMEOUT })}
+                help={t.settings.loadTimeoutHelp}
                 isDefault={isDefault("loadTimeoutSeconds")}
                 onReset={() => reset("loadTimeoutSeconds")}
               >

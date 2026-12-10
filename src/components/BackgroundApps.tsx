@@ -37,9 +37,7 @@ export function BackgroundApps() {
 
   return (
     <div className="flex flex-col gap-2">
-      {apps.length === 0 ? (
-        <p className="text-xs text-muted-foreground">{t.background.appsEmpty}</p>
-      ) : (
+      {apps.length > 0 && (
         <ul className="flex flex-col gap-2">
           {apps.map((app) => {
             const name = nameOf(app.appId) ?? app.name;
@@ -71,7 +69,11 @@ export function BackgroundApps() {
           })}
         </ul>
       )}
-      <AddAppPicker candidates={addable} onAdd={(app) => void addBackgroundApp(app)} />
+      <AddAppPicker
+        candidates={addable}
+        onAdd={(app) => void addBackgroundApp(app)}
+        hint={t.background.addHint}
+      />
     </div>
   );
 }

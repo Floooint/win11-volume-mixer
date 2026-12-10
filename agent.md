@@ -49,7 +49,7 @@ winget install --id Microsoft.VisualStudio.2022.BuildTools --override "--wait --
 
 - 文件使用 UTF-8、LF 换行（见 `.editorconfig`、`.gitattributes`）。
 - 界面文案使用中文；代码标识符使用英文。
-- 所有界面文案写在 `src/strings.json`，代码中不直接写界面文字：前端用 `t.xxx`（`src/lib/strings.ts`），后端用 `crate::strings::t()`（`src-tauri/src/strings.rs`，只声明后端用到的字段）。同一句话只放一个变量，多处使用时引用同一个。带变量的文案用 `{name}` 占位，前端 `fmt`、后端 `strings::fmt` 填入。设置项的标题、说明和问号提示、运行模式说明、赞助文案支持 `[warn]文字[/]` 这类样式标记（`b`、`i`、`accent`、`warn`、`danger`、`muted`、`rainbow`、`wave`，见 `src/components/RichText.tsx`），其他位置按原样显示。开发日志（`eprintln!`、`console.error`、打开计时）不算界面文案，仍写在代码中。文案在编译时嵌入程序，改完需重新构建。
+- 所有界面文案写在 `src/strings.json`，代码中不直接写界面文字：前端用 `t.xxx`（`src/lib/strings.ts`），后端用 `crate::strings::t()`（`src-tauri/src/strings.rs`，只声明后端用到的字段）。同一句话只放一个变量，多处使用时引用同一个。带变量的文案用 `{name}` 占位，前端 `fmt`、后端 `strings::fmt` 填入。设置项的标题、说明和问号提示、运行模式说明、赞助文案支持 `[warn]文字[/]` 这类样式标记（`b`、`i`、`accent`、`warn`、`danger`、`muted`、`badge`、`rainbow`、`wave`，见 `src/components/RichText.tsx`），其他位置按原样显示。开发日志（`eprintln!`、`console.error`、打开计时）不算界面文案，仍写在代码中。文案在编译时嵌入程序，改完需重新构建。
 - 注释说明“为什么”，不重复代码本身。
 
 ### Rust

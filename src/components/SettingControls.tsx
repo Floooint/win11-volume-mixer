@@ -115,7 +115,9 @@ export function SettingRow({
           {help && <Help label={plain(title)}>{rich(help)}</Help>}
         </span>
         {description && (
-          <span className="text-xs leading-relaxed text-muted-foreground">{rich(description)}</span>
+          <span className="text-xs leading-relaxed whitespace-pre-line text-muted-foreground">
+            {rich(description)}
+          </span>
         )}
         {disabled && <span className="text-xs text-muted-foreground">{disabled}</span>}
       </span>

@@ -5,6 +5,7 @@ import { parseRich, plainText, type RichNode, type RichTag } from "@/lib/rich-te
  * 显示带样式标记的文案（语法见 src/lib/rich-text.ts）：
  * - `[b]` 加粗、`[i]` 斜体
  * - `[accent]` 强调色、`[warn]` 橙色、`[danger]` 红色、`[muted]` 浅灰，深浅色主题下各有对应颜色
+ * - `[badge]` 强调色底的小标签（如“Beta”），样子同设置目录里的“新版本”
  * - `[rainbow]` 彩虹色，颜色一直流动
  * - `[wave]` 文字像波浪一样一直浮动
  * 系统开启“减少动画”时不播放动画（见 index.css）。设置窗口关闭即销毁，动画不会在后台一直运行。
@@ -23,6 +24,8 @@ const CLASSES: Partial<Record<RichTag, string>> = {
   warn: "text-warning",
   danger: "text-destructive",
   muted: "text-muted-foreground",
+  badge:
+    "inline-block rounded-full bg-primary px-1.5 align-middle text-2xs leading-4 font-normal text-primary-foreground",
 };
 
 /** 彩虹从红色开始，到紫色结束。 */

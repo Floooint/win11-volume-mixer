@@ -45,7 +45,6 @@ const SHORTCUTS: { key: ShortcutKey; action: ShortcutAction; title: string; icon
     action: "nextOutput",
     title: t.common.nextFavoriteOutput,
     icon: Speaker,
-    help: t.settings.nextFavoriteOutputHelp,
   },
   {
     key: "shortcutVolumeUp",
@@ -66,7 +65,6 @@ const SHORTCUTS: { key: ShortcutKey; action: ShortcutAction; title: string; icon
     action: "toggleMute",
     title: t.settings.toggleMute,
     icon: VolumeX,
-    help: t.settings.toggleMuteHelp,
   },
 ];
 

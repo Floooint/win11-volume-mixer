@@ -20,6 +20,7 @@ import {
 } from "@/components/SettingControls";
 import { formatLastSeen } from "@/lib/time";
 import { cn } from "@/lib/utils";
+import { plain } from "@/lib/rich-text";
 import { fmt, t } from "@/lib/strings";
 import { useAudioStore } from "@/stores/audio";
 import { type AmpKind, ampBoostMax, useSettingsStore } from "@/stores/settings";
@@ -69,9 +70,12 @@ export type Candidate = {
 export function AddAppPicker({
   candidates,
   onAdd,
+  hint,
 }: {
   candidates: Candidate[];
   onAdd: (app: SavedApp) => void;
+  /** 显示在按钮右侧，说明还能从哪里加入。 */
+  hint: string;
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -85,19 +89,22 @@ export function AddAppPicker({
   );
   return (
     <div>
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => (open ? close() : setOpen(true))}
-        className={cn(
-          "relative isolate inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-primary hover:bg-accent",
-          "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-        )}
-      >
-        <Ripple />
-        <Plus size={13} aria-hidden className={cn("transition-transform", open && "rotate-45")} />
-        {t.amp.add}
-      </button>
+      <div className="flex flex-wrap items-center gap-x-1.5">
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => (open ? close() : setOpen(true))}
+          className={cn(
+            "relative isolate inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-primary hover:bg-accent",
+            "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+          )}
+        >
+          <Ripple />
+          <Plus size={13} aria-hidden className={cn("transition-transform", open && "rotate-45")} />
+          {t.amp.add}
+        </button>
+        <span className="text-xs text-muted-foreground">{hint}</span>
+      </div>
       <Expand open={open} fitWindow={false}>
         <div className="flex flex-col gap-1.5 pt-1.5 pb-0.5">
           <label className="flex h-8 items-center gap-2 rounded-md border border-input bg-background px-2.5 text-muted-foreground focus-within:border-primary">
@@ -265,11 +272,7 @@ export function AmpSettings() {
         title={boost ? t.amp.apps : t.amp.reduceApps}
         below={
           <div className="flex flex-col gap-2">
-            {items.length === 0 ? (
-              <p className="text-xs text-muted-foreground">
-                {boost ? t.amp.appsEmpty : t.amp.reduceAppsEmpty}
-              </p>
-            ) : (
+            {items.length > 0 && (
               <ul className="flex flex-col gap-2">
                 {items.map((app) => {
                   const name = nameOf(app.appId) ?? app.name;
@@ -311,7 +314,11 @@ export function AmpSettings() {
                 })}
               </ul>
             )}
-            <AddAppPicker candidates={addable} onAdd={(app) => void addAmpApp(kind, app)} />
+            <AddAppPicker
+              candidates={addable}
+              onAdd={(app) => void addAmpApp(kind, app)}
+              hint={boost ? t.amp.addHint : t.amp.reduceAddHint}
+            />
           </div>
         }
       />
@@ -348,7 +355,6 @@ export function AmpSettings() {
               {s.ampMode === "overall" && (
                 <SettingRow
                   title={t.amp.overallBoost}
-                  help={t.amp.overallBoostHelp}
                   below={
                     <BoostBar
                       label={t.amp.overallBoost}
@@ -409,7 +415,7 @@ export function AmpSettings() {
           }
         >
           <Switch
-            label={t.amp.enable}
+            label={plain(t.amp.enable)}
             checked={s.ampEnabled}
             onChange={(on) => (on ? setConfirming("enable") : void save({ ampEnabled: false }))}
           />
@@ -442,7 +448,6 @@ export function AmpSettings() {
               {s.reduceMode === "overall" && (
                 <SettingRow
                   title={t.amp.overallReduce}
-                  help={t.amp.overallReduceHelp}
                   below={
                     <BoostBar
                       kind="reduce"
@@ -476,7 +481,7 @@ export function AmpSettings() {
           onCancel={() => setConfirming(null)}
         >
           <p className="whitespace-pre-line">
-            <RichText text={fmt(t.amp.enableBody, { duck: s.ampDuckPercent })} />
+            <RichText text={t.amp.enableBody} />
           </p>
         </ConfirmDialog>
       )}

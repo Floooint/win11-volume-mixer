@@ -2,7 +2,7 @@
  * 文案中的样式标记：`[warn]文字[/]`，可以嵌套，`[/]` 结束最近一个标记。
  * 不认识的标记和多余的 `[/]` 按原样显示；没有结束的标记到文案末尾为止。
  */
-export const RICH_TAGS = ["b", "i", "accent", "warn", "danger", "muted", "rainbow", "wave"] as const;
+export const RICH_TAGS = ["b", "i", "accent", "warn", "danger", "muted", "badge", "rainbow", "wave"] as const;
 
 export type RichTag = (typeof RICH_TAGS)[number];
 export type RichNode = string | { tag: RichTag; children: RichNode[] };

@@ -394,7 +394,7 @@ function StepContent({ step }: { step: Step }) {
                 onChange={(density) => save({ density })}
               />
             </SettingRow>
-            <SettingRow icon={GitCommitHorizontal} title={t.settings.sliderStyle} help={t.settings.sliderStyleHelp}>
+            <SettingRow icon={GitCommitHorizontal} title={t.settings.sliderStyle}>
               <NotchSlider
                 label={t.settings.sliderStyle}
                 value={s.sliderStyle}
@@ -431,7 +431,12 @@ function StepContent({ step }: { step: Step }) {
               onChange={(trayColor) => save({ trayColor })}
               onPreview={(trayColor) => preview({ trayColor })}
             />
-            <SettingRow icon={Mouse} title={t.settings.taskbarWheel} help={t.settings.taskbarWheelHelp}>
+            <SettingRow
+              icon={Mouse}
+              title={t.settings.taskbarWheel}
+              description={t.settings.taskbarWheelDescription}
+              help={t.settings.taskbarWheelHelp}
+            >
               <Switch
                 label={t.settings.taskbarWheel}
                 checked={s.taskbarWheel}
@@ -476,7 +481,7 @@ function StepContent({ step }: { step: Step }) {
               sub={
                 s.wheelFeedback && (
                   <SubSettings>
-                    <SettingRow title={t.settings.quietWhenPlaying} help={t.settings.quietWhenPlayingHelp}>
+                    <SettingRow title={t.settings.quietWhenPlaying}>
                       <Switch
                         label={t.settings.quietWhenPlayingLabel}
                         checked={s.wheelFeedbackQuietWhenPlaying}
