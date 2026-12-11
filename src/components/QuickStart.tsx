@@ -1,5 +1,6 @@
 import {
   ALargeSmall,
+  AppWindow,
   ArrowDownToLine,
   ArrowUpDown,
   Bell,
@@ -11,8 +12,10 @@ import {
   FolderClosed,
   GitCommitHorizontal,
   GripVertical,
+  Keyboard,
   Lightbulb,
   type LucideIcon,
+  MoonStar,
   MousePointerClick,
   PanelTop,
   Monitor,
@@ -21,8 +24,10 @@ import {
   Rows3,
   Shapes,
   SlidersVertical,
+  Speaker,
   SquareRoundCorner,
   SunMoon,
+  Tag,
   Volume2,
   WandSparkles,
   Wifi,
@@ -30,7 +35,8 @@ import {
   Zap,
 } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { commands, type Settings } from "@/bindings";
+import { commands, type Settings, type Settings_Serialize } from "@/bindings";
+import { AmpSettings } from "@/components/AmpSettings";
 import { IconButton } from "@/components/IconButton";
 import { OutputSettings } from "@/components/OutputSettings";
 import { OverflowText } from "@/components/OverflowText";
@@ -49,6 +55,7 @@ import {
 import {
   AccentSetting,
   AutostartSetting,
+  BackgroundMuteSetting,
   CORNERS,
   DENSITIES,
   FONT_SCALE_PRESETS,
@@ -64,26 +71,86 @@ import {
   WHEEL_STEP_PRESETS,
   WidthSetting,
 } from "@/components/SettingsPage";
-import { TitleBarPreview } from "@/components/SettingPreviews";
-import { ShortcutSettings, WheelModifierSettings } from "@/components/ShortcutSettings";
+import { AppCardPreview, MasterCardPreview, TitleBarPreview } from "@/components/SettingPreviews";
+import { hasShortcuts, ShortcutSettings, WheelModifierSettings } from "@/components/ShortcutSettings";
+import { STRETCH_Y_CLASS, useOverscrollBounce } from "@/lib/elastic";
 import { cn } from "@/lib/utils";
 import { fmt, t } from "@/lib/strings";
 import { useSettingsStore } from "@/stores/settings";
 import { reducedMotion } from "@/lib/motion";
 
-const STEPS = ["welcome", "main", "output", "wheel", "shortcuts", "features", "done"] as const;
-type Step = (typeof STEPS)[number];
+type Feature = "main" | "output" | "wheel" | "shortcuts" | "amp" | "reduce" | "background";
+type Step = "welcome" | "features" | Feature | "done";
+
+/**
+ * “选择功能”一步可以勾选的功能，顺序即后面各步的顺序。`on`：没动过勾选时按当前设置默认勾上
+ * （已开着的功能；主窗口样式和滚轮一直勾上）。
+ */
+const FEATURES: { key: Feature; icon: LucideIcon; title: string; hint: string; on: (s: Settings_Serialize) => boolean }[] = [
+  { key: "main", icon: AppWindow, title: t.quickstart.pick.main, hint: t.quickstart.pick.mainHint, on: () => true },
+  {
+    key: "output",
+    icon: Speaker,
+    title: t.quickstart.pick.output,
+    hint: t.quickstart.pick.outputHint,
+    on: (s) => s.outputRow === "favorites",
+  },
+  { key: "wheel", icon: Mouse, title: t.quickstart.pick.wheel, hint: t.quickstart.pick.wheelHint, on: () => true },
+  {
+    key: "shortcuts",
+    icon: Keyboard,
+    title: t.quickstart.pick.shortcuts,
+    hint: t.quickstart.pick.shortcutsHint,
+    on: hasShortcuts,
+  },
+  { key: "amp", icon: Zap, title: t.quickstart.features.amp, hint: t.quickstart.features.ampHint, on: (s) => s.ampEnabled },
+  {
+    key: "reduce",
+    icon: Feather,
+    title: t.quickstart.features.reduce,
+    hint: t.quickstart.features.reduceHint,
+    on: (s) => s.reduceEnabled,
+  },
+  {
+    key: "background",
+    icon: MoonStar,
+    title: t.background.enable,
+    hint: t.background.description,
+    on: (s) => s.backgroundMute,
+  },
+];
 
 /**
  * 快速入门：设置中没有记下看过（`quickstartDone`）时，启动后在设置窗口中显示（见 src-tauri/src/settings_window.rs），
  * 关闭后记为看过；之后可在“关于”页重新打开。
+ * 第 1 步托盘图标与外观，第 2 步勾选功能，之后每个勾选的功能一步，最后是完成。没勾选的功能保持原样，只是跳过。
  * 改的就是设置，立即保存生效，旁边的主窗口和托盘图标随之变化，所以不另做预览。
  * 关闭、跳过都保留已经改过的设置；点“开始使用”时记下开机自启的选择，之后启动不再询问。
  */
 export function QuickStart({ onClose }: { onClose: () => void }) {
+  const settings = useSettingsStore((s) => s.settings);
   const [index, setIndex] = useState(0);
-  const step = STEPS[index];
-  const last = index === STEPS.length - 1;
+  const pageRef = useRef<HTMLDivElement>(null);
+  const onPageWheel = useOverscrollBounce(pageRef);
+  // 勾选的功能。没动过时跟着当前设置；一换步骤就记下，之后在某一步关掉功能，这一步也不会从步骤条上消失。
+  const [picked, setPicked] = useState<Feature[] | null>(null);
+  const chosen = picked ?? (settings ? FEATURES.filter((f) => f.on(settings)).map((f) => f.key) : []);
+  const featureSteps = (keys: Feature[]) => FEATURES.filter((f) => keys.includes(f.key)).map((f) => f.key);
+  const steps: Step[] = ["welcome", "features", ...featureSteps(chosen), "done"];
+  const step = steps[index] ?? "done";
+  const last = index === steps.length - 1;
+  const go = (i: number) => {
+    setPicked(chosen);
+    setIndex(i);
+  };
+  const toggle = (key: Feature) =>
+    setPicked(chosen.includes(key) ? chosen.filter((k) => k !== key) : [...chosen, key]);
+  /** 主窗口样式里“跳转到输出设备设置”：没勾选时勾上，跳到那一步。 */
+  const openOutputs = () => {
+    const next = chosen.includes("output") ? chosen : [...chosen, "output" as const];
+    setPicked(next);
+    setIndex(2 + featureSteps(next).indexOf("output"));
+  };
 
   const finish = async () => {
     await commands.setAutostart(await commands.getAutostart());
@@ -104,11 +171,16 @@ export function QuickStart({ onClose }: { onClose: () => void }) {
           <X size={16} />
         </IconButton>
       </header>
-      <StepBar index={index} onSelect={setIndex} />
+      <StepBar steps={steps} index={index} onSelect={go} />
       {/* 以步骤为 key：切换时滚动位置回到顶部，并播放淡入动画。 */}
-      <div key={step} className="scroll-area min-h-0 flex-1 overflow-y-auto motion-safe:animate-page-in">
-        <div className="flex min-w-0 flex-col pr-2 pb-4 pl-4">
-          <StepContent step={step} />
+      {/* 滚到头后还往外滚时回弹，同设置页。 */}
+      <div
+        key={step}
+        onWheel={onPageWheel}
+        className="scroll-area min-h-0 flex-1 overflow-y-auto motion-safe:animate-page-in"
+      >
+        <div ref={pageRef} className={cn("flex min-w-0 flex-col pr-2 pb-4 pl-4", STRETCH_Y_CLASS)}>
+          <StepContent step={step} chosen={chosen} onToggle={toggle} onOpenOutputs={openOutputs} />
         </div>
       </div>
       <footer className="flex shrink-0 items-center gap-2 border-t border-border px-4 py-3">
@@ -123,10 +195,8 @@ export function QuickStart({ onClose }: { onClose: () => void }) {
           </button>
         )}
         <span className="flex-1" />
-        {index > 0 && (
-          <FooterButton onClick={() => setIndex(index - 1)}>{t.quickstart.prev}</FooterButton>
-        )}
-        <FooterButton primary onClick={() => (last ? void finish() : setIndex(index + 1))}>
+        {index > 0 && <FooterButton onClick={() => go(index - 1)}>{t.quickstart.prev}</FooterButton>}
+        <FooterButton primary onClick={() => (last ? void finish() : go(index + 1))}>
           {last ? t.quickstart.finish : t.quickstart.next}
         </FooterButton>
       </footer>
@@ -140,8 +210,17 @@ const FILL_MS = 220;
 /**
  * 步骤条：每步一块，已到达的块填上强调色，文字在色块上。前进时强调色从左往右铺进下一块，
  * 后退时从右往左退出。系统开启“减少动画”时直接切换。
+ * 各块按文字长短分宽度：功能全选时有 10 块，平分时长的名称放不下。
  */
-function StepBar({ index, onSelect }: { index: number; onSelect: (index: number) => void }) {
+function StepBar({
+  steps,
+  index,
+  onSelect,
+}: {
+  steps: Step[];
+  index: number;
+  onSelect: (index: number) => void;
+}) {
   // 上一次的步骤：据此算出这次要变化的是哪几块、各自的先后顺序。
   const previous = useRef(index);
   const labels = useRef<(HTMLSpanElement | null)[]>([]);
@@ -170,7 +249,7 @@ function StepBar({ index, onSelect }: { index: number; onSelect: (index: number)
 
   return (
     <nav aria-label={t.quickstart.title} className="flex shrink-0 gap-1 px-4 pt-1 pb-3">
-      {STEPS.map((key, i) => {
+      {steps.map((key, i) => {
         const filled = i <= index;
         const style = { transitionDelay: `${delay(i)}ms`, transitionDuration: `${FILL_MS}ms` };
         return (
@@ -179,8 +258,10 @@ function StepBar({ index, onSelect }: { index: number; onSelect: (index: number)
             type="button"
             aria-current={i === index ? "step" : undefined}
             onClick={() => onSelect(i)}
+            // 多算一个字，留给左右内边距。
+            style={{ flexGrow: t.quickstart.steps[key].length + 1 }}
             className={cn(
-              "relative isolate flex h-7 min-w-0 flex-1 items-center justify-center overflow-hidden px-1 text-xs",
+              "relative isolate flex h-7 min-w-0 basis-0 items-center justify-center overflow-hidden px-1 text-xs",
               // 只有两端是圆角，整条看起来是一根分段的进度条。
               "first:rounded-l-md last:rounded-r-md",
               "bg-muted-foreground/12 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:outline-none",
@@ -272,7 +353,17 @@ function Lead({ text }: { text: string }) {
   );
 }
 
-function StepContent({ step }: { step: Step }) {
+function StepContent({
+  step,
+  chosen,
+  onToggle,
+  onOpenOutputs,
+}: {
+  step: Step;
+  chosen: Feature[];
+  onToggle: (key: Feature) => void;
+  onOpenOutputs: () => void;
+}) {
   const settings = useSettingsStore((s) => s.settings);
   const defaults = useSettingsStore((s) => s.defaults);
   const save = useSettingsStore((s) => s.save);
@@ -281,7 +372,7 @@ function StepContent({ step }: { step: Step }) {
   const s = settings;
 
   switch (step) {
-    // 第一页：把托盘图标放到任务栏上，再选外观。
+    // 第一页：把托盘图标放到任务栏上，再选外观和托盘图标样式。
     case "welcome":
       return (
         <>
@@ -302,12 +393,74 @@ function StepContent({ step }: { step: Step }) {
               onPreview={(accent) => preview({ accent })}
             />
           </SettingsGroup>
+          <SettingsGroup label={t.settings.groups.trayIcon}>
+            <SettingRow icon={Shapes} title={t.settings.trayStyle}>
+              <Select
+                label={t.settings.trayStyleLabel}
+                value={s.trayStyle}
+                options={TRAY_STYLES}
+                onChange={(trayStyle) => save({ trayStyle })}
+              />
+            </SettingRow>
+            <TrayColorSetting
+              value={s.trayColor}
+              onChange={(trayColor) => save({ trayColor })}
+              onPreview={(trayColor) => preview({ trayColor })}
+            />
+          </SettingsGroup>
+        </>
+      );
+    case "features":
+      return (
+        <>
+          <Heading2 title={t.quickstart.featuresTitle} lead={t.quickstart.featuresLead} />
+          <div role="group" aria-label={t.quickstart.featuresTitle} className="mt-2.5 grid grid-cols-2 gap-2">
+            {FEATURES.map(({ key, icon: Icon, title, hint }) => {
+              const on = chosen.includes(key);
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => onToggle(key)}
+                  className={cn(
+                    "relative isolate flex items-start gap-2.5 rounded-lg border px-3 py-2.5 text-left motion-safe:transition-colors",
+                    "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+                    on ? "border-primary bg-primary/10" : "border-border bg-card hover:bg-accent",
+                  )}
+                >
+                  <Ripple />
+                  <Icon
+                    size={18}
+                    aria-hidden
+                    className={cn("mt-px shrink-0", on ? "text-primary" : "text-muted-foreground")}
+                  />
+                  <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                    <span className="text-sm font-medium">
+                      <RichText text={title} />
+                    </span>
+                    <span className="text-xs leading-relaxed text-muted-foreground">{hint}</span>
+                  </span>
+                  <CheckMark on={on} />
+                </button>
+              );
+            })}
+          </div>
+          {/* 没有设置项的功能：只说明用法，不能勾选，不占步骤。 */}
+          <SettingsGroup label={t.quickstart.ready}>
+            <p className="px-1 pb-1 text-xs text-muted-foreground">
+              <RichText text={t.quickstart.readyHint} />
+            </p>
+            {READY.map(({ icon, title, hint }) => (
+              <SettingRow key={title} icon={icon} title={title} description={hint} />
+            ))}
+          </SettingsGroup>
         </>
       );
     case "main":
       return (
         <>
-          <Heading2 title={t.quickstart.steps.main} lead={t.quickstart.mainLead} />
+          <Heading2 title={t.quickstart.pick.main} lead={t.quickstart.mainLead} />
           <PresetSetting />
           {/* 这几项的写法与设置页相同。 */}
           <SettingsGroup>
@@ -316,20 +469,6 @@ function StepContent({ step }: { step: Step }) {
               defaultValue={defaults?.windowWidth}
               onCommit={(windowWidth) => save({ windowWidth })}
             />
-            <SettingRow icon={ArrowDownToLine} title={t.settings.masterAtBottom}>
-              <Switch
-                label={t.settings.masterAtBottom}
-                checked={s.masterAtBottom}
-                onChange={(masterAtBottom) => save({ masterAtBottom })}
-              />
-            </SettingRow>
-            <SettingRow icon={ArrowUpDown} title={t.settings.appsReversed} help={t.settings.appsReversedHelp}>
-              <Switch
-                label={t.settings.appsReversed}
-                checked={s.appsReversed}
-                onChange={(appsReversed) => save({ appsReversed })}
-              />
-            </SettingRow>
             <SettingRow
               icon={PanelTop}
               title={t.settings.titleBarCard}
@@ -345,6 +484,51 @@ function StepContent({ step }: { step: Step }) {
                 />
               }
             />
+          </SettingsGroup>
+          <SettingsGroup label={t.common.masterVolume}>
+            <SettingRow
+              icon={Volume2}
+              title={t.settings.masterCard}
+              description={t.settings.masterCardDescription}
+              below={
+                <MasterCardPreview
+                  showTitle={s.showMasterTitle}
+                  outputRow={s.outputRow}
+                  hasFavorites={s.favoriteOutputs.length > 0}
+                  onChange={(patch) => void save(patch)}
+                  onOpenOutputs={onOpenOutputs}
+                />
+              }
+            />
+            <SettingRow icon={ArrowDownToLine} title={t.settings.masterAtBottom}>
+              <Switch
+                label={t.settings.masterAtBottom}
+                checked={s.masterAtBottom}
+                onChange={(masterAtBottom) => save({ masterAtBottom })}
+              />
+            </SettingRow>
+          </SettingsGroup>
+          <SettingsGroup label={t.settings.pages.apps}>
+            <SettingRow
+              icon={Tag}
+              title={t.settings.appCard}
+              description={t.settings.appCardDescription}
+              below={
+                <AppCardPreview
+                  name={s.showAppNames}
+                  playing={s.showPlayingIcon}
+                  info={s.showAppInfo}
+                  onChange={(patch) => void save(patch)}
+                />
+              }
+            />
+            <SettingRow icon={ArrowUpDown} title={t.settings.appsReversed} help={t.settings.appsReversedHelp}>
+              <Switch
+                label={t.settings.appsReversed}
+                checked={s.appsReversed}
+                onChange={(appsReversed) => save({ appsReversed })}
+              />
+            </SettingRow>
           </SettingsGroup>
           {/* 与设置页“外观”相同的几项，只影响主面板。 */}
           <SettingsGroup label={t.settings.pages.appearance}>
@@ -409,28 +593,15 @@ function StepContent({ step }: { step: Step }) {
     case "output":
       return (
         <>
-          <Heading2 title={t.quickstart.steps.output} lead={t.quickstart.outputLead} />
+          <Heading2 title={t.quickstart.pick.output} lead={t.quickstart.outputLead} />
           <OutputSettings />
         </>
       );
     case "wheel":
       return (
         <>
-          <Heading2 title={t.quickstart.steps.wheel} lead={t.quickstart.wheelLead} />
+          <Heading2 title={t.quickstart.pick.wheel} lead={t.quickstart.wheelLead} />
           <SettingsGroup>
-            <SettingRow icon={Shapes} title={t.settings.trayStyle}>
-              <Select
-                label={t.settings.trayStyleLabel}
-                value={s.trayStyle}
-                options={TRAY_STYLES}
-                onChange={(trayStyle) => save({ trayStyle })}
-              />
-            </SettingRow>
-            <TrayColorSetting
-              value={s.trayColor}
-              onChange={(trayColor) => save({ trayColor })}
-              onPreview={(trayColor) => preview({ trayColor })}
-            />
             <SettingRow
               icon={Mouse}
               title={t.settings.taskbarWheel}
@@ -501,6 +672,9 @@ function StepContent({ step }: { step: Step }) {
               />
             </SettingRow>
           </SettingsGroup>
+          <SettingsGroup label={t.settings.groups.wheelModifier}>
+            <WheelModifierSettings />
+          </SettingsGroup>
         </>
       );
     case "shortcuts":
@@ -510,19 +684,29 @@ function StepContent({ step }: { step: Step }) {
           <SettingsGroup>
             <ShortcutSettings hideNextOutput />
           </SettingsGroup>
-          <SettingsGroup label={t.settings.groups.wheelModifier}>
-            <WheelModifierSettings />
-          </SettingsGroup>
         </>
       );
-    case "features":
+    // 增幅器、音量减小、后台静音：与设置页相同，开关保持当前状态，由用户自己打开（增幅器照常先确认）。
+    case "amp":
       return (
         <>
-          <Heading2 title={t.quickstart.featuresTitle} lead={t.quickstart.featuresLead} />
+          <Heading2 title={t.quickstart.features.amp} lead={t.quickstart.ampLead} />
+          <AmpSettings only="boost" />
+        </>
+      );
+    case "reduce":
+      return (
+        <>
+          <Heading2 title={t.quickstart.features.reduce} lead={t.quickstart.reduceLead} />
+          <AmpSettings only="reduce" />
+        </>
+      );
+    case "background":
+      return (
+        <>
+          <Heading2 title={t.background.enable} lead={t.quickstart.backgroundLead} />
           <SettingsGroup>
-            {FEATURES.map(({ icon, title, hint }) => (
-              <SettingRow key={title} icon={icon} title={title} description={hint} />
-            ))}
+            <BackgroundMuteSetting />
           </SettingsGroup>
         </>
       );
@@ -624,17 +808,30 @@ function PresetSetting() {
   );
 }
 
-/** “功能一览”：平时不显眼的功能，各一句话说明在哪里找。 */
-const FEATURES: { icon: LucideIcon; title: string; hint: string }[] = [
+/** “直接可用”：没有设置项的功能，各一句话说明用法。 */
+const READY: { icon: LucideIcon; title: string; hint: string }[] = [
   { icon: Pin, title: t.quickstart.features.pin, hint: t.quickstart.features.pinHint },
   { icon: GripVertical, title: t.quickstart.features.drag, hint: t.quickstart.features.dragHint },
   { icon: FolderClosed, title: t.quickstart.features.group, hint: t.quickstart.features.groupHint },
   { icon: BookmarkPlus, title: t.quickstart.features.scene, hint: t.quickstart.features.sceneHint },
   { icon: EyeOff, title: t.quickstart.features.hide, hint: t.quickstart.features.hideHint },
   { icon: MousePointerClick, title: t.quickstart.features.details, hint: t.quickstart.features.detailsHint },
-  { icon: Zap, title: t.quickstart.features.amp, hint: t.quickstart.features.ampHint },
-  { icon: Feather, title: t.quickstart.features.reduce, hint: t.quickstart.features.reduceHint },
 ];
+
+/** 圆形勾选标记：选中时强调色底、白色对勾，未选中时空心圆。 */
+function CheckMark({ on }: { on: boolean }) {
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        "flex size-4.5 shrink-0 items-center justify-center rounded-full",
+        on ? "bg-primary text-primary-foreground" : "border-2 border-muted-foreground/50",
+      )}
+    >
+      {on && <Check size={12} strokeWidth={3} />}
+    </span>
+  );
+}
 
 /** 托盘图标是否在任务栏上，每秒读一次：用户拖动图标后自动打勾。读不到（旧版本 Windows）时不显示状态。 */
 function TrayStep() {
@@ -652,15 +849,7 @@ function TrayStep() {
       <div className="flex items-center gap-2.5">
         {promoted !== null && (
           <>
-            <span
-              aria-hidden
-              className={cn(
-                "flex size-4.5 shrink-0 items-center justify-center rounded-full",
-                promoted ? "bg-primary text-primary-foreground" : "border-2 border-muted-foreground/50",
-              )}
-            >
-              {promoted && <Check size={12} strokeWidth={3} />}
-            </span>
+            <CheckMark on={promoted} />
             <span role="status">{promoted ? t.quickstart.trayDone : t.quickstart.trayWaiting}</span>
           </>
         )}

@@ -298,7 +298,7 @@
     "motions": { "off": "关闭", "reduced": "减弱", "full": "完整" },
     "textOverflow": "文本溢出",
     "textOverflowSample": "一段很长的应用名称，一行放不下时将这样显示",
-    "textOverflowNote": "两种方式下，鼠标悬停时均显示全文",
+    "textOverflowNote": "两种方式鼠标悬停时均显示全文",
     "textOverflows": { "marquee": "跑马灯", "ellipsis": "省略号" },
 
     "windowWidth": "窗口宽度",
@@ -654,14 +654,28 @@
   "quickstart": {
     "title": "快速入门",
     "steps": {
-      "welcome": "托盘图标与外观",
+      "welcome": "托盘与外观",
+      "features": "选择功能",
       "main": "主窗口",
       "output": "输出设备",
-      "wheel": "托盘与任务栏",
+      "wheel": "滚轮",
       "shortcuts": "快捷键",
-      "features": "功能一览",
+      "amp": "增幅器",
+      "reduce": "音量减小",
+      "background": "后台静音",
       "done": "完成"
     },
+    "pick": {
+      "main": "主窗口样式",
+      "mainHint": "标题栏、总音量卡片、应用卡片显示的内容",
+      "output": "快速切换输出设备",
+      "outputHint": "在总音量卡片中一键切换常用设备",
+      "wheel": "滚轮调节音量",
+      "wheelHint": "在任务栏上滚动滚轮，或按住指定键在任意位置滚动",
+      "shortcuts": "快捷键",
+      "shortcutsHint": "通过快捷键打开主窗口、调节音量"
+    },
+    "ready": "直接可用",
     "presets": {
       "title": "一键设置",
       "description": "选择一个预设，再在下方细调",
@@ -672,8 +686,9 @@
       "full": "全功能",
       "fullHint": "标题栏显示全部按钮"
     },
-    "featuresTitle": "还能这样用",
-    "featuresLead": "[b]右键[/]主窗口中的应用，大部分功能都在菜单中",
+    "featuresTitle": "选择想使用的功能",
+    "featuresLead": "勾选的功能将在后续步骤中逐一设置，未勾选的保持不变",
+    "readyHint": "[b]右键[/]主窗口中的应用，大部分功能都在菜单中",
     "features": {
       "pin": "置顶",
       "pinHint": "将常用应用固定在列表顶部",
@@ -700,6 +715,9 @@
     "mainLead": "根据喜好调整",
     "outputLead": "将“显示输出设备”设为[b]常用设备[/]，并在设备列表中点亮[b]星标[/]\n总音量卡片中将显示切换设备的按钮",
     "wheelLead": "在[b]任务栏[/]上滚动滚轮即可调节音量",
+    "ampLead": "启用后加入音量过小的应用，拖动增幅条即可放大",
+    "reduceLead": "启用后加入需要压低音量的应用",
+    "backgroundLead": "启用后加入应用，选择切换到后台时静音或调低",
     "shortcutsTitle": "设置快捷键",
     "shortcutsLead": "可留空暂不设置",
     "doneTitle": "[rainbow]设置完成！[/]",

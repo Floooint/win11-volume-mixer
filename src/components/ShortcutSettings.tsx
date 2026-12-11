@@ -11,7 +11,7 @@ import {
   VolumeX,
 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { commands, type ShortcutAction, type ShortcutError } from "@/bindings";
+import { commands, type Settings, type ShortcutAction, type ShortcutError } from "@/bindings";
 import { Ripple } from "@/components/Ripple";
 import { SettingRow, ShortcutInput } from "@/components/SettingControls";
 import { Tooltip } from "@/components/Tooltip";
@@ -67,6 +67,9 @@ const SHORTCUTS: { key: ShortcutKey; action: ShortcutAction; title: string; icon
     icon: VolumeX,
   },
 ];
+
+/** 设了至少一个全局快捷键（快速入门据此默认勾选“快捷键”）。 */
+export const hasShortcuts = (s: Settings) => SHORTCUTS.some(({ key }) => s[key] !== null);
 
 /**
  * 全局快捷键：各项分别设置，默认都不设置。注册失败（被占用）的显示原因。

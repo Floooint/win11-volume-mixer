@@ -793,6 +793,65 @@ export function UpdateCheckSetting() {
   );
 }
 
+/** 后台静音的开关、调低比例和应用名单（“常规 › 声音”和快速入门）。 */
+export function BackgroundMuteSetting() {
+  const settings = useSettingsStore((s) => s.settings);
+  const defaults = useSettingsStore((s) => s.defaults);
+  const save = useSettingsStore((s) => s.save);
+  if (!settings) return null;
+  const s = settings;
+  const isDefault = (key: "backgroundMute" | "backgroundLowerPercent") => !defaults || s[key] === defaults[key];
+  const reset = (key: "backgroundMute" | "backgroundLowerPercent") =>
+    defaults && void save({ [key]: defaults[key] });
+  return (
+    <SettingRow
+      icon={MoonStar}
+      title={t.background.enable}
+      description={t.background.description}
+      help={t.background.help}
+      isDefault={isDefault("backgroundMute")}
+      onReset={() => reset("backgroundMute")}
+      subOpen={s.backgroundMute}
+      sub={
+        <SubSettings>
+          <SettingRow
+            title={t.background.lower}
+            isDefault={isDefault("backgroundLowerPercent")}
+            onReset={() => reset("backgroundLowerPercent")}
+            below={
+              <PresetSlider
+                label={t.background.lowerLabel}
+                value={s.backgroundLowerPercent}
+                presets={BACKGROUND_LOWER_PRESETS}
+                onChange={(v) => v !== null && save({ backgroundLowerPercent: v })}
+              />
+            }
+          >
+            <span className="flex items-center gap-1.5">
+              <NumberInput
+                label={t.background.lowerLabel}
+                value={s.backgroundLowerPercent}
+                min={MIN_BACKGROUND_LOWER}
+                max={MAX_BACKGROUND_LOWER}
+                step={5}
+                onCommit={(v) => v !== null && save({ backgroundLowerPercent: v })}
+              />
+              %
+            </span>
+          </SettingRow>
+          <SettingRow title={t.background.apps} below={<BackgroundApps />} />
+        </SubSettings>
+      }
+    >
+      <Switch
+        label={t.background.enable}
+        checked={s.backgroundMute}
+        onChange={(backgroundMute) => save({ backgroundMute })}
+      />
+    </SettingRow>
+  );
+}
+
 /** 已置顶或已隐藏的应用列表，每项右侧一个取消按钮。 */
 function SavedAppList({
   apps,
@@ -1249,51 +1308,7 @@ export function SettingsPage({
                 />
               </SettingRow>
               {/* 暂时放在这里，功能齐了再统一调整设置排版（2026-12-10 用户决定）。 */}
-              <SettingRow
-                icon={MoonStar}
-                title={t.background.enable}
-                description={t.background.description}
-                help={t.background.help}
-                isDefault={isDefault("backgroundMute")}
-                onReset={() => reset("backgroundMute")}
-                subOpen={s.backgroundMute}
-                sub={
-                  <SubSettings>
-                    <SettingRow
-                      title={t.background.lower}
-                      isDefault={isDefault("backgroundLowerPercent")}
-                      onReset={() => reset("backgroundLowerPercent")}
-                      below={
-                        <PresetSlider
-                          label={t.background.lowerLabel}
-                          value={s.backgroundLowerPercent}
-                          presets={BACKGROUND_LOWER_PRESETS}
-                          onChange={(v) => v !== null && save({ backgroundLowerPercent: v })}
-                        />
-                      }
-                    >
-                      <span className="flex items-center gap-1.5">
-                        <NumberInput
-                          label={t.background.lowerLabel}
-                          value={s.backgroundLowerPercent}
-                          min={MIN_BACKGROUND_LOWER}
-                          max={MAX_BACKGROUND_LOWER}
-                          step={5}
-                          onCommit={(v) => v !== null && save({ backgroundLowerPercent: v })}
-                        />
-                        %
-                      </span>
-                    </SettingRow>
-                    <SettingRow title={t.background.apps} below={<BackgroundApps />} />
-                  </SubSettings>
-                }
-              >
-                <Switch
-                  label={t.background.enable}
-                  checked={s.backgroundMute}
-                  onChange={(backgroundMute) => save({ backgroundMute })}
-                />
-              </SettingRow>
+              <BackgroundMuteSetting />
             </SettingsGroup>
           </>
         );

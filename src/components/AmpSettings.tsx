@@ -230,9 +230,9 @@ export function useAppCandidates() {
 /**
  * 设置页“增幅器（Beta）”：增幅器的总开关（打开前确认风险），模式、限幅等；音量减小的开关、模式；
  * 以及两者单应用模式下加入的应用（从正在运行和用过声音的应用中挑，每个一条增幅条 / 减小条）。
- * 规则见 src-tauri/src/audio/boost.rs。
+ * 规则见 src-tauri/src/audio/boost.rs。`only`：只显示其中一个功能（快速入门里两者各占一步）。
  */
-export function AmpSettings() {
+export function AmpSettings({ only }: { only?: AmpKind }) {
   const settings = useSettingsStore((s) => s.settings);
   const defaults = useSettingsStore((s) => s.defaults);
   const save = useSettingsStore((s) => s.save);
@@ -341,148 +341,152 @@ export function AmpSettings() {
 
   return (
     <>
-      <SettingsGroup>
-        <SettingRow
-          icon={Zap}
-          title={t.amp.enable}
-          description={t.amp.enableDescription}
-          isDefault={isDefault("ampEnabled")}
-          onReset={() => reset("ampEnabled")}
-          // 关闭时收起子设置，同“输出设备快捷切换”。
-          subOpen={s.ampEnabled}
-          sub={
-            <SubSettings>
-              <SettingRow
-                title={t.amp.mode}
-                help={t.amp.modeHelp}
-                isDefault={isDefault("ampMode")}
-                onReset={() => reset("ampMode")}
-              >
-                <Select
-                  label={t.amp.mode}
-                  value={s.ampMode}
-                  options={MODES}
-                  onChange={(mode) => setMode("boost", mode)}
-                />
-              </SettingRow>
-              {s.ampMode === "apps" && appsRow("boost")}
-              {s.ampMode === "overall" && (
+      {only !== "reduce" && (
+        <SettingsGroup>
+          <SettingRow
+            icon={Zap}
+            title={t.amp.enable}
+            description={t.amp.enableDescription}
+            isDefault={isDefault("ampEnabled")}
+            onReset={() => reset("ampEnabled")}
+            // 关闭时收起子设置，同“输出设备快捷切换”。
+            subOpen={s.ampEnabled}
+            sub={
+              <SubSettings>
                 <SettingRow
-                  title={t.amp.overallBoost}
-                  below={
-                    <BoostBar
-                      label={t.amp.overallBoost}
-                      value={s.ampOverallBoost}
-                      max={max}
-                      onChange={(v) => previewAmpLevel("boost", null, v)}
-                      onCommit={(v) => void commitAmpLevel("boost", null, v)}
-                    />
-                  }
-                />
-              )}
-              <SettingRow
-                title={t.amp.allowExtended}
-                help={t.amp.allowExtendedHelp}
-                isDefault={isDefault("ampAllowExtended")}
-                onReset={() => reset("ampAllowExtended")}
-              >
-                <Switch
-                  label={t.amp.allowExtended}
-                  checked={s.ampAllowExtended}
-                  onChange={(on) =>
-                    on ? setConfirming("extended") : void save({ ampAllowExtended: false })
-                  }
-                />
-              </SettingRow>
-              <SettingRow
-                title={t.amp.limiter}
-                help={t.amp.limiterHelp}
-                isDefault={isDefault("ampLimiter")}
-                onReset={() => reset("ampLimiter")}
-              >
-                <Select
-                  label={t.amp.limiter}
-                  value={s.ampLimiter}
-                  options={LIMITERS}
-                  onChange={(ampLimiter) => void save({ ampLimiter })}
-                />
-              </SettingRow>
-              <SettingRow
-                title={t.amp.duck}
-                help={t.amp.duckHelp}
-                isDefault={isDefault("ampDuckPercent")}
-                onReset={() => reset("ampDuckPercent")}
-              >
-                <span className="flex items-center gap-1.5">
-                  <NumberInput
-                    label={t.amp.duck}
-                    value={s.ampDuckPercent}
-                    min={DUCK_RANGE[0]}
-                    max={DUCK_RANGE[1]}
-                    step={1}
-                    onCommit={(v) => v !== null && void save({ ampDuckPercent: v })}
+                  title={t.amp.mode}
+                  help={t.amp.modeHelp}
+                  isDefault={isDefault("ampMode")}
+                  onReset={() => reset("ampMode")}
+                >
+                  <Select
+                    label={t.amp.mode}
+                    value={s.ampMode}
+                    options={MODES}
+                    onChange={(mode) => setMode("boost", mode)}
                   />
-                  %
-                </span>
-              </SettingRow>
-            </SubSettings>
-          }
-        >
-          <Switch
-            label={plain(t.amp.enable)}
-            checked={s.ampEnabled}
-            onChange={(on) => (on ? setConfirming("enable") : void save({ ampEnabled: false }))}
-          />
-        </SettingRow>
-      </SettingsGroup>
-      <SettingsGroup>
-        <SettingRow
-          icon={Feather}
-          title={t.amp.reduceEnable}
-          description={t.amp.reduceEnableDescription}
-          isDefault={isDefault("reduceEnabled")}
-          onReset={() => reset("reduceEnabled")}
-          subOpen={s.reduceEnabled}
-          sub={
-            <SubSettings>
-              <SettingRow
-                title={t.amp.mode}
-                help={t.amp.reduceModeHelp}
-                isDefault={isDefault("reduceMode")}
-                onReset={() => reset("reduceMode")}
-              >
-                <Select
-                  label={t.amp.mode}
-                  value={s.reduceMode}
-                  options={REDUCE_MODES}
-                  onChange={(mode) => setMode("reduce", mode)}
-                />
-              </SettingRow>
-              {s.reduceMode === "apps" && appsRow("reduce")}
-              {s.reduceMode === "overall" && (
+                </SettingRow>
+                {s.ampMode === "apps" && appsRow("boost")}
+                {s.ampMode === "overall" && (
+                  <SettingRow
+                    title={t.amp.overallBoost}
+                    below={
+                      <BoostBar
+                        label={t.amp.overallBoost}
+                        value={s.ampOverallBoost}
+                        max={max}
+                        onChange={(v) => previewAmpLevel("boost", null, v)}
+                        onCommit={(v) => void commitAmpLevel("boost", null, v)}
+                      />
+                    }
+                  />
+                )}
                 <SettingRow
-                  title={t.amp.overallReduce}
-                  below={
-                    <BoostBar
-                      kind="reduce"
-                      label={t.amp.overallReduce}
-                      value={s.reduceOverallPercent}
-                      onChange={(v) => previewAmpLevel("reduce", null, v)}
-                      onCommit={(v) => void commitAmpLevel("reduce", null, v)}
+                  title={t.amp.allowExtended}
+                  help={t.amp.allowExtendedHelp}
+                  isDefault={isDefault("ampAllowExtended")}
+                  onReset={() => reset("ampAllowExtended")}
+                >
+                  <Switch
+                    label={t.amp.allowExtended}
+                    checked={s.ampAllowExtended}
+                    onChange={(on) =>
+                      on ? setConfirming("extended") : void save({ ampAllowExtended: false })
+                    }
+                  />
+                </SettingRow>
+                <SettingRow
+                  title={t.amp.limiter}
+                  help={t.amp.limiterHelp}
+                  isDefault={isDefault("ampLimiter")}
+                  onReset={() => reset("ampLimiter")}
+                >
+                  <Select
+                    label={t.amp.limiter}
+                    value={s.ampLimiter}
+                    options={LIMITERS}
+                    onChange={(ampLimiter) => void save({ ampLimiter })}
+                  />
+                </SettingRow>
+                <SettingRow
+                  title={t.amp.duck}
+                  help={t.amp.duckHelp}
+                  isDefault={isDefault("ampDuckPercent")}
+                  onReset={() => reset("ampDuckPercent")}
+                >
+                  <span className="flex items-center gap-1.5">
+                    <NumberInput
+                      label={t.amp.duck}
+                      value={s.ampDuckPercent}
+                      min={DUCK_RANGE[0]}
+                      max={DUCK_RANGE[1]}
+                      step={1}
+                      onCommit={(v) => v !== null && void save({ ampDuckPercent: v })}
                     />
-                  }
-                />
-              )}
-            </SubSettings>
-          }
-        >
-          <Switch
-            label={t.amp.reduceEnable}
-            checked={s.reduceEnabled}
-            onChange={(reduceEnabled) => void save({ reduceEnabled })}
-          />
-        </SettingRow>
-      </SettingsGroup>
+                    %
+                  </span>
+                </SettingRow>
+              </SubSettings>
+            }
+          >
+            <Switch
+              label={plain(t.amp.enable)}
+              checked={s.ampEnabled}
+              onChange={(on) => (on ? setConfirming("enable") : void save({ ampEnabled: false }))}
+            />
+          </SettingRow>
+        </SettingsGroup>
+      )}
+      {only !== "boost" && (
+        <SettingsGroup>
+          <SettingRow
+            icon={Feather}
+            title={t.amp.reduceEnable}
+            description={t.amp.reduceEnableDescription}
+            isDefault={isDefault("reduceEnabled")}
+            onReset={() => reset("reduceEnabled")}
+            subOpen={s.reduceEnabled}
+            sub={
+              <SubSettings>
+                <SettingRow
+                  title={t.amp.mode}
+                  help={t.amp.reduceModeHelp}
+                  isDefault={isDefault("reduceMode")}
+                  onReset={() => reset("reduceMode")}
+                >
+                  <Select
+                    label={t.amp.mode}
+                    value={s.reduceMode}
+                    options={REDUCE_MODES}
+                    onChange={(mode) => setMode("reduce", mode)}
+                  />
+                </SettingRow>
+                {s.reduceMode === "apps" && appsRow("reduce")}
+                {s.reduceMode === "overall" && (
+                  <SettingRow
+                    title={t.amp.overallReduce}
+                    below={
+                      <BoostBar
+                        kind="reduce"
+                        label={t.amp.overallReduce}
+                        value={s.reduceOverallPercent}
+                        onChange={(v) => previewAmpLevel("reduce", null, v)}
+                        onCommit={(v) => void commitAmpLevel("reduce", null, v)}
+                      />
+                    }
+                  />
+                )}
+              </SubSettings>
+            }
+          >
+            <Switch
+              label={t.amp.reduceEnable}
+              checked={s.reduceEnabled}
+              onChange={(reduceEnabled) => void save({ reduceEnabled })}
+            />
+          </SettingRow>
+        </SettingsGroup>
+      )}
       {confirming === "enable" && (
         <ConfirmDialog
           title={t.amp.enableTitle}
