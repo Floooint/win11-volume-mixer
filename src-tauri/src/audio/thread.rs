@@ -553,7 +553,7 @@ impl State {
                 let _ = reply.send(Ok(()));
             }
             Command::SetForeground(pid) => {
-                self.foreground = Some(pid);
+                self.foreground = pid;
                 if !self.amp.background.is_empty() {
                     self.refresh_foreground();
                     self.sync_amp(false);

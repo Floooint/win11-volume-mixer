@@ -3,18 +3,19 @@
 //!
 //! 用 `SetWinEventHook(EVENT_SYSTEM_FOREGROUND)` 接收通知，不轮询；`WINEVENT_SKIPOWNPROCESS` 让本程序的
 //! 窗口（主面板、设置窗口）到前台时不通知，各应用保持原来的前台 / 后台状态，打开主面板调它的音量时
-//! 不会先被静音。
+//! 不会先被静音。桌面、任务栏等系统界面到前台时也不通知；前台应用的窗口最小化时通知“没有前台应用”。
 
 use std::collections::HashSet;
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicIsize, Ordering};
 
 use tauri::{AppHandle, Manager};
 use windows::Win32::Foundation::{HWND, LPARAM};
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook};
 use windows::Win32::UI::WindowsAndMessaging::{
-    EVENT_SYSTEM_FOREGROUND, EnumChildWindows, EnumWindows, GetClassNameW, GetForegroundWindow,
-    GetShellWindow, GetWindowThreadProcessId, IsWindowVisible, WINEVENT_OUTOFCONTEXT,
-    WINEVENT_SKIPOWNPROCESS,
+    EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZESTART, EnumChildWindows, EnumWindows,
+    GetClassNameW, GetForegroundWindow, GetShellWindow, GetWindowThreadProcessId, IsWindowVisible,
+    WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS,
 };
 use windows_core::BOOL;
 
@@ -24,7 +25,24 @@ use crate::audio::{AudioService, Command};
 const UWP_FRAME_CLASS: &str = "ApplicationFrameWindow";
 const UWP_CORE_CLASS: &str = "Windows.UI.Core.CoreWindow";
 
+/// 桌面、任务栏、开始菜单、搜索、通知中心、Alt+Tab 等系统界面的窗口类。顶层的 `CoreWindow` 是开始菜单
+/// 这类系统弹出界面，普通 UWP 应用的顶层窗口是 `UWP_FRAME_CLASS`。
+const SHELL_CLASSES: &[&str] = &[
+    "Progman",
+    "WorkerW",
+    "Shell_TrayWnd",
+    "Shell_SecondaryTrayWnd",
+    "NotifyIconOverflowWindow",
+    "TopLevelWindowForOverflowXamlIsland",
+    "XamlExplorerHostIslandWindow",
+    "MultitaskingViewFrame",
+    "ForegroundStaging",
+    UWP_CORE_CLASS,
+];
+
 static APP: OnceLock<AppHandle> = OnceLock::new();
+/// 最近一个到前台的应用窗口，它最小化时算作没有应用在前台。
+static LAST_WINDOW: AtomicIsize = AtomicIsize::new(0);
 
 /// 前台窗口所属的进程。没有前台窗口（如切换桌面的瞬间）时为 `None`。
 pub fn foreground_pid() -> Option<u32> {
@@ -115,37 +133,61 @@ pub fn pids_with_windows() -> HashSet<u32> {
 /// 开始接收前台窗口变化，程序运行期间一直接收（只在切换窗口时触发，开销很小；后台静音没开时音频线程
 /// 只记下进程）。必须在有消息循环的主线程上调用。
 pub fn watch(app: &AppHandle) {
-    unsafe extern "system" fn on_foreground(
+    unsafe extern "system" fn on_event(
         _hook: HWINEVENTHOOK,
-        _event: u32,
+        event: u32,
         hwnd: HWND,
         _object: i32,
         _child: i32,
         _thread: u32,
         _time: u32,
     ) {
-        if let (Some(app), Some(pid)) = (APP.get(), window_pid(hwnd)) {
-            app.state::<AudioService>()
-                .post(|_| Command::SetForeground(pid));
-        }
+        let Some(app) = APP.get() else {
+            return;
+        };
+        let pid = if event == EVENT_SYSTEM_MINIMIZESTART {
+            // 前台应用的窗口最小化：没有应用在前台，直到下一个应用窗口到前台。
+            if hwnd.0 as isize != LAST_WINDOW.load(Ordering::Relaxed) {
+                return;
+            }
+            None
+        } else if SHELL_CLASSES.contains(&class_name(hwnd).as_str()) {
+            // 点桌面、任务栏、开始菜单不算切走，上一个应用仍在前台（2026-12-10 用户决定）。
+            return;
+        } else {
+            let Some(pid) = window_pid(hwnd) else {
+                return;
+            };
+            LAST_WINDOW.store(hwnd.0 as isize, Ordering::Relaxed);
+            Some(pid)
+        };
+        app.state::<AudioService>()
+            .post(|_| Command::SetForeground(pid));
     }
     if APP.set(app.clone()).is_err() {
         return;
     }
-    // SAFETY: 回调是普通函数，进程退出前不卸载（钩子随线程结束自动释放）。
-    let hook = unsafe {
-        SetWinEventHook(
-            EVENT_SYSTEM_FOREGROUND,
-            EVENT_SYSTEM_FOREGROUND,
-            None,
-            Some(on_foreground),
-            0,
-            0,
-            WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
-        )
-    };
-    if hook.is_invalid() {
-        eprintln!("[foreground] 无法接收前台窗口变化，后台静音不会生效");
+    // SAFETY: 只读取前台窗口的句柄。
+    LAST_WINDOW.store(
+        unsafe { GetForegroundWindow() }.0 as isize,
+        Ordering::Relaxed,
+    );
+    for event in [EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZESTART] {
+        // SAFETY: 回调是普通函数，进程退出前不卸载（钩子随线程结束自动释放）。
+        let hook = unsafe {
+            SetWinEventHook(
+                event,
+                event,
+                None,
+                Some(on_event),
+                0,
+                0,
+                WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
+            )
+        };
+        if hook.is_invalid() {
+            eprintln!("[foreground] 无法接收前台窗口变化（事件 {event:#x}），后台静音不会生效");
+        }
     }
 }
 

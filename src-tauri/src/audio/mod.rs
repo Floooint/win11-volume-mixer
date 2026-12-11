@@ -93,8 +93,8 @@ pub enum Command {
     /// 拖动音量减小条时只改比例（0–1），同 `SetAmpBoost`。
     SetReducePercent(Option<String>, f32, Reply<()>),
     /// 前台窗口换了，参数为它所属的进程（见 `crate::foreground`），后台静音据此判断哪些应用在后台。
-    /// 本程序自己的窗口不发。
-    SetForeground(u32),
+    /// 本程序自己的窗口、桌面和任务栏等系统界面不发。前台应用的窗口最小化时为 `None`。
+    SetForeground(Option<u32>),
     Shutdown,
 }
 
