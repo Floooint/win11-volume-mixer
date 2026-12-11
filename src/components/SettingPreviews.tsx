@@ -11,10 +11,11 @@ import {
   Volume2,
 } from "lucide-react";
 import type { ReactNode } from "react";
-import type { OutputRow, Settings, Settings_Serialize } from "@/bindings";
+import type { OutputRow, Settings, Settings_Serialize, SliderStyle } from "@/bindings";
 import { OverflowText } from "@/components/OverflowText";
 import { PlayingIcon } from "@/components/PlayingIcon";
 import { Ripple } from "@/components/Ripple";
+import { PILL_THUMB_LOOK } from "@/components/SettingControls";
 import { Tooltip } from "@/components/Tooltip";
 import { cn } from "@/lib/utils";
 import { fmt, t } from "@/lib/strings";
@@ -313,6 +314,74 @@ export function AppCardPreview({
         </PreviewPart>
         <SampleSlider className="mt-1" />
       </div>
+    </div>
+  );
+}
+
+const SLIDER_STYLE_CHOICES: { value: SliderStyle; label: string }[] = [
+  { value: "classic", label: t.settings.sliderStyles.classic },
+  { value: "capsule", label: t.settings.sliderStyles.capsule },
+];
+
+/**
+ * 音量条样式的示例：经典、胶囊各画一条主窗口里的音量条（标准粗细，60%），点哪条选哪种。
+ * 画法同 VolumeSlider；设置窗口没有主窗口的 data-slider / data-track，所以尺寸按标准档写死在这里，
+ * 改 src/index.css 中的标准档时同步。
+ */
+export function SliderStylePreview({
+  value,
+  followCorners,
+  onChange,
+}: {
+  value: SliderStyle;
+  followCorners: boolean;
+  onChange: (style: SliderStyle) => void;
+}) {
+  const round = followCorners ? "rounded-pill" : "rounded-full";
+  const sample = (style: SliderStyle) =>
+    style === "classic" ? (
+      // 轨道 4px、拖柄 16px，同 VolumeSlider 的经典样式。
+      <span className="relative mx-[3px] flex h-4 items-center">
+        <span className="relative h-1 w-full overflow-hidden rounded-full bg-muted-foreground/25">
+          <span className="absolute inset-y-0 left-0 w-3/5 rounded-full bg-primary" />
+        </span>
+        <span className="absolute top-0 left-[calc(60%-8px)] size-4 rounded-full border-4 border-primary bg-background shadow-sm" />
+      </span>
+    ) : (
+      // 轨道 16px、拖柄 24.4px、缩进 3.2px，同 src/index.css 的胶囊标准档。
+      <span className={cn("relative block h-4 overflow-hidden bg-(--slider-rail)", round)}>
+        <span className={cn("absolute inset-y-0 left-0 w-[calc(60%+12.2px)] bg-(--slider-fill)", round)} />
+        <span className="absolute inset-y-0 left-[calc(60%-12.2px)] w-[24.4px]">
+          <span className={cn("absolute inset-[3.2px]", round, PILL_THUMB_LOOK)} />
+        </span>
+      </span>
+    );
+  return (
+    <div role="radiogroup" aria-label={t.settings.sliderStyle} className="grid grid-cols-2 gap-2">
+      {SLIDER_STYLE_CHOICES.map((choice) => {
+        const selected = value === choice.value;
+        return (
+          <button
+            key={choice.value}
+            type="button"
+            role="radio"
+            aria-checked={selected}
+            onClick={() => onChange(choice.value)}
+            className={cn(
+              "relative isolate flex flex-col gap-2.5 rounded-lg border px-3 pt-2 pb-3 text-left motion-safe:transition-colors",
+              "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+              selected ? "border-primary bg-primary/10" : "border-border hover:bg-accent",
+            )}
+          >
+            <Ripple />
+            <span className={cn("text-sm", selected && "font-medium")}>{choice.label}</span>
+            <span aria-hidden className="pointer-events-none flex items-center gap-2 text-muted-foreground">
+              <Volume2 size={14} className="shrink-0" />
+              <span className="min-w-0 flex-1">{sample(choice.value)}</span>
+            </span>
+          </button>
+        );
+      })}
     </div>
   );
 }

@@ -676,6 +676,7 @@
       "shortcutsHint": "通过快捷键打开主窗口、调节音量"
     },
     "ready": "直接可用",
+    "moreSettings": "细调",
     "featuresTitle": "选择想使用的功能",
     "featuresLead": "勾选的功能将在后续步骤中逐一设置，未勾选的保持不变",
     "readyHint": "[b]右键[/]主窗口中的应用，大部分功能都在菜单中",

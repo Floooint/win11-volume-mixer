@@ -74,7 +74,6 @@ import {
   events,
   type CornerStyle,
   type Density,
-  type SliderStyle,
   type TrackThickness,
   type FontMode,
   type MotionLevel,
@@ -100,7 +99,7 @@ import { BackgroundApps } from "@/components/BackgroundApps";
 import { ColorPicker, CustomSwatch } from "@/components/ColorPicker";
 import { IconButton } from "@/components/IconButton";
 import { OverflowText } from "@/components/OverflowText";
-import { AppCardPreview, MasterCardPreview, TitleBarPreview } from "@/components/SettingPreviews";
+import { AppCardPreview, MasterCardPreview, SliderStylePreview, TitleBarPreview } from "@/components/SettingPreviews";
 import { OutputSettings } from "@/components/OutputSettings";
 import { UndoToast } from "@/components/UndoToast";
 import { RichText } from "@/components/RichText";
@@ -571,11 +570,6 @@ export const DENSITIES: SelectOption<Density>[] = [
   { value: "standard", label: t.settings.densities.standard },
   { value: "spacious", label: t.settings.densities.spacious },
   { value: "extraSpacious", label: t.settings.densities.extraSpacious },
-];
-
-export const SLIDER_STYLES: SelectOption<SliderStyle>[] = [
-  { value: "classic", label: t.settings.sliderStyles.classic },
-  { value: "capsule", label: t.settings.sliderStyles.capsule },
 ];
 
 /** 档位滑块从左到右由细到粗。 */
@@ -1491,14 +1485,14 @@ export function SettingsPage({
                     </SettingRow>
                   </SubSettings>
                 }
-              >
-                <NotchSlider
-                  label={t.settings.sliderStyle}
-                  value={s.sliderStyle}
-                  options={SLIDER_STYLES}
-                  onChange={(sliderStyle) => save({ sliderStyle })}
-                />
-              </SettingRow>
+                below={
+                  <SliderStylePreview
+                    value={s.sliderStyle}
+                    followCorners={s.sliderFollowCorners}
+                    onChange={(sliderStyle) => save({ sliderStyle })}
+                  />
+                }
+              />
               <SettingRow
                 icon={Ellipsis}
                 title={t.settings.textOverflow}

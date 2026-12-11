@@ -6,6 +6,7 @@ import {
   Bell,
   BookmarkPlus,
   Check,
+  ChevronDown,
   ChevronUp,
   EyeOff,
   Feather,
@@ -36,6 +37,7 @@ import {
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { commands, type Settings_Serialize } from "@/bindings";
 import { AmpSettings } from "@/components/AmpSettings";
+import { Expand } from "@/components/Expand";
 import { IconButton } from "@/components/IconButton";
 import { OutputSettings } from "@/components/OutputSettings";
 import { OverflowText } from "@/components/OverflowText";
@@ -63,7 +65,6 @@ import {
   MAX_WHEEL_STEP,
   MIN_WHEEL_STEP,
   PERCENT_STEP,
-  SLIDER_STYLES,
   THEMES,
   TRAY_STYLES,
   TrayColorSetting,
@@ -71,7 +72,12 @@ import {
   WHEEL_STEP_PRESETS,
   WidthSetting,
 } from "@/components/SettingsPage";
-import { AppCardPreview, MasterCardPreview, TitleBarPreview } from "@/components/SettingPreviews";
+import {
+  AppCardPreview,
+  MasterCardPreview,
+  SliderStylePreview,
+  TitleBarPreview,
+} from "@/components/SettingPreviews";
 import { hasShortcuts, ShortcutSettings, WheelModifierSettings } from "@/components/ShortcutSettings";
 import { STRETCH_Y_CLASS, useOverscrollBounce } from "@/lib/elastic";
 import { cn } from "@/lib/utils";
@@ -353,6 +359,35 @@ function Lead({ text }: { text: string }) {
   );
 }
 
+/** “细调”：默认收起的一组设置，点标题展开（高度动画同子设置）。 */
+function MoreSettings({ children }: { children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <section className="mt-4 flex flex-col">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className={cn(
+          "relative isolate flex items-center gap-1 self-start rounded-md px-1 py-0.5 text-xs font-semibold hover:bg-accent",
+          "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+        )}
+      >
+        <Ripple />
+        {t.quickstart.moreSettings}
+        <ChevronDown
+          size={14}
+          aria-hidden
+          className={cn("text-muted-foreground motion-safe:transition-transform", open && "rotate-180")}
+        />
+      </button>
+      <Expand open={open} fitWindow={false}>
+        <div className="flex flex-col gap-0.75 pt-1.5">{children}</div>
+      </Expand>
+    </section>
+  );
+}
+
 function StepContent({
   step,
   chosen,
@@ -457,6 +492,7 @@ function StepContent({
           </SettingsGroup>
         </>
       );
+    // 预设和几个示例卡片一眼能看懂；尺寸、密度这些数值收进“细调”，需要时再展开。
     case "main":
       return (
         <>
@@ -464,11 +500,6 @@ function StepContent({
           <PresetSetting />
           {/* 这几项的写法与设置页相同。 */}
           <SettingsGroup>
-            <WidthSetting
-              value={s.windowWidth}
-              defaultValue={defaults?.windowWidth}
-              onCommit={(windowWidth) => save({ windowWidth })}
-            />
             <SettingRow
               icon={PanelTop}
               title={t.settings.titleBarCard}
@@ -484,8 +515,6 @@ function StepContent({
                 />
               }
             />
-          </SettingsGroup>
-          <SettingsGroup label={t.common.masterVolume}>
             <SettingRow
               icon={Volume2}
               title={t.settings.masterCard}
@@ -500,15 +529,6 @@ function StepContent({
                 />
               }
             />
-            <SettingRow icon={ArrowDownToLine} title={t.settings.masterAtBottom}>
-              <Switch
-                label={t.settings.masterAtBottom}
-                checked={s.masterAtBottom}
-                onChange={(masterAtBottom) => save({ masterAtBottom })}
-              />
-            </SettingRow>
-          </SettingsGroup>
-          <SettingsGroup label={t.settings.pages.apps}>
             <SettingRow
               icon={Tag}
               title={t.settings.appCard}
@@ -522,16 +542,24 @@ function StepContent({
                 />
               }
             />
-            <SettingRow icon={ArrowUpDown} title={t.settings.appsReversed} help={t.settings.appsReversedHelp}>
-              <Switch
-                label={t.settings.appsReversed}
-                checked={s.appsReversed}
-                onChange={(appsReversed) => save({ appsReversed })}
-              />
-            </SettingRow>
+            <SettingRow
+              icon={GitCommitHorizontal}
+              title={t.settings.sliderStyle}
+              below={
+                <SliderStylePreview
+                  value={s.sliderStyle}
+                  followCorners={s.sliderFollowCorners}
+                  onChange={(sliderStyle) => save({ sliderStyle })}
+                />
+              }
+            />
           </SettingsGroup>
-          {/* 与设置页“外观”相同的几项，只影响主面板。 */}
-          <SettingsGroup label={t.settings.pages.appearance}>
+          <MoreSettings>
+            <WidthSetting
+              value={s.windowWidth}
+              defaultValue={defaults?.windowWidth}
+              onCommit={(windowWidth) => save({ windowWidth })}
+            />
             <SettingRow icon={SquareRoundCorner} title={t.settings.corners} help={t.settings.cornersHelp}>
               <NotchSlider
                 label={t.settings.corners}
@@ -578,15 +606,21 @@ function StepContent({
                 onChange={(density) => save({ density })}
               />
             </SettingRow>
-            <SettingRow icon={GitCommitHorizontal} title={t.settings.sliderStyle}>
-              <NotchSlider
-                label={t.settings.sliderStyle}
-                value={s.sliderStyle}
-                options={SLIDER_STYLES}
-                onChange={(sliderStyle) => save({ sliderStyle })}
+            <SettingRow icon={ArrowDownToLine} title={t.settings.masterAtBottom}>
+              <Switch
+                label={t.settings.masterAtBottom}
+                checked={s.masterAtBottom}
+                onChange={(masterAtBottom) => save({ masterAtBottom })}
               />
             </SettingRow>
-          </SettingsGroup>
+            <SettingRow icon={ArrowUpDown} title={t.settings.appsReversed} help={t.settings.appsReversedHelp}>
+              <Switch
+                label={t.settings.appsReversed}
+                checked={s.appsReversed}
+                onChange={(appsReversed) => save({ appsReversed })}
+              />
+            </SettingRow>
+          </MoreSettings>
         </>
       );
     // 与设置页“输出设备”相同：快捷切换（含按钮样式）和设备列表，点亮星标后主窗口立即出现按钮。
