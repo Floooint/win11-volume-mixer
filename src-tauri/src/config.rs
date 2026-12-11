@@ -117,9 +117,9 @@ pub enum Density {
 #[serde(rename_all = "camelCase")]
 pub enum SliderStyle {
     /// 细轨道配圆拖柄。
-    #[default]
     Classic,
-    /// 和设置页的滑块一样，白色拖柄嵌在粗轨道里。
+    /// 和设置页的滑块一样，白色拖柄嵌在粗轨道里。默认（2026-12-11 默认值改为“标准”预设）。
+    #[default]
     Capsule,
 }
 
@@ -322,9 +322,9 @@ pub enum OutputRow {
 #[serde(rename_all = "camelCase")]
 pub enum OutputButtonStyle {
     /// 分段控件：按钮合在一条底色里，选中的一段为卡片色。
-    #[default]
     Segmented,
-    /// 浅色按钮：选中的为浅色强调底，其余没有边框和底色。
+    /// 浅色按钮：选中的为浅色强调底，其余没有边框和底色。默认（2026-12-11 默认值改为“标准”预设）。
+    #[default]
     Light,
     /// 紧凑图标：只有图标，放在“总音量”标题行右侧。
     Compact,
@@ -520,7 +520,7 @@ pub struct Settings {
     pub show_app_names: bool,
     /// 正在出声的应用名称前显示跳动的播放图标。不显示名称时也不显示。
     pub show_playing_icon: bool,
-    /// 应用名称下方显示补充信息（如“输出到 耳机 · 2 个声音”），默认开启。不显示名称时也不显示。
+    /// 应用名称下方显示补充信息（如“输出到 耳机 · 2 个声音”），默认关闭（“标准”预设）。不显示名称时也不显示。
     pub show_app_info: bool,
     /// 总音量卡片显示“总音量”标题，默认开启。和设备行都不显示时，音量数字也不显示。
     pub show_master_title: bool,
@@ -678,7 +678,7 @@ impl Default for Settings {
             show_settings_button: true,
             show_app_names: true,
             show_playing_icon: true,
-            show_app_info: true,
+            show_app_info: false,
             show_master_title: true,
             panel_drag: PanelDrag::default(),
             hardware_acceleration: true,
@@ -688,7 +688,7 @@ impl Default for Settings {
             corners: CornerStyle::Standard,
             font_scale: 100,
             density: Density::Standard,
-            slider_style: SliderStyle::Classic,
+            slider_style: SliderStyle::default(),
             slider_track: TrackThickness::Standard,
             slider_follow_corners: true,
             slider_press_morph: true,
@@ -1569,7 +1569,7 @@ mod tests {
         assert_eq!(settings.output_row, OutputRow::Name);
         assert!(settings.favorite_outputs.is_empty());
         assert!(settings.output_button_name && settings.output_button_icon);
-        assert_eq!(settings.output_button_style, OutputButtonStyle::Segmented);
+        assert_eq!(settings.output_button_style, OutputButtonStyle::Light);
         assert_eq!(settings.shortcut_toggle_window, None);
         assert!(!settings.quickstart_done, "旧版本升级上来也要显示快速入门");
     }

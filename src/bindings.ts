@@ -368,7 +368,7 @@ export type OutputAlias = {
 export type OutputButtonStyle = 
 /**  分段控件：按钮合在一条底色里，选中的一段为卡片色。 */
 "segmented" | 
-/**  浅色按钮：选中的为浅色强调底，其余没有边框和底色。 */
+/**  浅色按钮：选中的为浅色强调底，其余没有边框和底色。默认（2026-12-11 默认值改为“标准”预设）。 */
 "light" | 
 /**  紧凑图标：只有图标，放在“总音量”标题行右侧。 */
 "compact";
@@ -629,7 +629,7 @@ export type Settings_Deserialize = {
 	showAppNames?: boolean,
 	/**  正在出声的应用名称前显示跳动的播放图标。不显示名称时也不显示。 */
 	showPlayingIcon?: boolean,
-	/**  应用名称下方显示补充信息（如“输出到 耳机 · 2 个声音”），默认开启。不显示名称时也不显示。 */
+	/**  应用名称下方显示补充信息（如“输出到 耳机 · 2 个声音”），默认关闭（“标准”预设）。不显示名称时也不显示。 */
 	showAppInfo?: boolean,
 	/**  总音量卡片显示“总音量”标题，默认开启。和设备行都不显示时，音量数字也不显示。 */
 	showMasterTitle?: boolean,
@@ -829,7 +829,7 @@ export type Settings_Serialize = {
 	showAppNames: boolean,
 	/**  正在出声的应用名称前显示跳动的播放图标。不显示名称时也不显示。 */
 	showPlayingIcon: boolean,
-	/**  应用名称下方显示补充信息（如“输出到 耳机 · 2 个声音”），默认开启。不显示名称时也不显示。 */
+	/**  应用名称下方显示补充信息（如“输出到 耳机 · 2 个声音”），默认关闭（“标准”预设）。不显示名称时也不显示。 */
 	showAppInfo: boolean,
 	/**  总音量卡片显示“总音量”标题，默认开启。和设备行都不显示时，音量数字也不显示。 */
 	showMasterTitle: boolean,
@@ -985,7 +985,7 @@ export type ShortcutError = {
 export type SliderStyle = 
 /**  细轨道配圆拖柄。 */
 "classic" | 
-/**  和设置页的滑块一样，白色拖柄嵌在粗轨道里。 */
+/**  和设置页的滑块一样，白色拖柄嵌在粗轨道里。默认（2026-12-11 默认值改为“标准”预设）。 */
 "capsule";
 
 /**  可以打开的系统设置。前两项与任务栏音量图标右键菜单中的相同。 */

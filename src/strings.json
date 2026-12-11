@@ -676,16 +676,6 @@
       "shortcutsHint": "通过快捷键打开主窗口、调节音量"
     },
     "ready": "直接可用",
-    "presets": {
-      "title": "一键设置",
-      "description": "选择一个预设，再在下方细调",
-      "simple": "简洁",
-      "simpleHint": "隐藏标题，仅保留设置按钮，布局更紧凑",
-      "standard": "标准",
-      "standardHint": "默认布局",
-      "full": "全功能",
-      "fullHint": "标题栏显示全部按钮"
-    },
     "featuresTitle": "选择想使用的功能",
     "featuresLead": "勾选的功能将在后续步骤中逐一设置，未勾选的保持不变",
     "readyHint": "[b]右键[/]主窗口中的应用，大部分功能都在菜单中",
@@ -728,6 +718,19 @@
     "finish": "开始使用",
     "close": "关闭快速入门",
     "reopen": "重新打开"
+  },
+  "presets": {
+    "title": "预设",
+    "description": "选择一个预设，再在下方细调",
+    "minimal": "极简",
+    "minimalHint": "仅保留音量条",
+    "minimalNote": "设置按钮已隐藏，可右键托盘图标或总音量卡片打开设置",
+    "simple": "简洁",
+    "simpleHint": "显示标题和输出设备，隐藏应用名称",
+    "standard": "标准",
+    "standardHint": "默认布局",
+    "detailed": "详细",
+    "detailedHint": "显示全部按钮和应用信息"
   },
   "undo": {
     "sceneDeleted": "已删除场景“{name}”",

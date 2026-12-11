@@ -105,6 +105,7 @@ import { OutputSettings } from "@/components/OutputSettings";
 import { UndoToast } from "@/components/UndoToast";
 import { RichText } from "@/components/RichText";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { PresetSetting } from "@/components/PresetSetting";
 import { Ripple } from "@/components/Ripple";
 import { ShortcutSettings, WheelModifierSettings } from "@/components/ShortcutSettings";
 import { Tooltip } from "@/components/Tooltip";
@@ -1315,6 +1316,7 @@ export function SettingsPage({
       case "appearance":
         return (
           <>
+            <PresetSetting />
             <SettingsGroup label={t.settings.groups.colors}>
               <SettingRow
                 icon={SunMoon}

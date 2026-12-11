@@ -29,17 +29,17 @@ import {
   SunMoon,
   Tag,
   Volume2,
-  WandSparkles,
   Wifi,
   X,
   Zap,
 } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { commands, type Settings, type Settings_Serialize } from "@/bindings";
+import { commands, type Settings_Serialize } from "@/bindings";
 import { AmpSettings } from "@/components/AmpSettings";
 import { IconButton } from "@/components/IconButton";
 import { OutputSettings } from "@/components/OutputSettings";
 import { OverflowText } from "@/components/OverflowText";
+import { PresetSetting } from "@/components/PresetSetting";
 import { RichText } from "@/components/RichText";
 import { Ripple } from "@/components/Ripple";
 import {
@@ -721,91 +721,6 @@ function StepContent({
         </>
       );
   }
-}
-
-type Preset = Pick<
-  Settings,
-  "showTitle" | "showPinButton" | "showGroupButton" | "showSceneButton" | "showSettingsButton" | "density"
->;
-
-/** “一键设置”的三档。标准取默认值（`patch` 为空），另两档在它基础上减少或增加标题栏上的东西。 */
-const PRESETS: { label: string; hint: string; patch: Preset | null }[] = [
-  {
-    label: t.quickstart.presets.simple,
-    hint: t.quickstart.presets.simpleHint,
-    patch: {
-      showTitle: false,
-      showPinButton: false,
-      showGroupButton: false,
-      showSceneButton: false,
-      showSettingsButton: true,
-      density: "compact",
-    },
-  },
-  { label: t.quickstart.presets.standard, hint: t.quickstart.presets.standardHint, patch: null },
-  {
-    label: t.quickstart.presets.full,
-    hint: t.quickstart.presets.fullHint,
-    patch: {
-      showTitle: true,
-      showPinButton: true,
-      showGroupButton: true,
-      showSceneButton: true,
-      showSettingsButton: true,
-      density: "standard",
-    },
-  },
-];
-const PRESET_KEYS = Object.keys(PRESETS[0]!.patch!) as (keyof Preset)[];
-
-/** 一键设置：当前设置正好是某一档时，那一档显示为选中。 */
-function PresetSetting() {
-  const settings = useSettingsStore((s) => s.settings);
-  const defaults = useSettingsStore((s) => s.defaults);
-  const save = useSettingsStore((s) => s.save);
-  if (!settings || !defaults) return null;
-
-  const pick = (from: Settings) => Object.fromEntries(PRESET_KEYS.map((k) => [k, from[k]])) as Preset;
-  const apply = (patch: Preset) => {
-    // 与设置页相同：隐藏后无法再取消定住，先恢复为自动隐藏。
-    if (!patch.showPinButton) void commands.setPinMode("normal");
-    void save(patch);
-  };
-
-  return (
-    <SettingsGroup>
-      <SettingRow
-        icon={WandSparkles}
-        title={t.quickstart.presets.title}
-        description={t.quickstart.presets.description}
-        below={
-          <div role="group" aria-label={t.quickstart.presets.title} className="grid grid-cols-3 gap-2">
-            {PRESETS.map(({ label, hint, patch }) => {
-              const target = patch ?? pick(defaults);
-              const on = PRESET_KEYS.every((k) => settings[k] === target[k]);
-              return (
-                <button
-                  key={label}
-                  type="button"
-                  aria-pressed={on}
-                  onClick={() => apply(target)}
-                  className={cn(
-                    "relative isolate flex flex-col items-start gap-0.5 rounded-lg border px-3 py-2 text-left transition-colors",
-                    "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-                    on ? "border-primary bg-primary/10" : "border-border hover:bg-accent",
-                  )}
-                >
-                  <Ripple />
-                  <span className="text-sm font-medium">{label}</span>
-                  <span className="text-xs leading-relaxed text-muted-foreground">{hint}</span>
-                </button>
-              );
-            })}
-          </div>
-        }
-      />
-    </SettingsGroup>
-  );
 }
 
 /** “直接可用”：没有设置项的功能，各一句话说明用法。 */
