@@ -138,6 +138,10 @@ const PRESETS: { label: string; hint: string; note?: string; values: Preset }[] 
 ];
 const PRESET_KEYS = Object.keys(PRESETS[0]!.values) as (keyof Preset)[];
 
+/** 当前设置正好是哪一档预设（名称），都不是时为 `null`（快速入门“完成”一步的汇总）。 */
+export const presetName = (s: Settings) =>
+  PRESETS.find(({ values }) => PRESET_KEYS.every((k) => s[k] === values[k]))?.label ?? null;
+
 /**
  * 预设（快速入门“主窗口样式”一步和设置“外观”页顶部）：点一档一次保存。当前设置正好是某一档时，
  * 那一档显示为选中；细调过就都不选中。

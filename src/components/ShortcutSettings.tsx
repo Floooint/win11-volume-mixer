@@ -68,8 +68,8 @@ const SHORTCUTS: { key: ShortcutKey; action: ShortcutAction; title: string; icon
   },
 ];
 
-/** 设了至少一个全局快捷键（快速入门据此默认勾选“快捷键”）。 */
-export const hasShortcuts = (s: Settings) => SHORTCUTS.some(({ key }) => s[key] !== null);
+/** 设了几个全局快捷键（快速入门据此默认勾选“快捷键”，并在“完成”一步汇总）。 */
+export const shortcutCount = (s: Settings) => SHORTCUTS.filter(({ key }) => s[key] !== null).length;
 
 /**
  * 全局快捷键：各项分别设置，默认都不设置。注册失败（被占用）的显示原因。

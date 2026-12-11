@@ -41,7 +41,7 @@ import { Expand } from "@/components/Expand";
 import { IconButton } from "@/components/IconButton";
 import { OutputSettings } from "@/components/OutputSettings";
 import { OverflowText } from "@/components/OverflowText";
-import { PresetSetting } from "@/components/PresetSetting";
+import { PresetSetting, presetName } from "@/components/PresetSetting";
 import { RichText } from "@/components/RichText";
 import { Ripple } from "@/components/Ripple";
 import {
@@ -50,6 +50,7 @@ import {
   PresetSlider,
   Select,
   SettingRow,
+  SettingsCard,
   SettingsGroup,
   SubSettings,
   Switch,
@@ -78,7 +79,7 @@ import {
   SliderStylePreview,
   TitleBarPreview,
 } from "@/components/SettingPreviews";
-import { hasShortcuts, ShortcutSettings, WheelModifierSettings } from "@/components/ShortcutSettings";
+import { ShortcutSettings, shortcutCount, WheelModifierSettings } from "@/components/ShortcutSettings";
 import { STRETCH_Y_CLASS, useOverscrollBounce } from "@/lib/elastic";
 import { cn } from "@/lib/utils";
 import { fmt, t } from "@/lib/strings";
@@ -107,7 +108,7 @@ const FEATURES: { key: Feature; icon: LucideIcon; title: string; hint: string; o
     icon: Keyboard,
     title: t.quickstart.pick.shortcuts,
     hint: t.quickstart.pick.shortcutsHint,
-    on: hasShortcuts,
+    on: (s) => shortcutCount(s) > 0,
   },
   { key: "amp", icon: Zap, title: t.quickstart.features.amp, hint: t.quickstart.features.ampHint, on: (s) => s.ampEnabled },
   {
@@ -458,6 +459,9 @@ function StepContent({
                   type="button"
                   aria-pressed={on}
                   onClick={() => onToggle(key)}
+                  // ↑ / ↓ 在功能卡片之间移动（见 src/lib/keyboard-nav.ts），焦点就在卡片本身。
+                  data-nav="feature"
+                  data-nav-focus
                   className={cn(
                     "relative isolate flex items-start gap-2.5 rounded-lg border px-3 py-2.5 text-left motion-safe:transition-colors",
                     "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
@@ -748,6 +752,7 @@ function StepContent({
       return (
         <>
           <Heading2 title={t.quickstart.doneTitle} lead={t.quickstart.doneLead} />
+          <Summary s={s} chosen={chosen} />
           <SettingsGroup>
             <AutostartSetting />
             <UpdateCheckSetting />
@@ -766,6 +771,83 @@ const READY: { icon: LucideIcon; title: string; hint: string }[] = [
   { icon: EyeOff, title: t.quickstart.features.hide, hint: t.quickstart.features.hideHint },
   { icon: MousePointerClick, title: t.quickstart.features.details, hint: t.quickstart.features.detailsHint },
 ];
+
+/** 每个功能在“完成”一步的状态：已开启为 `on` 和一句说明，没开为 `off`。 */
+function featureStatus(key: Feature, s: Settings_Serialize): { on: boolean; text: string } {
+  const off = { on: false, text: t.quickstart.summary.off };
+  switch (key) {
+    case "main": {
+      const preset = presetName(s);
+      return { on: true, text: preset ? fmt(t.quickstart.summary.preset, { name: preset }) : t.quickstart.summary.custom };
+    }
+    case "output":
+      return s.outputRow === "favorites"
+        ? { on: true, text: fmt(t.quickstart.summary.favorites, { count: s.favoriteOutputs.length }) }
+        : off;
+    case "wheel":
+      return s.taskbarWheel ? { on: true, text: t.quickstart.summary.on } : off;
+    case "shortcuts": {
+      const count = shortcutCount(s);
+      return count > 0 ? { on: true, text: fmt(t.quickstart.summary.shortcuts, { count }) } : off;
+    }
+    case "amp":
+      return s.ampEnabled
+        ? {
+            on: true,
+            text:
+              s.ampMode === "overall"
+                ? t.quickstart.summary.overall
+                : fmt(t.quickstart.summary.apps, { count: s.ampApps.length }),
+          }
+        : off;
+    case "reduce":
+      return s.reduceEnabled
+        ? {
+            on: true,
+            text:
+              s.reduceMode === "overall"
+                ? t.quickstart.summary.overall
+                : fmt(t.quickstart.summary.apps, { count: s.reduceApps.length }),
+          }
+        : off;
+    case "background":
+      return s.backgroundMute
+        ? { on: true, text: fmt(t.quickstart.summary.apps, { count: s.backgroundApps.length }) }
+        : off;
+  }
+}
+
+/**
+ * “完成”一步：勾选过的功能各一行，写出当前状态（勾了但没开的注明未开启，可在设置中打开）。
+ * 不放“打开主窗口”：快速入门在设置窗口中，主窗口一直开在旁边（2026-12-11 用户指出）。
+ */
+function Summary({ s, chosen }: { s: Settings_Serialize; chosen: Feature[] }) {
+  const rows = FEATURES.filter((f) => chosen.includes(f.key));
+  return (
+    <SettingsGroup label={t.quickstart.summary.title}>
+      {rows.length > 0 && (
+        <SettingsCard>
+          <ul className="flex flex-col gap-2 py-1">
+            {rows.map(({ key, icon: Icon, title }) => {
+              const { on, text } = featureStatus(key, s);
+              return (
+                <li key={key} className="flex items-center gap-2.5">
+                  <Icon size={16} aria-hidden className={cn("shrink-0", on ? "text-primary" : "text-muted-foreground")} />
+                  <span className="min-w-0 flex-1 text-sm">
+                    <RichText text={title} />
+                  </span>
+                  <span className={cn("shrink-0 text-xs", on ? "text-foreground" : "text-muted-foreground")}>
+                    {text}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </SettingsCard>
+      )}
+    </SettingsGroup>
+  );
+}
 
 /** 圆形勾选标记：选中时强调色底、白色对勾，未选中时空心圆。 */
 function CheckMark({ on }: { on: boolean }) {
