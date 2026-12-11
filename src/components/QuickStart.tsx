@@ -496,13 +496,32 @@ function StepContent({
           </SettingsGroup>
         </>
       );
-    // 预设和几个示例卡片一眼能看懂；尺寸、密度这些数值收进“细调”，需要时再展开。
+    // 预设下面先放窗口宽度和滑块样式（最影响观感，2026-12-12 用户要求），再是几个示例卡片；
+    // 圆角、字号、密度等收进“细调”，需要时再展开。
     case "main":
       return (
         <>
           <Heading2 title={t.quickstart.pick.main} lead={t.quickstart.mainLead} />
           <PresetSetting />
           {/* 这几项的写法与设置页相同。 */}
+          <SettingsGroup>
+            <WidthSetting
+              value={s.windowWidth}
+              defaultValue={defaults?.windowWidth}
+              onCommit={(windowWidth) => save({ windowWidth })}
+            />
+            <SettingRow
+              icon={GitCommitHorizontal}
+              title={t.settings.sliderStyle}
+              below={
+                <SliderStylePreview
+                  value={s.sliderStyle}
+                  followCorners={s.sliderFollowCorners}
+                  onChange={(sliderStyle) => save({ sliderStyle })}
+                />
+              }
+            />
+          </SettingsGroup>
           <SettingsGroup>
             <SettingRow
               icon={PanelTop}
@@ -546,24 +565,8 @@ function StepContent({
                 />
               }
             />
-            <SettingRow
-              icon={GitCommitHorizontal}
-              title={t.settings.sliderStyle}
-              below={
-                <SliderStylePreview
-                  value={s.sliderStyle}
-                  followCorners={s.sliderFollowCorners}
-                  onChange={(sliderStyle) => save({ sliderStyle })}
-                />
-              }
-            />
           </SettingsGroup>
           <MoreSettings>
-            <WidthSetting
-              value={s.windowWidth}
-              defaultValue={defaults?.windowWidth}
-              onCommit={(windowWidth) => save({ windowWidth })}
-            />
             <SettingRow icon={SquareRoundCorner} title={t.settings.corners} help={t.settings.cornersHelp}>
               <NotchSlider
                 label={t.settings.corners}
