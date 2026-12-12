@@ -686,24 +686,23 @@ function StepContent({
                 onChange={(wheelOsd) => save({ wheelOsd })}
               />
             </SettingRow>
-            {/* 与设置页“托盘与任务栏 › 滚轮”相同：开启提示音后展开子设置。 */}
+            {/* 与设置页“常规 › 滚轮和快捷键”相同：开启提示音后展开子设置。 */}
             <SettingRow
               icon={Bell}
               title={t.settings.wheelFeedback}
+              subOpen={s.wheelFeedback}
               sub={
-                s.wheelFeedback && (
-                  <SubSettings>
-                    <SettingRow title={t.settings.quietWhenPlaying}>
-                      <Switch
-                        label={t.settings.quietWhenPlayingLabel}
-                        checked={s.wheelFeedbackQuietWhenPlaying}
-                        onChange={(wheelFeedbackQuietWhenPlaying) =>
-                          save({ wheelFeedbackQuietWhenPlaying })
-                        }
-                      />
-                    </SettingRow>
-                  </SubSettings>
-                )
+                <SubSettings>
+                  <SettingRow title={t.settings.quietWhenPlaying}>
+                    <Switch
+                      label={t.settings.quietWhenPlayingLabel}
+                      checked={s.wheelFeedbackQuietWhenPlaying}
+                      onChange={(wheelFeedbackQuietWhenPlaying) =>
+                        save({ wheelFeedbackQuietWhenPlaying })
+                      }
+                    />
+                  </SettingRow>
+                </SubSettings>
               }
             >
               <Switch

@@ -397,9 +397,9 @@ function WheelKeysInput({
 
 /**
  * 按住键 + 滚轮：按住设置的那组键滚动滚轮，在任何位置调总音量 / 前台应用的音量。两项分别录入，
- * 不设置即关闭（默认）。两项不能相同。
+ * 不设置即关闭（默认）。两项不能相同。`only`：只显示其中一项（“常规 › 滚轮和快捷键”引用调总音量的一项）。
  */
-export function WheelModifierSettings() {
+export function WheelModifierSettings({ only }: { only?: WheelKeysKey } = {}) {
   const settings = useSettingsStore((s) => s.settings);
   const save = useSettingsStore((s) => s.save);
 
@@ -407,7 +407,7 @@ export function WheelModifierSettings() {
 
   return (
     <>
-      {WHEEL_KEYS.map(({ key, title, icon, help }) => {
+      {WHEEL_KEYS.filter(({ key }) => !only || key === only).map(({ key, title, icon, help }) => {
         const other = WHEEL_KEYS.find((m) => m.key !== key)!;
         return (
           <SettingRow

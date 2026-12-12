@@ -931,6 +931,11 @@ const PAGE_DEFAULTS: Partial<Record<PageKey, { keys: (keyof Settings)[]; note?: 
       "volumeFadeMs",
       "backgroundMute",
       "backgroundLowerPercent",
+      "wheelStep",
+      "wheelOsd",
+      "wheelFeedback",
+      "wheelFeedbackQuietWhenPlaying",
+      "wheelModifierMaster",
     ],
     note: t.settings.resetPageNotes.general,
   },
@@ -987,10 +992,6 @@ const PAGE_DEFAULTS: Partial<Record<PageKey, { keys: (keyof Settings)[]; note?: 
       "trayStyle",
       "trayColor",
       "taskbarWheel",
-      "wheelStep",
-      "wheelOsd",
-      "wheelFeedback",
-      "wheelFeedbackQuietWhenPlaying",
     ],
   },
   shortcuts: {
@@ -1303,8 +1304,82 @@ export function SettingsPage({
                   onChange={(volumeFade) => save({ volumeFade })}
                 />
               </SettingRow>
-              {/* 暂时放在这里，功能齐了再统一调整设置排版（2026-12-10 用户决定）。 */}
+              {/* 不放进“增幅与减小”页：那页是增幅器和音量减小这个 Beta 模块（2026-12-12 用户决定）。 */}
               <BackgroundMuteSetting />
+            </SettingsGroup>
+            {/* 也管音量快捷键和“按住键 + 滚轮”，所以不放在“托盘与任务栏”（2026-12-12 用户决定）。 */}
+            <SettingsGroup label={t.settings.groups.wheelAndShortcuts}>
+              <SettingRow
+                icon={SlidersVertical}
+                title={t.settings.wheelStep}
+                help={t.settings.wheelStepHelp}
+                isDefault={isDefault("wheelStep")}
+                onReset={() => reset("wheelStep")}
+                below={
+                  <PresetSlider
+                    label={t.settings.wheelStepLabel}
+                    value={s.wheelStep}
+                    presets={WHEEL_STEP_PRESETS}
+                    onChange={(wheelStep) => wheelStep !== null && save({ wheelStep })}
+                  />
+                }
+              >
+                <span className="flex items-center gap-1.5">
+                  <NumberInput
+                    label={t.settings.wheelStepLabel}
+                    value={s.wheelStep}
+                    min={MIN_WHEEL_STEP}
+                    max={MAX_WHEEL_STEP}
+                    step={1}
+                    onCommit={(wheelStep) => wheelStep !== null && save({ wheelStep })}
+                  />
+                  %
+                </span>
+              </SettingRow>
+              <SettingRow
+                icon={Monitor}
+                title={t.settings.wheelOsd}
+                help={t.settings.wheelOsdHelp}
+                isDefault={isDefault("wheelOsd")}
+                onReset={() => reset("wheelOsd")}
+              >
+                <Switch
+                  label={t.settings.wheelOsd}
+                  checked={s.wheelOsd}
+                  onChange={(wheelOsd) => save({ wheelOsd })}
+                />
+              </SettingRow>
+              <SettingRow
+                icon={Bell}
+                title={t.settings.wheelFeedback}
+                isDefault={isDefault("wheelFeedback")}
+                onReset={() => reset("wheelFeedback")}
+                subOpen={s.wheelFeedback}
+                sub={
+                  <SubSettings>
+                    <SettingRow
+                      title={t.settings.quietWhenPlaying}
+                      isDefault={isDefault("wheelFeedbackQuietWhenPlaying")}
+                      onReset={() => reset("wheelFeedbackQuietWhenPlaying")}
+                    >
+                      <Switch
+                        label={t.settings.quietWhenPlayingLabel}
+                        checked={s.wheelFeedbackQuietWhenPlaying}
+                        onChange={(wheelFeedbackQuietWhenPlaying) =>
+                          save({ wheelFeedbackQuietWhenPlaying })
+                        }
+                      />
+                    </SettingRow>
+                  </SubSettings>
+                }
+              >
+                <Switch
+                  label={t.settings.wheelFeedback}
+                  checked={s.wheelFeedback}
+                  onChange={(wheelFeedback) => save({ wheelFeedback })}
+                />
+              </SettingRow>
+              <WheelModifierSettings only="wheelModifierMaster" />
             </SettingsGroup>
           </>
         );
@@ -1856,77 +1931,6 @@ export function SettingsPage({
                   label={t.settings.taskbarWheel}
                   checked={s.taskbarWheel}
                   onChange={(taskbarWheel) => save({ taskbarWheel })}
-                />
-              </SettingRow>
-              <SettingRow
-                icon={SlidersVertical}
-                title={t.settings.wheelStep}
-                help={t.settings.wheelStepHelp}
-                isDefault={isDefault("wheelStep")}
-                onReset={() => reset("wheelStep")}
-                below={
-                  <PresetSlider
-                    label={t.settings.wheelStepLabel}
-                    value={s.wheelStep}
-                    presets={WHEEL_STEP_PRESETS}
-                    onChange={(wheelStep) => wheelStep !== null && save({ wheelStep })}
-                  />
-                }
-              >
-                <span className="flex items-center gap-1.5">
-                  <NumberInput
-                    label={t.settings.wheelStepLabel}
-                    value={s.wheelStep}
-                    min={MIN_WHEEL_STEP}
-                    max={MAX_WHEEL_STEP}
-                    step={1}
-                    onCommit={(wheelStep) => wheelStep !== null && save({ wheelStep })}
-                  />
-                  %
-                </span>
-              </SettingRow>
-              <SettingRow
-                icon={Monitor}
-                title={t.settings.wheelOsd}
-                help={t.settings.wheelOsdHelp}
-                isDefault={isDefault("wheelOsd")}
-                onReset={() => reset("wheelOsd")}
-              >
-                <Switch
-                  label={t.settings.wheelOsd}
-                  checked={s.wheelOsd}
-                  onChange={(wheelOsd) => save({ wheelOsd })}
-                />
-              </SettingRow>
-              <SettingRow
-                icon={Bell}
-                title={t.settings.wheelFeedback}
-                isDefault={isDefault("wheelFeedback")}
-                onReset={() => reset("wheelFeedback")}
-                sub={
-                  s.wheelFeedback && (
-                    <SubSettings>
-                      <SettingRow
-                        title={t.settings.quietWhenPlaying}
-                        isDefault={isDefault("wheelFeedbackQuietWhenPlaying")}
-                        onReset={() => reset("wheelFeedbackQuietWhenPlaying")}
-                      >
-                        <Switch
-                          label={t.settings.quietWhenPlayingLabel}
-                          checked={s.wheelFeedbackQuietWhenPlaying}
-                          onChange={(wheelFeedbackQuietWhenPlaying) =>
-                            save({ wheelFeedbackQuietWhenPlaying })
-                          }
-                        />
-                      </SettingRow>
-                    </SubSettings>
-                  )
-                }
-              >
-                <Switch
-                  label={t.settings.wheelFeedback}
-                  checked={s.wheelFeedback}
-                  onChange={(wheelFeedback) => save({ wheelFeedback })}
                 />
               </SettingRow>
             </SettingsGroup>

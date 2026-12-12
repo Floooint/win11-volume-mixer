@@ -268,7 +268,8 @@
       "performance": "内存与速度",
       "deviceList": "设备列表",
       "debug": "调试",
-      "wheelModifier": "按住键 + 滚轮"
+      "wheelModifier": "按住键 + 滚轮",
+      "wheelAndShortcuts": "滚轮和快捷键"
     },
 
     "autostart": "开机自启",
@@ -402,14 +403,14 @@
     "taskbarWheel": "任务栏滚轮调节音量",
     "taskbarWheelDescription": "[b]推荐开启[/]，在任务栏上滚动滚轮即可调节音量",
     "taskbarWheelHelp": "[danger][b]部分应用和游戏在前台时，需先点击任务栏[/][/]",
-    "wheelStep": "每格音量",
-    "wheelStepLabel": "每格音量（%）",
+    "wheelStep": "每次调节幅度",
+    "wheelStepLabel": "每次调节幅度（%）",
     "wheelStepHelp": "滚轮每滚动一格、音量快捷键每按一次的调节幅度",
     "wheelOsd": "显示 Windows 音量浮层",
-    "wheelOsdHelp": "滚动时显示与键盘音量键相同的浮层\n向上滚动将取消静音",
-    "wheelFeedback": "滚动后播放提示音",
+    "wheelOsdHelp": "调节总音量时显示与键盘音量键相同的浮层\n调大音量将取消静音",
+    "wheelFeedback": "调节后播放提示音",
     "quietWhenPlaying": "有应用发声时不播放",
-    "quietWhenPlayingLabel": "有应用发声时滚轮不播放提示音",
+    "quietWhenPlayingLabel": "有应用发声时调节后不播放提示音",
 
     "windowPolicy": "运行模式",
     "modes": {
@@ -500,9 +501,9 @@
     "nextFavoriteOutputEnable": "开启",
     "nextFavoriteOutputEnableTip": "将“输出设备 › 显示输出设备”设为“常用设备”",
     "shortcutUsed": "已用于“{title}”",
-    "wheelModifierMaster": "调总音量",
+    "wheelModifierMaster": "滚轮调节总音量",
     "wheelModifierMasterHelp": "按住设定的键并滚动滚轮，可在任意位置调节总音量，全屏时无需切回桌面\n[warn]不支持 Fn 键；以管理员身份运行的程序在前台时仍会收到滚轮[/]",
-    "wheelModifierApp": "调前台应用音量",
+    "wheelModifierApp": "滚轮调节前台应用音量",
     "wheelModifierAppHelp": "按住设定的键并滚动滚轮，仅调节前台应用的音量\n前台应用未发声时无效",
     "keyLeft": "左 {key}",
     "keyRight": "右 {key}",
@@ -525,8 +526,8 @@
     "mode": "模式",
     "modeHelp": "[b]整体增幅[/]放大除系统声音外的所有应用\n增幅器和音量减小只能有一项选择整体",
     "modes": {
-      "apps": "单应用增幅",
-      "overall": "整体增幅"
+      "apps": "单个应用",
+      "overall": "整体"
     },
     "overallBoost": "整体增幅",
     "boost": "增幅",
@@ -562,10 +563,6 @@
     "reduceEnable": "启用音量减小",
     "reduceEnableDescription": "将应用音量降低到音量条数值以下",
     "reduceModeHelp": "[b]整体减小[/]同时减小所有应用和系统声音\n增幅器和音量减小只能有一项选择整体",
-    "reduceModes": {
-      "apps": "单应用减小",
-      "overall": "整体减小"
-    },
     "overallReduce": "整体减小",
     "reduceLabel": "{name} 的音量减小",
     "reduceApps": "加入音量减小的应用",

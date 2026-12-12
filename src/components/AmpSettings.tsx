@@ -11,6 +11,7 @@ import { RichText } from "@/components/RichText";
 import { Ripple } from "@/components/Ripple";
 import {
   NumberInput,
+  NotchSlider,
   Select,
   type SelectOption,
   SettingRow,
@@ -29,11 +30,6 @@ import { type AmpKind, ampBoostMax, useSettingsStore } from "@/stores/settings";
 const MODES: SelectOption<AmpMode>[] = [
   { value: "apps", label: t.amp.modes.apps },
   { value: "overall", label: t.amp.modes.overall },
-];
-
-const REDUCE_MODES: SelectOption<AmpMode>[] = [
-  { value: "apps", label: t.amp.reduceModes.apps },
-  { value: "overall", label: t.amp.reduceModes.overall },
 ];
 
 const LIMITERS: SelectOption<LimiterMode>[] = [
@@ -359,7 +355,7 @@ export function AmpSettings({ only }: { only?: AmpKind }) {
                   isDefault={isDefault("ampMode")}
                   onReset={() => reset("ampMode")}
                 >
-                  <Select
+                  <NotchSlider
                     label={t.amp.mode}
                     value={s.ampMode}
                     options={MODES}
@@ -454,10 +450,10 @@ export function AmpSettings({ only }: { only?: AmpKind }) {
                   isDefault={isDefault("reduceMode")}
                   onReset={() => reset("reduceMode")}
                 >
-                  <Select
+                  <NotchSlider
                     label={t.amp.mode}
                     value={s.reduceMode}
-                    options={REDUCE_MODES}
+                    options={MODES}
                     onChange={(mode) => setMode("reduce", mode)}
                   />
                 </SettingRow>
