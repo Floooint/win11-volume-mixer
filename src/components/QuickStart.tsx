@@ -1,9 +1,5 @@
 import {
-  ALargeSmall,
   AppWindow,
-  ArrowDownToLine,
-  ArrowUpDown,
-  Bell,
   BookmarkPlus,
   Check,
   ChevronDown,
@@ -18,17 +14,9 @@ import {
   type LucideIcon,
   MoonStar,
   MousePointerClick,
-  PanelTop,
-  Monitor,
   Mouse,
   Pin,
-  Rows3,
-  Shapes,
-  SlidersVertical,
   Speaker,
-  SquareRoundCorner,
-  SunMoon,
-  Tag,
   Volume2,
   Wifi,
   X,
@@ -44,41 +32,29 @@ import { OverflowText } from "@/components/OverflowText";
 import { PresetSetting, presetName } from "@/components/PresetSetting";
 import { RichText } from "@/components/RichText";
 import { Ripple } from "@/components/Ripple";
+import { SettingRow, SettingsCard, SettingsGroup } from "@/components/SettingControls";
+import { AccentSetting, TrayColorSetting } from "@/components/SettingsPage";
 import {
-  NotchSlider,
-  NumberInput,
-  PresetSlider,
-  Select,
-  SettingRow,
-  SettingsCard,
-  SettingsGroup,
-  SubSettings,
-  Switch,
-} from "@/components/SettingControls";
-import {
-  AccentSetting,
+  AppCardSetting,
+  AppsReversedSetting,
   AutostartSetting,
   BackgroundMuteSetting,
-  CORNERS,
-  DENSITIES,
-  FONT_SCALE_PRESETS,
-  FONT_SCALE_RANGE,
-  MAX_WHEEL_STEP,
-  MIN_WHEEL_STEP,
-  PERCENT_STEP,
-  THEMES,
-  TRAY_STYLES,
-  TrayColorSetting,
+  CornersSetting,
+  DensitySetting,
+  FontScaleSetting,
+  MasterAtBottomSetting,
+  MasterCardSetting,
+  TaskbarWheelSetting,
+  ThemeSetting,
+  TitleBarCardSetting,
+  TrayStyleSetting,
   UpdateCheckSetting,
-  WHEEL_STEP_PRESETS,
+  WheelFeedbackSetting,
+  WheelOsdSetting,
+  WheelStepSetting,
   WidthSetting,
-} from "@/components/SettingsPage";
-import {
-  AppCardPreview,
-  MasterCardPreview,
-  SliderStylePreview,
-  TitleBarPreview,
-} from "@/components/SettingPreviews";
+} from "@/components/SharedSettings";
+import { SliderStylePreview } from "@/components/SettingPreviews";
 import { ShortcutSettings, shortcutCount, WheelModifierSettings } from "@/components/ShortcutSettings";
 import { STRETCH_Y_CLASS, useOverscrollBounce } from "@/lib/elastic";
 import { cn } from "@/lib/utils";
@@ -415,14 +391,7 @@ function StepContent({
           <Heading2 title={t.quickstart.welcome} lead={t.quickstart.trayLead} />
           <TrayStep />
           <SettingsGroup>
-            <SettingRow icon={SunMoon} title={t.settings.theme}>
-              <NotchSlider
-                label={t.settings.theme}
-                value={s.theme}
-                options={THEMES}
-                onChange={(theme) => save({ theme })}
-              />
-            </SettingRow>
+            <ThemeSetting />
             <AccentSetting
               value={s.accent}
               onChange={(accent) => save({ accent })}
@@ -430,14 +399,7 @@ function StepContent({
             />
           </SettingsGroup>
           <SettingsGroup label={t.settings.groups.trayIcon}>
-            <SettingRow icon={Shapes} title={t.settings.trayStyle}>
-              <Select
-                label={t.settings.trayStyleLabel}
-                value={s.trayStyle}
-                options={TRAY_STYLES}
-                onChange={(trayStyle) => save({ trayStyle })}
-              />
-            </SettingRow>
+            <TrayStyleSetting />
             <TrayColorSetting
               value={s.trayColor}
               onChange={(trayColor) => save({ trayColor })}
@@ -523,110 +485,16 @@ function StepContent({
             />
           </SettingsGroup>
           <SettingsGroup>
-            <SettingRow
-              icon={PanelTop}
-              title={t.settings.titleBarCard}
-              description={t.settings.titleBarCardDescription}
-              below={
-                <TitleBarPreview
-                  s={s}
-                  onChange={(patch) => {
-                    // 与设置页相同：隐藏后无法再取消定住，先恢复为自动隐藏。
-                    if (patch.showPinButton === false) void commands.setPinMode("normal");
-                    void save(patch);
-                  }}
-                />
-              }
-            />
-            <SettingRow
-              icon={Volume2}
-              title={t.settings.masterCard}
-              description={t.settings.masterCardDescription}
-              below={
-                <MasterCardPreview
-                  showTitle={s.showMasterTitle}
-                  outputRow={s.outputRow}
-                  hasFavorites={s.favoriteOutputs.length > 0}
-                  onChange={(patch) => void save(patch)}
-                  onOpenOutputs={onOpenOutputs}
-                />
-              }
-            />
-            <SettingRow
-              icon={Tag}
-              title={t.settings.appCard}
-              description={t.settings.appCardDescription}
-              below={
-                <AppCardPreview
-                  name={s.showAppNames}
-                  playing={s.showPlayingIcon}
-                  info={s.showAppInfo}
-                  onChange={(patch) => void save(patch)}
-                />
-              }
-            />
+            <TitleBarCardSetting />
+            <MasterCardSetting onOpenOutputs={onOpenOutputs} />
+            <AppCardSetting />
           </SettingsGroup>
           <MoreSettings>
-            <SettingRow icon={SquareRoundCorner} title={t.settings.corners} help={t.settings.cornersHelp}>
-              <NotchSlider
-                label={t.settings.corners}
-                value={s.corners}
-                options={CORNERS}
-                onChange={(corners) => save({ corners })}
-              />
-            </SettingRow>
-            <SettingRow
-              icon={ALargeSmall}
-              title={t.settings.fontScale}
-              help={t.settings.fontScaleHelp}
-              below={
-                <PresetSlider
-                  label={t.settings.fontScale}
-                  value={s.fontScale}
-                  presets={FONT_SCALE_PRESETS}
-                  onChange={(fontScale) => fontScale !== null && save({ fontScale })}
-                />
-              }
-            >
-              <span className="flex items-center gap-1.5">
-                <NumberInput
-                  label={fmt(t.settings.sizeInput, {
-                    title: t.settings.fontScale,
-                    min: FONT_SCALE_RANGE[0],
-                    max: FONT_SCALE_RANGE[1],
-                    unit: "%",
-                  })}
-                  value={s.fontScale}
-                  min={FONT_SCALE_RANGE[0]}
-                  max={FONT_SCALE_RANGE[1]}
-                  step={PERCENT_STEP}
-                  onCommit={(fontScale) => fontScale !== null && save({ fontScale })}
-                />
-                %
-              </span>
-            </SettingRow>
-            <SettingRow icon={Rows3} title={t.settings.density} help={t.settings.densityHelp}>
-              <NotchSlider
-                label={t.settings.density}
-                value={s.density}
-                options={DENSITIES}
-                onChange={(density) => save({ density })}
-              />
-            </SettingRow>
-            <SettingRow icon={ArrowDownToLine} title={t.settings.masterAtBottom}>
-              <Switch
-                label={t.settings.masterAtBottom}
-                checked={s.masterAtBottom}
-                onChange={(masterAtBottom) => save({ masterAtBottom })}
-              />
-            </SettingRow>
-            <SettingRow icon={ArrowUpDown} title={t.settings.appsReversed} help={t.settings.appsReversedHelp}>
-              <Switch
-                label={t.settings.appsReversed}
-                checked={s.appsReversed}
-                onChange={(appsReversed) => save({ appsReversed })}
-              />
-            </SettingRow>
+            <CornersSetting />
+            <FontScaleSetting />
+            <DensitySetting />
+            <MasterAtBottomSetting />
+            <AppsReversedSetting />
           </MoreSettings>
         </>
       );
@@ -643,74 +511,11 @@ function StepContent({
         <>
           <Heading2 title={t.quickstart.pick.wheel} lead={t.quickstart.wheelLead} />
           <SettingsGroup>
-            <SettingRow
-              icon={Mouse}
-              title={t.settings.taskbarWheel}
-              description={t.settings.taskbarWheelDescription}
-              help={t.settings.taskbarWheelHelp}
-            >
-              <Switch
-                label={t.settings.taskbarWheel}
-                checked={s.taskbarWheel}
-                onChange={(taskbarWheel) => save({ taskbarWheel })}
-              />
-            </SettingRow>
-            <SettingRow
-              icon={SlidersVertical}
-              title={t.settings.wheelStep}
-              below={
-                <PresetSlider
-                  label={t.settings.wheelStepLabel}
-                  value={s.wheelStep}
-                  presets={WHEEL_STEP_PRESETS}
-                  onChange={(wheelStep) => wheelStep !== null && save({ wheelStep })}
-                />
-              }
-            >
-              <span className="flex items-center gap-1.5">
-                <NumberInput
-                  label={t.settings.wheelStepLabel}
-                  value={s.wheelStep}
-                  min={MIN_WHEEL_STEP}
-                  max={MAX_WHEEL_STEP}
-                  step={1}
-                  onCommit={(wheelStep) => wheelStep !== null && save({ wheelStep })}
-                />
-                %
-              </span>
-            </SettingRow>
-            <SettingRow icon={Monitor} title={t.settings.wheelOsd} help={t.settings.wheelOsdHelp}>
-              <Switch
-                label={t.settings.wheelOsd}
-                checked={s.wheelOsd}
-                onChange={(wheelOsd) => save({ wheelOsd })}
-              />
-            </SettingRow>
+            <TaskbarWheelSetting />
+            <WheelStepSetting />
+            <WheelOsdSetting />
             {/* 与设置页“常规 › 滚轮和快捷键”相同：开启提示音后展开子设置。 */}
-            <SettingRow
-              icon={Bell}
-              title={t.settings.wheelFeedback}
-              subOpen={s.wheelFeedback}
-              sub={
-                <SubSettings>
-                  <SettingRow title={t.settings.quietWhenPlaying}>
-                    <Switch
-                      label={t.settings.quietWhenPlayingLabel}
-                      checked={s.wheelFeedbackQuietWhenPlaying}
-                      onChange={(wheelFeedbackQuietWhenPlaying) =>
-                        save({ wheelFeedbackQuietWhenPlaying })
-                      }
-                    />
-                  </SettingRow>
-                </SubSettings>
-              }
-            >
-              <Switch
-                label={t.settings.wheelFeedback}
-                checked={s.wheelFeedback}
-                onChange={(wheelFeedback) => save({ wheelFeedback })}
-              />
-            </SettingRow>
+            <WheelFeedbackSetting />
           </SettingsGroup>
           <SettingsGroup label={t.settings.groups.wheelModifier}>
             <WheelModifierSettings />
