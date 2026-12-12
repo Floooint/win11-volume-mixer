@@ -71,6 +71,7 @@ export function AppsSettings() {
   const hideApp = useSettingsStore((s) => s.hideApp);
   const unhideApp = useSettingsStore((s) => s.unhideApp);
   const renameApp = useSettingsStore((s) => s.renameApp);
+  const clearHistory = useSettingsStore((s) => s.clearHistory);
   const [filter, setFilter] = useState<Filter>("all");
   const [query, setQuery] = useState("");
   /** 正在重命名的应用，以及开始重命名时它在列表中的位置。 */
@@ -169,17 +170,7 @@ export function AppsSettings() {
     shown.splice(Math.min(renaming.index, shown.length), 0, current);
   }
 
-  const clear = async () => {
-    const saved = useSettingsStore.getState().settings?.seenApps ?? [];
-    const result = await commands.clearAppHistory();
-    setError(result.status === "error" ? result.error.message : null);
-    if (result.status === "ok") {
-      useUndoStore.getState().show(t.undo.appHistoryCleared, async () => {
-        const restored = await commands.restoreHistory(saved, []);
-        if (restored.status === "error") setError(restored.error.message);
-      });
-    }
-  };
+  const clear = () => clearHistory("apps", setError);
 
   return (
     <div ref={rootRef} className="mt-1.5 flex flex-col gap-2">

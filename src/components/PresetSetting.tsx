@@ -1,5 +1,5 @@
 import { WandSparkles } from "lucide-react";
-import { commands, type Settings_Serialize as Settings } from "@/bindings";
+import type { Settings_Serialize as Settings } from "@/bindings";
 import { Ripple } from "@/components/Ripple";
 import { SettingRow, SettingsGroup } from "@/components/SettingControls";
 import { cn } from "@/lib/utils";
@@ -151,11 +151,6 @@ export function PresetSetting() {
   const save = useSettingsStore((s) => s.save);
   if (!settings) return null;
 
-  const apply = (values: Preset) => {
-    // 与设置页相同：隐藏后无法再取消定住，先恢复为自动隐藏。
-    if (!values.showPinButton) void commands.setPinMode("normal");
-    void save(values);
-  };
 
   return (
     <SettingsGroup>
@@ -172,7 +167,7 @@ export function PresetSetting() {
                   key={label}
                   type="button"
                   aria-pressed={on}
-                  onClick={() => apply(values)}
+                  onClick={() => void save(values)}
                   className={cn(
                     "relative isolate flex flex-col items-start gap-0.5 rounded-lg border px-3 py-2 text-left motion-safe:transition-colors",
                     "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",

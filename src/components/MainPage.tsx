@@ -86,7 +86,7 @@ function usePinMode(showPinButton: boolean) {
   const [mode, setMode] = useState<PinMode>("normal");
   /** 设置窗口打开着：这期间窗口不会自动隐藏且置顶，按钮显示为定住并置顶，关闭设置后恢复。 */
   const [settingsOpen, setSettingsOpen] = useState(false);
-  // 隐藏图钉时设置页把后端恢复为正常，这里的状态不会跟着变；重新显示时再读一次。
+  // 隐藏图钉时保存设置会把后端恢复为正常，这里的状态不会跟着变；重新显示时再读一次。
   useEffect(() => {
     if (showPinButton) commands.getPinMode().then(setMode);
   }, [showPinButton]);

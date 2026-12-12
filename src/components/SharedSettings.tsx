@@ -392,11 +392,7 @@ export function TitleBarCardSetting() {
       below={
         <TitleBarPreview
           s={s}
-          onChange={(patch) => {
-            // 隐藏后无法再取消定住，先恢复为自动隐藏。
-            if (patch.showPinButton === false) void commands.setPinMode("normal");
-            void save(patch);
-          }}
+          onChange={(patch) => void save(patch)}
         />
       }
     />

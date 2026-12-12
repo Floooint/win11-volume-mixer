@@ -25,7 +25,10 @@ type SettingsState = {
   defaults: Settings | null;
   error: string | null;
   load: () => Promise<void>;
-  /** 保存设置，返回是否成功。先更新界面，失败时改用后端保存的设置并显示错误。 */
+  /**
+   * 保存设置，返回是否成功。先更新界面，失败时改用后端保存的设置并显示错误。
+   * 隐藏图钉时同时把窗口恢复为自动隐藏。
+   */
   save: (patch: Partial<Settings>) => Promise<boolean>;
   /** 只更新界面、不写入设置文件，如拖动取色器时预览颜色；松手后再 `save`。 */
   preview: (patch: Partial<Settings>) => void;
@@ -88,6 +91,11 @@ type SettingsState = {
   /** 加入 / 移出后台静音，新加入的切到后台时静音。 */
   addBackgroundApp: (app: SavedApp) => Promise<void>;
   removeBackgroundApp: (appId: string) => Promise<void>;
+  /**
+   * 清空应用记录（`apps`）或输出设备记录（`outputs`），成功后给撤销提示。清空的结果经 `onError` 报告
+   * （成功为 `null`），撤销失败时也报告。
+   */
+  clearHistory: (kind: "apps" | "outputs", onError: (message: string | null) => void) => Promise<void>;
 };
 
 /** 增幅器（`boost`）或音量减小（`reduce`）。 */
@@ -196,6 +204,8 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   save: async (patch) => {
     const previous = get().settings;
     if (!previous) return false;
+    // 隐藏图钉后无法再取消定住，先恢复为自动隐藏（标题栏示例、预设都可能隐藏图钉）。
+    if (patch.showPinButton === false) void commands.setPinMode("normal");
     const next = { ...previous, ...patch };
     set({ settings: next });
     const result = await commands.setSettings(next);
@@ -449,6 +459,19 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   removeBackgroundApp: async (appId) => {
     const s = get().settings;
     if (s) await get().save({ backgroundApps: without(s.backgroundApps, appId) });
+  },
+  clearHistory: async (kind, onError) => {
+    const s = get().settings;
+    const seenApps = kind === "apps" ? (s?.seenApps ?? []) : [];
+    const seenOutputs = kind === "outputs" ? (s?.seenOutputs ?? []) : [];
+    const result = await (kind === "apps" ? commands.clearAppHistory() : commands.clearOutputHistory());
+    onError(result.status === "error" ? result.error.message : null);
+    if (result.status !== "ok") return;
+    const message = kind === "apps" ? t.undo.appHistoryCleared : t.undo.outputHistoryCleared;
+    useUndoStore.getState().show(message, async () => {
+      const restored = await commands.restoreHistory(seenApps, seenOutputs);
+      if (restored.status === "error") onError(restored.error.message);
+    });
   },
   syncGroupMembers: async (volumes) => {
     const s = get().settings;

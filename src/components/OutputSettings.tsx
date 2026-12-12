@@ -1,12 +1,11 @@
 import { Ellipsis, Eye, EyeOff, GripVertical, Pencil, Star, Zap } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import {
-  commands,
-  type DeviceIcon,
-  type FavoriteOutput,
-  type OutputButtonStyle,
-  type OutputKind,
-  type OutputRow,
+import type {
+  DeviceIcon,
+  FavoriteOutput,
+  OutputButtonStyle,
+  OutputKind,
+  OutputRow,
 } from "@/bindings";
 import { Expand } from "@/components/Expand";
 import { IconButton } from "@/components/IconButton";
@@ -27,7 +26,6 @@ import { formatLastSeen } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { useAudioStore } from "@/stores/audio";
 import { MAX_FAVORITE_OUTPUTS, useSettingsStore } from "@/stores/settings";
-import { useUndoStore } from "@/stores/undo";
 import { fmt, t } from "@/lib/strings";
 
 /** 与后端 `config::MAX_ALIAS_CHARS` 一致。 */
@@ -301,17 +299,7 @@ function DeviceList() {
   const [renaming, setRenaming] = useState<string | null>(null);
   const [choosingIcon, setChoosingIcon] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const clearHistory = async () => {
-    const saved = useSettingsStore.getState().settings?.seenOutputs ?? [];
-    const result = await commands.clearOutputHistory();
-    setError(result.status === "error" ? result.error.message : null);
-    if (result.status === "ok") {
-      useUndoStore.getState().show(t.undo.outputHistoryCleared, async () => {
-        const restored = await commands.restoreHistory([], saved);
-        if (restored.status === "error") setError(restored.error.message);
-      });
-    }
-  };
+  const clearHistory = useSettingsStore((s) => s.clearHistory);
   const savedOrder = settings?.favoriteOutputs.map((f) => f.id) ?? [];
   const drag = useFavoriteDrag(savedOrder, (order) => void reorderFavorites(order));
   if (!settings) return null;
@@ -496,7 +484,7 @@ function DeviceList() {
         {settings.seenOutputs.some((o) => !outputs.some((c) => c.id === o.id)) && (
           <button
             type="button"
-            onClick={() => void clearHistory()}
+            onClick={() => void clearHistory("outputs", setError)}
             className="relative isolate shrink-0 rounded-md px-1.5 py-0.5 text-xs text-primary hover:bg-accent"
           >
             <Ripple />
