@@ -1,4 +1,4 @@
-//! 系统托盘：左键显示 / 隐藏窗口，右键菜单打开、静音、切换输出设备、打开 Windows 音量合成器和
+//! 系统托盘：左键显示 / 隐藏窗口，右键菜单打开、静音、麦克风静音、切换输出设备、打开 Windows 音量合成器和
 //! 声音设置或退出，中键切换静音，
 //! 滚轮调节系统音量（可设置为在整个任务栏上响应滚轮）。
 //! 图标随系统音量和静音状态变化；样式和颜色可在设置中选择，颜色默认跟随任务栏深浅色。
@@ -27,6 +27,7 @@ const TRAY_ID: &str = "main";
 const MENU_OPEN: &str = "open";
 const MENU_SETTINGS: &str = "settings";
 const MENU_MUTE: &str = "mute";
+const MENU_MIC: &str = "mic";
 const MENU_VOLUME_MIXER: &str = "volume-mixer";
 const MENU_SOUND_SETTINGS: &str = "sound-settings";
 const MENU_SOUND_CONTROL_PANEL: &str = "sound-control-panel";
@@ -51,6 +52,12 @@ struct Inner {
     mute_item: Option<CheckMenuItem<tauri::Wry>>,
     /// “静音”当前的（可用、勾选）状态，相同时不更新。
     mute_state: Option<(bool, bool)>,
+    /// 音频线程推送的麦克风状态（见 `Update::MicStatus`），外层 `None` 表示还没收到过。
+    mic: Option<Option<bool>>,
+    /// 右键菜单中的“麦克风静音”。
+    mic_item: Option<CheckMenuItem<tauri::Wry>>,
+    /// “麦克风静音”当前的（可用、勾选）状态，相同时不更新。
+    mic_state: Option<(bool, bool)>,
     /// 音频线程推送的输出设备列表。
     outputs: Vec<OutputDevice>,
     /// 右键菜单中的“输出设备”子菜单。
@@ -65,6 +72,15 @@ pub fn create(app: &App) -> tauri::Result<()> {
         app,
         MENU_MUTE,
         &crate::strings::t().common.mute,
+        false,
+        false,
+        None::<&str>,
+    )?;
+    // 勾选状态在 `refresh` 中按麦克风是否全部静音同步；没有麦克风时不可用。
+    let mic = CheckMenuItem::with_id(
+        app,
+        MENU_MIC,
+        &crate::strings::t().tray.mic_mute,
         false,
         false,
         None::<&str>,
@@ -89,6 +105,7 @@ pub fn create(app: &App) -> tauri::Result<()> {
                 None::<&str>,
             )?,
             &mute,
+            &mic,
             &outputs,
             // 与任务栏音量图标右键菜单中的两项相同，打开 Windows 设置。
             &MenuItem::with_id(
@@ -125,6 +142,7 @@ pub fn create(app: &App) -> tauri::Result<()> {
     )?;
     if let Ok(mut inner) = app.state::<TrayState>().0.lock() {
         inner.mute_item = Some(mute);
+        inner.mic_item = Some(mic);
         inner.outputs_menu = Some(outputs);
     }
 
@@ -146,6 +164,14 @@ pub fn create(app: &App) -> tauri::Result<()> {
                 // 点击时菜单项会自己切换勾选；清掉记录并刷新，按实际静音状态重新同步（切换失败时也不会错）。
                 if let Ok(mut inner) = app.state::<TrayState>().0.lock() {
                     inner.mute_state = None;
+                }
+                schedule_refresh(app);
+            }
+            MENU_MIC => {
+                toggle_mic(app, false);
+                // 同“静音”：按实际状态重新同步。
+                if let Ok(mut inner) = app.state::<TrayState>().0.lock() {
+                    inner.mic_state = None;
                 }
                 schedule_refresh(app);
             }
@@ -279,6 +305,30 @@ pub fn show_outputs(app: &AppHandle, outputs: Vec<OutputDevice>) {
     schedule_refresh(app);
 }
 
+/// 记录新的麦克风状态并更新托盘菜单。可在任意线程调用（同 [`show_status`]）。
+pub fn show_mic(app: &AppHandle, muted: Option<bool>) {
+    if let Some(state) = app.try_state::<TrayState>()
+        && let Ok(mut inner) = state.0.lock()
+    {
+        inner.mic = Some(muted);
+    }
+    schedule_refresh(app);
+}
+
+/// 切换麦克风静音（托盘菜单、快捷键）。`sound`：切换后播放提示音（快捷键用，Windows 没有麦克风静音浮层）。
+pub fn toggle_mic(app: &AppHandle, sound: bool) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let result = app
+            .state::<AudioService>()
+            .request(Command::ToggleMicMute)
+            .await;
+        if sound && let Ok(Some(muted)) = result {
+            crate::feedback::play_mic(muted);
+        }
+    });
+}
+
 /// 音频线程最近一次推送的输出设备列表（快捷键切换常用设备时使用）。
 pub fn outputs(app: &AppHandle) -> Vec<OutputDevice> {
     app.try_state::<TrayState>()
@@ -299,6 +349,18 @@ fn refresh(app: &AppHandle) {
     let Ok(mut inner) = state.0.lock() else {
         return;
     };
+
+    if let Some(mic) = inner.mic {
+        let mic_state = (mic.is_some(), mic == Some(true));
+        if inner.mic_state != Some(mic_state)
+            && let Some(item) = &inner.mic_item
+        {
+            let _ = item.set_enabled(mic_state.0);
+            let _ = item.set_checked(mic_state.1);
+            inner.mic_state = Some(mic_state);
+        }
+    }
+
     let Some(status) = inner.status.clone() else {
         return;
     };

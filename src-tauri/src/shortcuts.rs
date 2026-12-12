@@ -1,4 +1,5 @@
-//! 全局快捷键：打开 / 收起窗口、打开设置页、切换到下一个常用输出设备、增减系统音量、切换静音。
+//! 全局快捷键：打开 / 收起窗口、打开设置页、切换到下一个常用输出设备、增减系统音量、切换静音、
+//! 切换麦克风静音。
 //!
 //! 直接用 `RegisterHotKey`，由主线程上的消息专用窗口接收 `WM_HOTKEY`（与 `tray/wheel.rs` 相同的做法），
 //! 不引入插件。快捷键保存在设置中（格式如 `Ctrl+Alt+V`），保存设置后重新注册；
@@ -37,16 +38,18 @@ pub enum ShortcutAction {
     VolumeUp,
     VolumeDown,
     ToggleMute,
+    ToggleMic,
 }
 
 impl ShortcutAction {
-    const ALL: [Self; 6] = [
+    const ALL: [Self; 7] = [
         Self::ToggleWindow,
         Self::OpenSettings,
         Self::NextOutput,
         Self::VolumeUp,
         Self::VolumeDown,
         Self::ToggleMute,
+        Self::ToggleMic,
     ];
 
     /// 按住不放时连续触发。
@@ -75,6 +78,7 @@ impl ShortcutAction {
             Self::VolumeUp => settings.shortcut_volume_up.as_deref(),
             Self::VolumeDown => settings.shortcut_volume_down.as_deref(),
             Self::ToggleMute => settings.shortcut_toggle_mute.as_deref(),
+            Self::ToggleMic => settings.shortcut_toggle_mic.as_deref(),
         }
     }
 }
@@ -282,6 +286,7 @@ fn run(app: &AppHandle, action: ShortcutAction) {
         ShortcutAction::VolumeUp => crate::tray::adjust_master(app, 1, true),
         ShortcutAction::VolumeDown => crate::tray::adjust_master(app, -1, true),
         ShortcutAction::ToggleMute => crate::tray::toggle_mute(app),
+        ShortcutAction::ToggleMic => crate::tray::toggle_mic(app, true),
         ShortcutAction::NextOutput => {
             let favorites: Vec<String> = app
                 .state::<Config>()

@@ -203,6 +203,7 @@ pub fn run() {
             app.manage(AudioService::start(amp, move |update| match update {
                 Update::MasterStatus(status) => tray::show_status(&handle, status),
                 Update::TrayOutputs(outputs) => tray::show_outputs(&handle, outputs),
+                Update::MicStatus(muted) => tray::show_mic(&handle, muted),
                 update => {
                     app_history::observe(&handle, &update);
                     events::emit(&handle, update);

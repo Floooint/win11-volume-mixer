@@ -726,6 +726,8 @@ export type Settings_Deserialize = {
 	shortcutVolumeUp?: string | null,
 	shortcutVolumeDown?: string | null,
 	shortcutToggleMute?: string | null,
+	/**  切换麦克风静音（默认录音设备和默认通信设备一起切，见 `audio/mic.rs`）。 */
+	shortcutToggleMic?: string | null,
 	/**
 	 *  按住这组键滚动滚轮，在任何位置调总音量 / 前台应用的音量（见 `tray/wheel_block.rs`）。
 	 *  格式如 `LCtrl+LAlt`、`CapsLock`，区分左右，最多 4 个键；`None` 表示未设置。两项不能相同。
@@ -926,6 +928,8 @@ export type Settings_Serialize = {
 	shortcutVolumeUp: string | null,
 	shortcutVolumeDown: string | null,
 	shortcutToggleMute: string | null,
+	/**  切换麦克风静音（默认录音设备和默认通信设备一起切，见 `audio/mic.rs`）。 */
+	shortcutToggleMic: string | null,
 	/**
 	 *  按住这组键滚动滚轮，在任何位置调总音量 / 前台应用的音量（见 `tray/wheel_block.rs`）。
 	 *  格式如 `LCtrl+LAlt`、`CapsLock`，区分左右，最多 4 个键；`None` 表示未设置。两项不能相同。
@@ -973,7 +977,7 @@ export type Settings_Serialize = {
 };
 
 /**  快捷键对应的操作。 */
-export type ShortcutAction = "toggleWindow" | "openSettings" | "nextOutput" | "volumeUp" | "volumeDown" | "toggleMute";
+export type ShortcutAction = "toggleWindow" | "openSettings" | "nextOutput" | "volumeUp" | "volumeDown" | "toggleMute" | "toggleMic";
 
 /**  某个快捷键没能注册的原因。 */
 export type ShortcutError = {

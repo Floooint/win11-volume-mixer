@@ -77,7 +77,8 @@
     "open": "打开",
     "quit": "退出",
     "tooltip": "{name}：{volume}%",
-    "tooltipMuted": "{name}：已静音"
+    "tooltipMuted": "{name}：已静音",
+    "micMute": "麦克风静音"
   },
 
   "errors": {
@@ -492,6 +493,7 @@
     "volumeUp": "增大总音量",
     "volumeDown": "减小总音量",
     "toggleMute": "静音 / 取消静音",
+    "toggleMic": "麦克风静音 / 取消静音 [badge]Beta[/]",
     "volumeShortcutHelp": "按住可连续调节",
     "nextFavoriteOutputSettings":"前往“输出设备”页设置",
     "nextFavoriteOutputNoFavorites": "暂无常用设备，前往“输出设备”页添加",

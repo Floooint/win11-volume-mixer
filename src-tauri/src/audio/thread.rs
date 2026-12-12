@@ -23,6 +23,7 @@ use super::background::{self, Factor};
 use super::boost::{self, AmpConfig, Ducked, Effect};
 use super::device::{self as device, Device, DeviceNotifier, SessionSource};
 use super::fade::{self, Fade};
+use super::mic::Mics;
 use super::outputs;
 use super::session::{self, TrackedSession};
 use super::types::{AudioSnapshot, DeviceInfo, OutputDevice, OutputRole, SessionInfo, VolumeState};
@@ -166,6 +167,9 @@ struct State {
     foreground_apps: HashSet<String>,
     /// 后台静音名单里正在运行的应用（和刚移出名单、还在恢复的）的后台系数。
     background: HashMap<String, Factor>,
+    mics: Mics,
+    /// 最近一次推送给托盘的麦克风状态；外层 `None` 表示尚未推送过。
+    reported_mic: Option<Option<bool>>,
 }
 
 /// 渐变的对象。组音量按组内应用分别渐变。
@@ -224,6 +228,8 @@ impl State {
             foreground: crate::foreground::foreground_pid().filter(|&p| p != std::process::id()),
             foreground_apps: HashSet::new(),
             background: HashMap::new(),
+            mics: Mics::default(),
+            reported_mic: None,
         };
         // 打开设备失败时按“没有设备”继续运行，之后设备变化时会重试；
         // 若直接返回错误，音频线程会退出，程序只能重启才能恢复。
@@ -236,6 +242,7 @@ impl State {
         // 已连接的设备，否则它们要等到下一次变化才会被记下。此时还没有窗口，前端收不到也不需要。
         (state.emit)(Update::Snapshot(state.last.clone()));
         state.report_master();
+        state.reopen_mics();
         Ok(state)
     }
 
@@ -371,6 +378,8 @@ impl State {
                 self.sync_amp(false);
                 self.mark_dirty(false);
             }
+            Msg::MicChanged => self.report_mic(),
+            Msg::MicsChanged => self.reopen_mics(),
         }
         true
     }
@@ -561,6 +570,11 @@ impl State {
                     self.mark_dirty(false);
                 }
             }
+            Command::ToggleMicMute(reply) => {
+                let result = self.mics.toggle().map_err(AppError::from);
+                self.report_mic();
+                let _ = reply.send(result);
+            }
             Command::Shutdown => unreachable!("在 handle 中处理"),
         }
     }
@@ -638,6 +652,23 @@ impl State {
         if self.reported_master.as_ref() != Some(&status) {
             self.reported_master = Some(status.clone());
             (self.emit)(Update::MasterStatus(status));
+        }
+    }
+
+    /// 重新打开默认录音设备并推送状态。
+    fn reopen_mics(&mut self) {
+        // 先释放旧的，注销回调。
+        self.mics = Mics::default();
+        self.mics = Mics::open(&self.enumerator, &self.tx);
+        self.report_mic();
+    }
+
+    /// 麦克风静音状态有变化时推送给托盘。
+    fn report_mic(&mut self) {
+        let muted = self.mics.muted();
+        if self.reported_mic != Some(muted) {
+            self.reported_mic = Some(muted);
+            (self.emit)(Update::MicStatus(muted));
         }
     }
 

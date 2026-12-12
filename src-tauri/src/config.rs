@@ -605,6 +605,8 @@ pub struct Settings {
     pub shortcut_volume_up: Option<String>,
     pub shortcut_volume_down: Option<String>,
     pub shortcut_toggle_mute: Option<String>,
+    /// 切换麦克风静音（默认录音设备和默认通信设备一起切，见 `audio/mic.rs`）。
+    pub shortcut_toggle_mic: Option<String>,
     /// 按住这组键滚动滚轮，在任何位置调总音量 / 前台应用的音量（见 `tray/wheel_block.rs`）。
     /// 格式如 `LCtrl+LAlt`、`CapsLock`，区分左右，最多 4 个键；`None` 表示未设置。两项不能相同。
     pub wheel_modifier_master: Option<String>,
@@ -724,6 +726,7 @@ impl Default for Settings {
             shortcut_volume_up: None,
             shortcut_volume_down: None,
             shortcut_toggle_mute: None,
+            shortcut_toggle_mic: None,
             wheel_modifier_master: None,
             wheel_modifier_app: None,
             update_check: true,
@@ -798,6 +801,7 @@ impl Settings {
             &mut self.shortcut_volume_up,
             &mut self.shortcut_volume_down,
             &mut self.shortcut_toggle_mute,
+            &mut self.shortcut_toggle_mic,
         ] {
             *shortcut = shortcut
                 .take()
@@ -1517,6 +1521,7 @@ mod tests {
             shortcut_volume_up: None,
             shortcut_volume_down: None,
             shortcut_toggle_mute: Some("Ctrl+Alt+M".into()),
+            shortcut_toggle_mic: Some("Ctrl+Alt+K".into()),
             wheel_modifier_master: Some("LCtrl+LAlt".into()),
             wheel_modifier_app: None,
             update_check: false,
@@ -1554,7 +1559,7 @@ mod tests {
         };
         assert_eq!(
             serde_json::to_string(&settings).unwrap(),
-            r##"{"windowPolicy":"smart","smartReleaseSeconds":60,"prewarmOnHover":false,"prewarmDelayMs":300,"loadTimeoutSeconds":5,"volumeFeedback":false,"unmuteOnVolumeChange":false,"volumeFade":true,"volumeFadeMs":400,"animationFps":120,"popupDirection":"fromTop","popupStyle":"slideFromEdge","popupSpeed":"slow","popupGuard":false,"windowWidth":400,"windowMinHeightPercent":30,"windowMaxHeightPercent":60,"masterAtBottom":true,"appsReversed":true,"showTitle":true,"showPinButton":true,"showGroupButton":false,"showSceneButton":true,"showSettingsButton":false,"showAppNames":true,"showPlayingIcon":false,"showAppInfo":false,"showMasterTitle":false,"panelDrag":"always","hardwareAcceleration":true,"theme":"dark","accent":"#744DA9","font":"system","corners":"round","fontScale":110,"density":"compact","sliderStyle":"capsule","sliderTrack":"thick","sliderFollowCorners":false,"sliderPressMorph":false,"bounce":false,"motion":"reduced","textOverflow":"ellipsis","pinnedApps":[],"hiddenApps":[],"groups":[],"appAliases":[],"scenes":[],"hiddenOutputs":[],"outputAliases":[],"trayStyle":"number","taskbarWheel":true,"wheelStep":4,"wheelFeedback":false,"wheelFeedbackQuietWhenPlaying":true,"wheelOsd":true,"trayColor":"#FFFFFF","autostartPrompt":false,"autostart":true,"quickstartDone":true,"outputRow":"favorites","favoriteOutputs":[{"id":"dev","name":"耳机","icon":"headset"}],"outputButtonStyle":"compact","outputButtonName":true,"outputButtonIcon":false,"outputMoreButton":true,"shortcutToggleWindow":"Ctrl+Alt+V","shortcutOpenSettings":null,"shortcutNextOutput":null,"shortcutVolumeUp":null,"shortcutVolumeDown":null,"shortcutToggleMute":"Ctrl+Alt+M","wheelModifierMaster":"LCtrl+LAlt","wheelModifierApp":null,"updateCheck":false,"updateLastCheck":1700000000000.0,"updateLatest":"0.6.0","recordAppHistory":false,"seenApps":[],"seenOutputs":[],"ampEnabled":true,"ampMode":"overall","ampApps":[{"appId":"music","name":"Music","boost":250}],"ampOverallBoost":300,"ampAllowExtended":false,"ampLimiter":"soft","ampDuckPercent":3,"reduceEnabled":true,"reduceMode":"apps","reduceApps":[{"appId":"chat","name":"Chat","percent":40}],"reduceOverallPercent":100,"backgroundMute":true,"backgroundApps":[{"appId":"game","name":"Game","action":"lower"}],"backgroundLowerPercent":70}"##
+            r##"{"windowPolicy":"smart","smartReleaseSeconds":60,"prewarmOnHover":false,"prewarmDelayMs":300,"loadTimeoutSeconds":5,"volumeFeedback":false,"unmuteOnVolumeChange":false,"volumeFade":true,"volumeFadeMs":400,"animationFps":120,"popupDirection":"fromTop","popupStyle":"slideFromEdge","popupSpeed":"slow","popupGuard":false,"windowWidth":400,"windowMinHeightPercent":30,"windowMaxHeightPercent":60,"masterAtBottom":true,"appsReversed":true,"showTitle":true,"showPinButton":true,"showGroupButton":false,"showSceneButton":true,"showSettingsButton":false,"showAppNames":true,"showPlayingIcon":false,"showAppInfo":false,"showMasterTitle":false,"panelDrag":"always","hardwareAcceleration":true,"theme":"dark","accent":"#744DA9","font":"system","corners":"round","fontScale":110,"density":"compact","sliderStyle":"capsule","sliderTrack":"thick","sliderFollowCorners":false,"sliderPressMorph":false,"bounce":false,"motion":"reduced","textOverflow":"ellipsis","pinnedApps":[],"hiddenApps":[],"groups":[],"appAliases":[],"scenes":[],"hiddenOutputs":[],"outputAliases":[],"trayStyle":"number","taskbarWheel":true,"wheelStep":4,"wheelFeedback":false,"wheelFeedbackQuietWhenPlaying":true,"wheelOsd":true,"trayColor":"#FFFFFF","autostartPrompt":false,"autostart":true,"quickstartDone":true,"outputRow":"favorites","favoriteOutputs":[{"id":"dev","name":"耳机","icon":"headset"}],"outputButtonStyle":"compact","outputButtonName":true,"outputButtonIcon":false,"outputMoreButton":true,"shortcutToggleWindow":"Ctrl+Alt+V","shortcutOpenSettings":null,"shortcutNextOutput":null,"shortcutVolumeUp":null,"shortcutVolumeDown":null,"shortcutToggleMute":"Ctrl+Alt+M","shortcutToggleMic":"Ctrl+Alt+K","wheelModifierMaster":"LCtrl+LAlt","wheelModifierApp":null,"updateCheck":false,"updateLastCheck":1700000000000.0,"updateLatest":"0.6.0","recordAppHistory":false,"seenApps":[],"seenOutputs":[],"ampEnabled":true,"ampMode":"overall","ampApps":[{"appId":"music","name":"Music","boost":250}],"ampOverallBoost":300,"ampAllowExtended":false,"ampLimiter":"soft","ampDuckPercent":3,"reduceEnabled":true,"reduceMode":"apps","reduceApps":[{"appId":"chat","name":"Chat","percent":40}],"reduceOverallPercent":100,"backgroundMute":true,"backgroundApps":[{"appId":"game","name":"Game","action":"lower"}],"backgroundLowerPercent":70}"##
         );
     }
 

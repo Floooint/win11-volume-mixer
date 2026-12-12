@@ -68,6 +68,7 @@ pub struct Tray {
     pub quit: String,
     pub tooltip: String,
     pub tooltip_muted: String,
+    pub mic_mute: String,
 }
 
 #[derive(Deserialize)]

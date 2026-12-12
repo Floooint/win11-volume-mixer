@@ -9,6 +9,7 @@ mod boost;
 mod device;
 mod fade;
 mod limiter;
+mod mic;
 mod outputs;
 mod session;
 mod thread;
@@ -50,6 +51,8 @@ pub enum Update {
     MasterStatus(Option<MasterStatus>),
     /// 输出设备列表，供托盘菜单使用。有变化时推送，包括启动后的第一次读取。
     TrayOutputs(Vec<OutputDevice>),
+    /// 麦克风是否全部静音，供托盘菜单使用；没有麦克风时为 `None`。有变化时推送。
+    MicStatus(Option<bool>),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -95,6 +98,8 @@ pub enum Command {
     /// 前台窗口换了，参数为它所属的进程（见 `crate::foreground`），后台静音据此判断哪些应用在后台。
     /// 本程序自己的窗口、桌面和任务栏等系统界面不发。前台应用的窗口最小化时为 `None`。
     SetForeground(Option<u32>),
+    /// 切换麦克风静音（见 `mic::Mics::toggle`），返回切换后的状态，没有麦克风时为 `None`。
+    ToggleMicMute(Reply<Option<bool>>),
     Shutdown,
 }
 
@@ -127,6 +132,10 @@ pub enum Msg {
     },
     /// 放大线程出错退出（不是被要求停止）。
     EngineStopped,
+    /// 麦克风静音或音量变化。
+    MicChanged,
+    /// 默认录音设备或默认通信录音设备变化。
+    MicsChanged,
 }
 
 /// 读取由 COM 分配的字符串并释放内存。

@@ -2,6 +2,7 @@ import {
   AppWindow,
   ArrowRight,
   type LucideIcon,
+  MicOff,
   Mouse,
   MousePointerClick,
   Settings as SettingsIcon,
@@ -17,6 +18,7 @@ import { SettingRow, ShortcutInput } from "@/components/SettingControls";
 import { Tooltip } from "@/components/Tooltip";
 import { cn } from "@/lib/utils";
 import { useSettingsStore } from "@/stores/settings";
+import { plain } from "@/lib/rich-text";
 import { fmt, t } from "@/lib/strings";
 
 type ShortcutKey =
@@ -25,7 +27,8 @@ type ShortcutKey =
   | "shortcutNextOutput"
   | "shortcutVolumeUp"
   | "shortcutVolumeDown"
-  | "shortcutToggleMute";
+  | "shortcutToggleMute"
+  | "shortcutToggleMic";
 
 const SHORTCUTS: { key: ShortcutKey; action: ShortcutAction; title: string; icon: LucideIcon; help?: string }[] = [
   {
@@ -65,6 +68,12 @@ const SHORTCUTS: { key: ShortcutKey; action: ShortcutAction; title: string; icon
     action: "toggleMute",
     title: t.settings.toggleMute,
     icon: VolumeX,
+  },
+  {
+    key: "shortcutToggleMic",
+    action: "toggleMic",
+    title: t.settings.toggleMic,
+    icon: MicOff,
   },
 ];
 
@@ -159,13 +168,13 @@ export function ShortcutSettings({
             below={error && <p className="text-xs text-destructive">{error}</p>}
           >
             <ShortcutInput
-              label={title}
+              label={plain(title)}
               value={settings[key]}
               onChange={(shortcut) => {
                 const used = SHORTCUTS.find(
                   (other) => other.key !== key && shortcut !== null && settings[other.key] === shortcut,
                 );
-                if (used) return fmt(t.settings.shortcutUsed, { title: used.title });
+                if (used) return fmt(t.settings.shortcutUsed, { title: plain(used.title) });
                 // 保存后后端重新注册，再读取结果（录入结束时恢复快捷键也会重新注册，稍后再读一次）。
                 void save({ [key]: shortcut }).then(() => setTimeout(refreshErrors, 100));
                 return null;

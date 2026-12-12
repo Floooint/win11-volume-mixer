@@ -1,4 +1,4 @@
-//! 调节系统音量后的提示音，与 Windows 自带音量面板的反馈一致。
+//! 调节系统音量后的提示音，与 Windows 自带音量面板的反馈一致；以及麦克风静音快捷键的提示音。
 
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -29,5 +29,24 @@ impl Feedback {
         if let Err(e) = unsafe { MessageBeep(MB_OK) } {
             eprintln!("[feedback] 播放提示音失败：{e}");
         }
+    }
+}
+
+/// 麦克风静音快捷键的提示音：静音、取消静音各用一种系统自带的声音，一听就能分清。
+pub fn play_mic(muted: bool) {
+    use windows::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_FILENAME, SND_NODEFAULT};
+    use windows_core::HSTRING;
+
+    let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+    let file = if muted {
+        "Speech Off.wav"
+    } else {
+        "Speech On.wav"
+    };
+    let path = HSTRING::from(format!(r"{root}\Media\{file}"));
+    // SAFETY: 路径字符串在调用期间有效。
+    let played = unsafe { PlaySoundW(&path, None, SND_FILENAME | SND_ASYNC | SND_NODEFAULT) };
+    if !played.as_bool() {
+        eprintln!("[feedback] 播放麦克风提示音失败：{file}");
     }
 }

@@ -10,7 +10,8 @@ use windows::Win32::Media::Audio::Endpoints::{
 use windows::Win32::Media::Audio::{
     AUDIO_VOLUME_NOTIFICATION_DATA, DEVICE_STATE, DEVICE_STATE_ACTIVE, EDataFlow, ERole,
     IAudioSessionManager2, IAudioSessionNotification, IMMDevice, IMMDeviceEnumerator,
-    IMMNotificationClient, IMMNotificationClient_Impl, eCommunications, eConsole, eRender,
+    IMMNotificationClient, IMMNotificationClient_Impl, eCapture, eCommunications, eConsole,
+    eMultimedia, eRender,
 };
 use windows::Win32::System::Com::{CLSCTX_ALL, STGM_READ};
 use windows_core::{PCWSTR, Result, implement};
@@ -185,6 +186,8 @@ impl IMMNotificationClient_Impl for DeviceNotifier_Impl {
             let _ = self.tx.send(Msg::DefaultDeviceChanged);
         } else if flow == eRender && role == eCommunications {
             let _ = self.tx.send(Msg::OutputsChanged);
+        } else if flow == eCapture && role != eMultimedia {
+            let _ = self.tx.send(Msg::MicsChanged);
         }
         Ok(())
     }

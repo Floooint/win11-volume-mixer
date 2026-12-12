@@ -1001,6 +1001,7 @@ const PAGE_DEFAULTS: Partial<Record<PageKey, { keys: (keyof Settings)[]; note?: 
       "shortcutVolumeUp",
       "shortcutVolumeDown",
       "shortcutToggleMute",
+      "shortcutToggleMic",
       "wheelModifierMaster",
       "wheelModifierApp",
     ],
