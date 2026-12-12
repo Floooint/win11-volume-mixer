@@ -144,13 +144,15 @@ struct State {
     amp: AmpConfig,
     /// 被压低的应用（含已退出、等下次出现再还原的），同时写进恢复文件。
     ducked: HashMap<String, Ducked>,
+    /// 已还原、但断开的设备上可能还留着压低值的应用，同时写进恢复文件（见 `boost::Recovery`）。
+    restored: HashMap<String, Ducked>,
     /// 已压低的会话，用来区分新出现的会话和被外部改了音量的会话。
     ducked_sessions: HashSet<String>,
     /// 放大中的进程（录音的进程树的根）。
     engines: HashMap<u32, Engine>,
     /// 放大线程出错退出的进程和设备。进程还在这个设备上时不再重试，这个应用也不压低，保持原声。
     failed_engines: HashSet<(u32, String)>,
-    /// 要放大但放大失败的应用，主面板标出。
+    /// 要放大但放大失败、或进程树不能录（`blocked_pids`）的应用，主面板标出。
     boost_failed: HashSet<String>,
     /// 不能放大的会话进程（见 `boost::blocked_pids`）和父进程表，会话增减时重新计算。
     blocked_pids: HashSet<u32>,
@@ -190,6 +192,12 @@ impl State {
         let device_notifier: IMMNotificationClient = DeviceNotifier { tx: tx.clone() }.into();
         unsafe { enumerator.RegisterEndpointNotificationCallback(&device_notifier)? };
 
+        // 上次运行被强制结束时留下的压低记录，下面同步时还原（不再放大的）或接着用。
+        let recovery = amp
+            .recovery
+            .as_deref()
+            .map(boost::load_recovery)
+            .unwrap_or_default();
         let mut state = Self {
             tx,
             emit,
@@ -209,12 +217,8 @@ impl State {
             last_switch: None,
             deferred_switch: None,
             reported_outputs: None,
-            // 上次运行被强制结束时留下的压低记录，下面同步时还原（不再放大的）或接着用。
-            ducked: amp
-                .recovery
-                .as_deref()
-                .map(boost::load_recovery)
-                .unwrap_or_default(),
+            ducked: recovery.ducked,
+            restored: recovery.restored,
             amp,
             ducked_sessions: HashSet::new(),
             engines: HashMap::new(),
@@ -1094,6 +1098,7 @@ impl State {
             && self.ducked.is_empty()
             && self.engines.is_empty()
             && self.background.is_empty()
+            && (self.restored.is_empty() || !tree_changed)
         {
             self.boost_failed.clear();
             return;
@@ -1163,6 +1168,7 @@ impl State {
         };
         self.boost_failed = failed_apps
             .iter()
+            .chain(&blocked_apps)
             .filter(|a| matches!(self.amp.effect_of(a), Some(Effect::Boost(_))))
             .map(|a| (*a).to_owned())
             .collect();
@@ -1198,6 +1204,7 @@ impl State {
                     // 第一次压低：用户设的音量取各会话的最大值（与主界面显示的一致）。
                     let mut entry = entry.unwrap_or_else(|| {
                         structural = true;
+                        self.restored.remove(*app_id);
                         Ducked {
                             volume: sessions.iter().fold(0.0, |m, &(_, v)| m.max(v)),
                             ratio,
@@ -1230,7 +1237,18 @@ impl State {
                         }
                     }
                     self.ducked.remove(*app_id);
+                    self.restored.insert((*app_id).to_owned(), entry);
                     structural = true;
+                }
+                // 会话增减时（如断开的设备又连上）：音量正好是压低值的会话是压低时断开、没还原到的。
+                (None, None) if tree_changed => {
+                    if let Some(entry) = self.restored.get(*app_id) {
+                        for &(id, v) in sessions {
+                            if boost::same_volume(v, entry.level()) {
+                                writes.push((id.to_owned(), entry.volume));
+                            }
+                        }
+                    }
                 }
                 (None, None) => {}
             }
@@ -1357,7 +1375,7 @@ impl State {
     fn save_recovery(&mut self) {
         self.recovery_due = None;
         if let Some(path) = &self.amp.recovery {
-            boost::save_recovery(path, &self.ducked);
+            boost::save_recovery(path, &self.ducked, &self.restored);
         }
     }
 

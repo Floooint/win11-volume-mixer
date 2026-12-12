@@ -8,7 +8,7 @@ use std::mem::ManuallyDrop;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 use std::sync::mpsc::{self, Sender};
-use std::thread::{self, JoinHandle};
+use std::thread;
 use std::time::Duration;
 
 use windows::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0};
@@ -48,11 +48,11 @@ const PENDING_MAX_MS: u32 = 200;
 /// 等录音数据的超时：同时也是检查停止、增益变化的间隔。
 const WAIT_MS: u32 = 20;
 
-/// 一个放大中的进程。析构时停止线程并等它结束。
+/// 一个放大中的进程。析构时通知线程停止，不等它结束：线程可能正卡在激活里（最长 5 秒），
+/// 等的话音频线程跟着卡住，主面板调音量没反应。线程最多 `WAIT_MS` 后自己退出。
 pub struct Engine {
     pub device_id: String,
     shared: Arc<Shared>,
-    thread: Option<JoinHandle<()>>,
 }
 
 struct Shared {
@@ -96,7 +96,7 @@ impl Engine {
         });
         let thread_shared = shared.clone();
         let thread_device = device_id.clone();
-        let thread = thread::Builder::new()
+        let spawned = thread::Builder::new()
             .name(format!("amp-{pid}"))
             .spawn(move || {
                 run(pid, &thread_device, &thread_shared);
@@ -105,15 +105,11 @@ impl Engine {
                 }
             })
             .map_err(|e| eprintln!("[amp] 无法创建放大线程：{e}"))
-            .ok();
-        if thread.is_none() {
+            .is_ok();
+        if !spawned {
             shared.done.store(true, Ordering::Relaxed);
         }
-        Self {
-            device_id,
-            shared,
-            thread,
-        }
+        Self { device_id, shared }
     }
 
     pub fn set(&self, gain: f32, mode: LimiterMode) {
@@ -129,9 +125,6 @@ impl Engine {
 impl Drop for Engine {
     fn drop(&mut self) {
         self.shared.stop.store(true, Ordering::Relaxed);
-        if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
-        }
     }
 }
 

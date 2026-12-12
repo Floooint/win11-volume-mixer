@@ -168,25 +168,72 @@ pub fn same_volume(a: f32, b: f32) -> bool {
     (a - b).abs() < 0.0005
 }
 
-pub fn load_recovery(path: &Path) -> HashMap<String, Ducked> {
-    match std::fs::read_to_string(path) {
-        Ok(text) => serde_json::from_str(&text).unwrap_or_else(|e| {
+/// 恢复文件中的一项。`restored`：已经还原过，只等别的设备上留着压低值的会话再出现（见 `Recovery`）。
+#[derive(Serialize, Deserialize)]
+struct RecoveryEntry {
+    #[serde(flatten)]
+    ducked: Ducked,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    restored: bool,
+}
+
+/// 恢复文件的内容。
+#[derive(Debug, Default, PartialEq)]
+pub struct Recovery {
+    /// 压低中的应用（含已退出、等下次出现再还原的）。
+    pub ducked: HashMap<String, Ducked>,
+    /// 已还原的应用。Windows 按“应用 + 设备”分别记会话音量：压低时断开的设备（如蓝牙耳机）上，
+    /// 这个应用还是压低后的音量，设备再连上时，音量正好是压低值的会话还原成用户音量。
+    pub restored: HashMap<String, Ducked>,
+}
+
+pub fn load_recovery(path: &Path) -> Recovery {
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return Recovery::default();
+    };
+    match serde_json::from_str::<HashMap<String, RecoveryEntry>>(&text) {
+        Ok(entries) => {
+            let mut recovery = Recovery::default();
+            for (app_id, entry) in entries {
+                let map = if entry.restored {
+                    &mut recovery.restored
+                } else {
+                    &mut recovery.ducked
+                };
+                map.insert(app_id, entry.ducked);
+            }
+            recovery
+        }
+        Err(e) => {
             eprintln!("[amp] 恢复文件无法解析，忽略：{e}");
-            HashMap::new()
-        }),
-        Err(_) => HashMap::new(),
+            Recovery::default()
+        }
     }
 }
 
-/// 没有压低的应用时删掉文件。
-pub fn save_recovery(path: &Path, ducked: &HashMap<String, Ducked>) {
-    let result = if ducked.is_empty() {
+/// 参数同 `Recovery` 的两项，都为空时删掉文件。
+pub fn save_recovery(
+    path: &Path,
+    ducked: &HashMap<String, Ducked>,
+    restored: &HashMap<String, Ducked>,
+) {
+    let entries: HashMap<&str, RecoveryEntry> = restored
+        .iter()
+        .map(|(app_id, &ducked)| (app_id, true, ducked))
+        .chain(
+            ducked
+                .iter()
+                .map(|(app_id, &ducked)| (app_id, false, ducked)),
+        )
+        .map(|(app_id, restored, ducked)| (app_id.as_str(), RecoveryEntry { ducked, restored }))
+        .collect();
+    let result = if entries.is_empty() {
         match std::fs::remove_file(path) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
             _ => Ok(()),
         }
     } else {
-        serde_json::to_vec_pretty(ducked)
+        serde_json::to_vec_pretty(&entries)
             .map_err(std::io::Error::other)
             .and_then(|json| crate::config::write_atomic(path, &json))
     };
@@ -427,18 +474,22 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("amp-recovery-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("amp-restore.json");
-        let ducked = HashMap::from([(
-            "music".to_string(),
-            Ducked {
-                volume: 0.5,
-                ratio: 0.03,
-            },
-        )]);
-        save_recovery(&path, &ducked);
-        assert_eq!(load_recovery(&path), ducked);
-        save_recovery(&path, &HashMap::new());
+        let entry = Ducked {
+            volume: 0.5,
+            ratio: 0.03,
+        };
+        let recovery = Recovery {
+            ducked: HashMap::from([("music".to_string(), entry)]),
+            restored: HashMap::from([("chat".to_string(), entry)]),
+        };
+        save_recovery(&path, &recovery.ducked, &recovery.restored);
+        assert_eq!(load_recovery(&path), recovery);
+        // 旧版本写的文件没有 `restored`，都算压低中。
+        std::fs::write(&path, r#"{"music":{"volume":0.5,"ratio":0.03}}"#).unwrap();
+        assert_eq!(load_recovery(&path).ducked["music"], entry);
+        save_recovery(&path, &HashMap::new(), &HashMap::new());
         assert!(!path.exists());
-        assert!(load_recovery(&path).is_empty());
+        assert_eq!(load_recovery(&path), Recovery::default());
         let _ = std::fs::remove_dir_all(dir);
     }
 }
