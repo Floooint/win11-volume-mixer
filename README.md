@@ -1,7 +1,7 @@
 <h1 align="center">更优雅的音量控制器</h1>
 
 <p align="center">
-  支持任务栏滚轮调节音量大小的 Windows 11 托盘音量控制工具
+  Windows 11 托盘音量工具，可以单独调应用音量，在任务栏上滚滚轮调总音量
 </p>
 
 <p align="center">
@@ -10,23 +10,40 @@
   <a href="https://space.bilibili.com/321201613">B 站主页</a>
 </p>
 
-Win11 想单独调某个应用的音量，要点开快速设置、点小箭头、再往下翻到音量合成器。这个工具点一下托盘图标就能看到所有应用，直接调。
+Win11 想单独调某个应用的音量，得先打开快速设置，点音量旁边的小箭头，再翻到最下面找音量合成器。用这个工具，点一下托盘图标就能看到所有应用的音量；鼠标放在任务栏上滚滚轮，可以直接调总音量。
+
+另外还能把声音太小的应用放大到 100% 以上，把太吵的应用再调低一点，或者让某些应用切到后台时自动静音。
 
 ## 截图
 
 <p align="center">
-  <img src="image/README/管理历史应用.png" alt="管理历史应用" width="600"><br>
-  管理历史应用（可在设置中关闭）
+  <img src="image/README/主窗口.png" alt="主窗口" width="600"><br>
+  主窗口显示的内容可逐项隐藏，最简只留音量条
 </p>
 
 <p align="center">
-  <img src="image/README/隐藏标题.png" alt="隐藏标题" width="600"><br>
-  极简
+  <img src="image/README/增幅器.png" alt="增幅器" width="600"><br>
+  增幅器（Beta）放大太小声的应用，音量减小把太响的应用再调低
 </p>
 
 <p align="center">
-  <img src="image/README/输出设备.png" alt="输出设备" width="600"><br>
-  输出设备
+  <img src="image/README/快速入门.png" alt="快速入门" width="600"><br>
+  第一次启动时先选要用的功能，再逐个设置
+</p>
+
+<p align="center">
+  <img src="image/README/快速入门-直接可用.png" alt="快速入门-直接可用" width="380"><br>
+  置顶、分组、音量场景等功能，右键应用即可使用
+</p>
+
+<p align="center">
+  <img src="image/README/强调色.png" alt="强调色" width="600"><br>
+  强调色可跟随系统，也可自选
+</p>
+
+<p align="center">
+  <img src="image/README/深色主题.png" alt="深色主题" width="600"><br>
+  深色主题，圆角、字号、界面密度可调
 </p>
 
 ## 功能
@@ -74,8 +91,8 @@ Win11 想单独调某个应用的音量，要点开快速设置、点小箭头�
 
 ### 内存占用
 
-窗口打开时 WebView2 约占 200~400 MB 内存。
-默认的智能模式会在窗口收起 60 秒后释放界面，回到 20~40 MB；
+窗口打开时 WebView2 约占 200 到 400 MB 内存。
+默认的智能模式会在窗口收起 60 秒后释放界面，回到 20 到 40 MB；
 时间可以在设置中调整，也可以改为“常驻”（不释放，打开最快）或“省内存”（收起立即释放）。
 
 ## 已知问题
@@ -95,14 +112,37 @@ Win11 想单独调某个应用的音量，要点开快速设置、点小箭头�
 ```text
 pnpm install
 pnpm tauri dev      # 开发
-pnpm tauri build    # 打包，输出在 src-tauri/target/release/
+pnpm tauri build    # 打包，安装包输出在 src-tauri/target/release/bundle/nsis/
 ```
+
+发布用的安装包由 GitHub Actions 构建。
 
 基于 Tauri 2 + React，后端用 Rust 通过 windows-rs 调用 Core Audio。
 
 ## 致谢
 
-[Tauri](https://tauri.app)、[Animate UI](https://animate-ui.com)、[Radix UI](https://www.radix-ui.com)、[windows-rs](https://github.com/microsoft/windows-rs)，以及参考了 [EarTrumpet](https://github.com/File-New-Project/EarTrumpet) 和 [Windhawk](https://windhawk.net) 的实现思路。
+用到的开源项目：
+
+- [Tauri](https://tauri.app)：应用框架（MIT / Apache-2.0）
+- [React](https://react.dev)：界面（MIT）
+- [TypeScript](https://www.typescriptlang.org)：前端语言（Apache-2.0）
+- [Tailwind CSS](https://tailwindcss.com)：样式（MIT）
+- [Motion](https://motion.dev)：动画（MIT）
+- [Zustand](https://github.com/pmndrs/zustand)：状态管理（MIT）
+- [Radix UI](https://www.radix-ui.com)：基础组件（MIT）
+- [Animate UI](https://animate-ui.com)：动画图标与组件（MIT + Commons Clause）
+- [shadcn/ui](https://ui.shadcn.com)：组件样式（MIT）
+- [Lucide](https://lucide.dev)：图标（ISC）
+- [windows-rs](https://github.com/microsoft/windows-rs)：调用 Windows Core Audio（MIT / Apache-2.0）
+- [tauri-specta](https://github.com/specta-rs/tauri-specta)：前后端类型生成（MIT）
+- [Allo](https://github.com/joshpuckett/allo)：英文字体（OFL-1.1）
+- [UI Moments](https://github.com/guanmo-ai/ui-moments)：观默（Guanmo），档位滑块与设备切换的动效参考（MIT）
+- 开关的样式来自 Uiverse.io 上 [vinodjangid07](https://uiverse.io/vinodjangid07/moody-rabbit-65) 和 [Galahhad](https://uiverse.io/Galahhad/happy-warthog-87) 的作品（MIT）
+
+参考过做法的项目：
+
+- [EarTrumpet](https://github.com/File-New-Project/EarTrumpet)：显示系统音量浮层与托盘滚轮
+- [Windhawk · taskbar-volume-control](https://windhawk.net/mods/taskbar-volume-control)：显示系统音量浮层与托盘滚轮
 
 ## 许可证
 
