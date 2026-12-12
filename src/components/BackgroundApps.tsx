@@ -1,9 +1,5 @@
-import { X } from "lucide-react";
 import type { BackgroundAction } from "@/bindings";
-import { AddAppPicker, avatarOf, useAppCandidates } from "@/components/AmpSettings";
-import { AppAvatar } from "@/components/AppAvatar";
-import { IconButton } from "@/components/IconButton";
-import { OverflowText } from "@/components/OverflowText";
+import { AddAppPicker, AppListRow, useAppCandidates } from "@/components/AppPicker";
 import { NotchSlider, type SelectOption } from "@/components/SettingControls";
 import { fmt, t } from "@/lib/strings";
 import { useSettingsStore } from "@/stores/settings";
@@ -41,30 +37,24 @@ export function BackgroundApps() {
         <ul className="flex flex-col gap-2">
           {apps.map((app) => {
             const name = nameOf(app.appId) ?? app.name;
-            const icon = icons.get(app.appId) ?? null;
             return (
-              <li key={app.appId} className="flex items-center gap-2.5">
-                <AppAvatar key={icon ?? ""} app={avatarOf(app.appId, name, icon)} />
-                <div className="flex min-w-0 flex-1 flex-col">
-                  <OverflowText className="text-sm">{name}</OverflowText>
-                  {!runningIds.has(app.appId) && (
-                    <span className="text-xs text-muted-foreground">{t.details.notRunning}</span>
-                  )}
-                </div>
-                <NotchSlider
-                  label={fmt(t.background.actionLabel, { name })}
-                  value={app.action}
-                  options={ACTIONS}
-                  onChange={(action) => setAction(app.appId, action)}
-                />
-                <IconButton
-                  label={`${t.background.remove}：${name}`}
-                  onClick={() => void removeBackgroundApp(app.appId)}
-                  className="size-6"
-                >
-                  <X size={13} />
-                </IconButton>
-              </li>
+              <AppListRow
+                key={app.appId}
+                appId={app.appId}
+                name={name}
+                icon={icons.get(app.appId) ?? null}
+                running={runningIds.has(app.appId)}
+                removeLabel={`${t.background.remove}：${name}`}
+                onRemove={() => void removeBackgroundApp(app.appId)}
+                control={
+                  <NotchSlider
+                    label={fmt(t.background.actionLabel, { name })}
+                    value={app.action}
+                    options={ACTIONS}
+                    onChange={(action) => setAction(app.appId, action)}
+                  />
+                }
+              />
             );
           })}
         </ul>
