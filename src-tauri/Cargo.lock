@@ -4428,7 +4428,7 @@ dependencies = [
 
 [[package]]
 name = "win11-volume-mixer"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "percent-encoding",
  "png 0.18.1",
