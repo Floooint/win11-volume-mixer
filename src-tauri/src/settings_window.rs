@@ -11,7 +11,7 @@
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use tauri::{AppHandle, Manager, Runtime, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, Runtime, WebviewWindow};
 
 use crate::window::{MAIN, Rect};
 
@@ -216,45 +216,28 @@ pub fn destroy<R: Runtime, M: Manager<R>>(manager: &M) {
     }
 }
 
-/// 以主窗口的配置为模板创建（初始隐藏）：无边框、Mica 背景（主窗口创建时去掉了 Mica，这里保留）、不在任务栏显示、置顶。
-/// WebView2 启动参数必须与主窗口一致，否则两者无法共用浏览器进程，创建会失败。
+/// 以主窗口的配置为模板创建（初始隐藏、置顶，见 `window::create_companion`）。
 fn create<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
-    let mut config = app
-        .config()
-        .app
-        .windows
-        .iter()
-        .find(|w| w.label == MAIN)
-        .expect("tauri.conf.json 中缺少主窗口配置")
-        .clone();
-    config.label = LABEL.into();
-    config.title = crate::strings::t().common.settings.clone();
-    config.width = WIDTH;
-    config.height = HEIGHT;
-    config.min_width = None;
-    config.max_width = None;
-    config.visible = false;
-    config.always_on_top = true;
     // 前端据此先显示快速入门（见 src/App.tsx 的 `SettingsWindow`）。
     let quickstart = QUICKSTART.swap(false, Ordering::SeqCst);
     let page = PAGE.lock().ok().and_then(|mut p| p.take());
-    let window = WebviewWindowBuilder::from_config(app, &config)?
-        .additional_browser_args(&crate::window::browser_args_for(app))
-        .theme(crate::window::theme_for(app))
-        .initialization_script(format!(
-            "window.__QUICKSTART__ = {quickstart}; window.__SETTINGS_PAGE__ = {};",
-            serde_json::to_string(&page).unwrap_or_else(|_| "null".into())
-        ))
-        .build()?;
+    let script = format!(
+        "window.__QUICKSTART__ = {quickstart}; window.__SETTINGS_PAGE__ = {};",
+        serde_json::to_string(&page).unwrap_or_else(|_| "null".into())
+    );
+    crate::window::create_companion(
+        app,
+        LABEL,
+        &crate::strings::t().common.settings,
+        (WIDTH, HEIGHT),
+        |config| config.always_on_top = true,
+        Some(script),
+    )?;
     SHOWING_QUICKSTART.store(quickstart, Ordering::SeqCst);
     MOVED_BY_USER.store(false, Ordering::SeqCst);
     if let Ok(mut placed) = PLACED.lock() {
         *placed = None;
     }
-    // 与主窗口相同的右键菜单（复制文字等）。
-    let _ = window.with_webview(move |webview| {
-        crate::context_menu::install(&webview.controller(), &webview.environment())
-    });
     Ok(())
 }
 
@@ -277,13 +260,7 @@ fn place<R: Runtime>(window: &WebviewWindow<R>, main_rect: Option<Rect>) -> taur
         return Ok(());
     };
     let scale = monitor.scale_factor();
-    let area = monitor.work_area();
-    let work_area = Rect {
-        x: area.position.x.into(),
-        y: area.position.y.into(),
-        width: area.size.width.into(),
-        height: area.size.height.into(),
-    };
+    let (_, work_area) = crate::window::monitor_rects(&monitor);
     // 内容区高度不超过工作区；尺寸按内容区设置，外框比内容区多出边框。
     let height = (HEIGHT * scale).min(work_area.height);
     window.set_size(tauri::PhysicalSize::new(
@@ -291,16 +268,24 @@ fn place<R: Runtime>(window: &WebviewWindow<R>, main_rect: Option<Rect>) -> taur
         height.round() as u32,
     ))?;
     let outer = window.outer_size()?;
-    // 主窗口的面板贴着哪条边，设置窗口就和它对齐哪条边；还不知道时按主窗口在工作区的上半还是下半判断。
+    let height = f64::from(outer.height).min(work_area.height);
+    // 主窗口的面板贴着哪条边（即任务栏在哪边），设置窗口就和它对齐哪条边，离任务栏和托盘近；
+    // 还不知道时按主窗口在工作区的上半还是下半判断。不能一直按上下半判断：主窗口固定为最大高度，
+    // 最大高度设得很大时它几乎占满工作区，中心点落在上半，设置窗口就会跑到屏幕顶上。
     let align_bottom = crate::window::panel_at_bottom(&main)
         .unwrap_or(main_rect.y + main_rect.height / 2.0 > work_area.y + work_area.height / 2.0);
-    let (x, y) = position_beside(
+    let top = if align_bottom {
+        main_rect.y + main_rect.height - height
+    } else {
+        main_rect.y
+    };
+    let (x, y) = crate::window::position_beside(
         main_rect,
         work_area,
         outer.width.into(),
-        f64::from(outer.height).min(work_area.height),
+        height,
         GAP * scale,
-        align_bottom,
+        top,
     );
     let position = (x.round() as i32, y.round() as i32);
     if let Ok(mut placed) = PLACED.lock() {
@@ -308,95 +293,4 @@ fn place<R: Runtime>(window: &WebviewWindow<R>, main_rect: Option<Rect>) -> taur
     }
     window.set_position(tauri::PhysicalPosition::new(position.0, position.1))?;
     window.show()
-}
-
-/// 设置窗口左上角位置（物理像素）：优先放在主窗口左侧，放不下时放右侧；
-/// `align_bottom`（主窗口的面板贴着底边，即任务栏在底部）时底边对齐，否则顶边对齐；不超出工作区。
-///
-/// 不能按主窗口在工作区的上半还是下半判断：主窗口固定为最大高度，最大高度设得很大时它几乎占满
-/// 工作区，中心点落在上半，设置窗口就会跑到屏幕顶上，离任务栏和托盘很远。
-fn position_beside(
-    main: Rect,
-    work_area: Rect,
-    width: f64,
-    height: f64,
-    gap: f64,
-    align_bottom: bool,
-) -> (f64, f64) {
-    let left = main.x - gap - width;
-    let right = main.x + main.width + gap;
-    let x = if left >= work_area.x {
-        left
-    } else if right + width <= work_area.x + work_area.width {
-        right
-    } else {
-        // 两边都放不下（极窄的屏幕）：贴住工作区左边，与主窗口重叠。
-        work_area.x
-    };
-    let y = if align_bottom {
-        main.y + main.height - height
-    } else {
-        main.y
-    };
-    let y = y
-        .min(work_area.y + work_area.height - height)
-        .max(work_area.y);
-    (x, y)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    const WORK: Rect = Rect {
-        x: 0.0,
-        y: 0.0,
-        width: 1920.0,
-        height: 1032.0,
-    };
-
-    fn main_at(x: f64, y: f64, height: f64) -> Rect {
-        Rect {
-            x,
-            y,
-            width: 340.0,
-            height,
-        }
-    }
-
-    #[test]
-    fn 放在主窗口左侧并与底边对齐() {
-        let main = main_at(1568.0, 600.0, 420.0);
-        let (x, y) = position_beside(main, WORK, 560.0, 640.0, 8.0, true);
-        assert_eq!(x, 1568.0 - 8.0 - 560.0);
-        assert_eq!(y, 1020.0 - 640.0, "底边与主窗口底边对齐");
-    }
-
-    #[test]
-    fn 左侧放不下时放右侧() {
-        let (x, _) = position_beside(main_at(100.0, 600.0, 420.0), WORK, 560.0, 640.0, 8.0, true);
-        assert_eq!(x, 100.0 + 340.0 + 8.0);
-    }
-
-    #[test]
-    fn 任务栏在顶部时顶边对齐() {
-        let main = main_at(1568.0, 12.0, 300.0);
-        let (_, y) = position_beside(main, WORK, 560.0, 640.0, 8.0, false);
-        assert_eq!(y, 12.0);
-    }
-
-    #[test]
-    fn 主窗口几乎占满工作区时仍与底边对齐() {
-        // 最大高度设为 100%：主窗口高 1008，中心在工作区上半，但面板贴着底边。
-        let main = main_at(1568.0, 12.0, 1008.0);
-        let (_, y) = position_beside(main, WORK, 560.0, 640.0, 8.0, true);
-        assert_eq!(y, 1020.0 - 640.0);
-    }
-
-    #[test]
-    fn 主窗口很矮时不超出工作区顶部() {
-        let main = main_at(1568.0, 900.0, 120.0);
-        let (_, y) = position_beside(main, WORK, 560.0, 1100.0, 8.0, true);
-        assert_eq!(y, 0.0);
-    }
 }

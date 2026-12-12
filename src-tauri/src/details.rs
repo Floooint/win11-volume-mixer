@@ -15,7 +15,7 @@ use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 use specta::Type;
-use tauri::{AppHandle, Manager, Runtime, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, Runtime, WebviewWindow};
 use tauri_specta::Event;
 
 use crate::audio::AppAudio;
@@ -198,34 +198,17 @@ pub fn destroy<R: Runtime, M: Manager<R>>(manager: &M) {
     }
 }
 
-/// 以主窗口的配置为模板创建浮窗（初始隐藏）：无边框、Mica 背景（主窗口创建时去掉了 Mica，这里保留）、不在任务栏显示。
-/// WebView2 启动参数必须与主窗口一致，否则两者无法共用浏览器进程，创建会失败。
+/// 以主窗口的配置为模板创建浮窗（初始隐藏、不抢焦点，见 `window::create_companion`）。
 fn create<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
-    let mut config = app
-        .config()
-        .app
-        .windows
-        .iter()
-        .find(|w| w.label == MAIN)
-        .expect("tauri.conf.json 中缺少主窗口配置")
-        .clone();
-    config.label = LABEL.into();
-    config.title = crate::strings::t().windows.details_title.clone();
-    config.width = WIDTH;
-    config.height = 160.0;
-    config.min_width = None;
-    config.max_width = None;
-    config.visible = false;
-    config.focus = false;
-    let window = WebviewWindowBuilder::from_config(app, &config)?
-        .additional_browser_args(&crate::window::browser_args_for(app))
-        .theme(crate::window::theme_for(app))
-        .build()?;
+    let window = crate::window::create_companion(
+        app,
+        LABEL,
+        &crate::strings::t().windows.details_title,
+        (WIDTH, 160.0),
+        |config| config.focus = false,
+        None,
+    )?;
     set_no_activate(&window);
-    // 与主窗口相同的右键菜单：复制文字、复制路径等。
-    let _ = window.with_webview(move |webview| {
-        crate::context_menu::install(&webview.controller(), &webview.environment())
-    });
     Ok(())
 }
 
@@ -274,25 +257,20 @@ fn place<R: Runtime>(
     let Some(monitor) = main.current_monitor()? else {
         return Ok(());
     };
-    let area = monitor.work_area();
-    let work_area = Rect {
-        x: area.position.x.into(),
-        y: area.position.y.into(),
-        width: area.size.width.into(),
-        height: area.size.height.into(),
-    };
+    let (_, work_area) = crate::window::monitor_rects(&monitor);
     // 尺寸按内容区设置（与主窗口一致）：`SetWindowPos` 设置的是含边框的外框，内容区会略小，出现滚动条。
     window.set_size(tauri::LogicalSize::new(WIDTH, content_height))?;
     let outer = window.outer_size()?;
     let width = outer.width.into();
     let height = outer.height.into();
-    let (x, y) = position_beside(
+    // 上边缘与应用行对齐。
+    let (x, y) = crate::window::position_beside(
         main_rect,
         work_area,
         width,
         height,
-        anchor_top * scale,
         GAP * scale,
+        main_rect.y + anchor_top * scale,
     );
 
     let hwnd = HWND(window.hwnd()?.0);
@@ -309,67 +287,4 @@ fn place<R: Runtime>(
         )
     }
     .map_err(|e| tauri::Error::Anyhow(e.into()))
-}
-
-/// 浮窗左上角位置（物理像素）：优先放在主窗口左侧，放不下时放在右侧；
-/// 上边缘与应用行对齐，并限制在工作区内。
-fn position_beside(
-    main: Rect,
-    work_area: Rect,
-    width: f64,
-    height: f64,
-    anchor_top: f64,
-    gap: f64,
-) -> (f64, f64) {
-    let left = main.x - gap - width;
-    let x = if left >= work_area.x {
-        left
-    } else {
-        (main.x + main.width + gap).min(work_area.x + work_area.width - width)
-    };
-    let bottom = work_area.y + work_area.height - height;
-    let y = (main.y + anchor_top).min(bottom).max(work_area.y);
-    (x, y)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    const WORK: Rect = Rect {
-        x: 0.0,
-        y: 0.0,
-        width: 1920.0,
-        height: 1032.0,
-    };
-
-    fn main_at(x: f64) -> Rect {
-        Rect {
-            x,
-            y: 400.0,
-            width: 340.0,
-            height: 600.0,
-        }
-    }
-
-    #[test]
-    fn 优先显示在主窗口左侧并与应用行对齐() {
-        let (x, y) = position_beside(main_at(1568.0), WORK, 300.0, 200.0, 120.0, 8.0);
-        assert_eq!(x, 1568.0 - 8.0 - 300.0);
-        assert_eq!(y, 520.0);
-    }
-
-    #[test]
-    fn 左侧放不下时显示在右侧() {
-        let (x, _) = position_beside(main_at(100.0), WORK, 300.0, 200.0, 0.0, 8.0);
-        assert_eq!(x, 100.0 + 340.0 + 8.0);
-    }
-
-    #[test]
-    fn 不超出工作区底部和顶部() {
-        let (_, y) = position_beside(main_at(1568.0), WORK, 300.0, 200.0, 580.0, 8.0);
-        assert_eq!(y, 1032.0 - 200.0, "应用行靠近底部时浮窗向上移");
-        let (_, y) = position_beside(main_at(1568.0), WORK, 300.0, 2000.0, 0.0, 8.0);
-        assert_eq!(y, 0.0, "浮窗比工作区还高时贴住顶部");
-    }
 }

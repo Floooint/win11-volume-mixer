@@ -8,6 +8,7 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use tauri::async_runtime::JoinHandle;
+use tauri::utils::config::WindowConfig;
 use tauri::{
     AppHandle, Manager, PhysicalPosition, PhysicalSize, Runtime, WebviewWindow,
     WebviewWindowBuilder, WindowEvent,
@@ -486,7 +487,7 @@ fn popup<R: Runtime, M: Manager<R>>(manager: &M, monitor: &tauri::Monitor) -> Po
 }
 
 /// 显示器区域与工作区（物理像素）。
-fn monitor_rects(monitor: &tauri::Monitor) -> (Rect, Rect) {
+pub(crate) fn monitor_rects(monitor: &tauri::Monitor) -> (Rect, Rect) {
     let to_rect = |pos: PhysicalPosition<i32>, size: PhysicalSize<u32>| Rect {
         x: pos.x.into(),
         y: pos.y.into(),
@@ -608,6 +609,32 @@ pub fn position_near_tray(
     }
 }
 
+/// 设置窗口、详情浮窗左上角位置（物理像素）：优先放在 `main` 左侧，放不下时放右侧；
+/// 两边都放不下（极窄的屏幕）时贴住空间较大一侧的工作区边缘，与 `main` 重叠，尽量少盖住它。
+/// 上边缘尽量放在 `top`，并限制在工作区内。
+pub(crate) fn position_beside(
+    main: Rect,
+    work_area: Rect,
+    width: f64,
+    height: f64,
+    gap: f64,
+    top: f64,
+) -> (f64, f64) {
+    let left = main.x - gap - width;
+    let right = main.right() + gap;
+    let x = if left >= work_area.x {
+        left
+    } else if right + width <= work_area.right() {
+        right
+    } else if main.x - work_area.x >= work_area.right() - main.right() {
+        work_area.x
+    } else {
+        (work_area.right() - width).max(work_area.x)
+    };
+    let y = top.min(work_area.bottom() - height).max(work_area.y);
+    (x, y)
+}
+
 fn main_window<R: Runtime>(app: &AppHandle<R>) -> Option<WebviewWindow<R>> {
     app.get_webview_window(MAIN)
 }
@@ -643,7 +670,7 @@ fn browser_args(hardware_acceleration: bool) -> String {
 
 /// 本次运行使用的 WebView2 启动参数。所有窗口必须相同，才能共用同一个浏览器进程；
 /// 硬件加速设置在首次创建窗口时读取，修改后重启程序才生效。
-pub(crate) fn browser_args_for<R: Runtime>(app: &AppHandle<R>) -> String {
+fn browser_args_for<R: Runtime>(app: &AppHandle<R>) -> String {
     let hardware_acceleration = *app
         .state::<WindowState>()
         .hardware_acceleration
@@ -652,25 +679,63 @@ pub(crate) fn browser_args_for<R: Runtime>(app: &AppHandle<R>) -> String {
 }
 
 /// 设置中的深浅色对应的窗口主题，新建窗口时使用。
-pub(crate) fn theme_for<R: Runtime>(app: &AppHandle<R>) -> Option<tauri::Theme> {
+fn theme_for<R: Runtime>(app: &AppHandle<R>) -> Option<tauri::Theme> {
     window_theme(app.state::<Config>().read(|s| s.theme))
 }
 
-/// 按 `tauri.conf.json` 中的配置创建主窗口（初始隐藏）。
-fn create<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<WebviewWindow<R>> {
-    let config = app
-        .config()
+/// `tauri.conf.json` 中主窗口的配置，也是设置窗口和详情浮窗的模板。
+fn main_config<R: Runtime>(app: &AppHandle<R>) -> WindowConfig {
+    app.config()
         .app
         .windows
         .iter()
         .find(|w| w.label == MAIN)
-        .expect("tauri.conf.json 中缺少主窗口配置");
+        .expect("tauri.conf.json 中缺少主窗口配置")
+        .clone()
+}
+
+/// 以主窗口的配置为模板创建设置窗口、详情浮窗（初始隐藏）：无边框、Mica 背景（主窗口创建时去掉了 Mica，
+/// 这里保留）、不在任务栏显示，装上与主窗口相同的右键菜单（复制文字、复制路径等）。
+/// WebView2 启动参数必须与主窗口一致，否则两者无法共用浏览器进程，创建会失败。
+/// `configure` 在此基础上再调整配置，`script` 为页面的初始化脚本。
+pub(crate) fn create_companion<R: Runtime>(
+    app: &AppHandle<R>,
+    label: &str,
+    title: &str,
+    (width, height): (f64, f64),
+    configure: impl FnOnce(&mut WindowConfig),
+    script: Option<String>,
+) -> tauri::Result<WebviewWindow<R>> {
+    let mut config = main_config(app);
+    config.label = label.into();
+    config.title = title.into();
+    config.width = width;
+    config.height = height;
+    config.min_width = None;
+    config.max_width = None;
+    config.visible = false;
+    configure(&mut config);
+    let mut builder = WebviewWindowBuilder::from_config(app, &config)?
+        .additional_browser_args(&browser_args_for(app))
+        .theme(theme_for(app));
+    if let Some(script) = script {
+        builder = builder.initialization_script(script);
+    }
+    let window = builder.build()?;
+    let _ = window.with_webview(move |webview| {
+        crate::context_menu::install(&webview.controller(), &webview.environment())
+    });
+    Ok(window)
+}
+
+/// 按 `tauri.conf.json` 中的配置创建主窗口（初始隐藏）。
+fn create<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<WebviewWindow<R>> {
+    let mut config = main_config(app);
     mark_open(app, "开始创建窗口");
     state_of(app).loading.store(true, Ordering::SeqCst);
     // 主窗口大部分是透明的（只有面板可见，见 `fit_height`）：不用 Mica 和系统阴影，
     // 它们会铺满整个窗口，面板的底色、圆角和边框由页面自己画。
     // 设置窗口和详情浮窗以主窗口配置为模板创建，读的是原配置，仍有 Mica 和阴影。
-    let mut config = config.clone();
     config.window_effects = None;
     config.shadow = false;
     let window = WebviewWindowBuilder::from_config(app, &config)?
@@ -2538,5 +2603,72 @@ mod tests {
         let (x, y) = position_near_tray(tray, W, H, monitor, work, 1.0);
         assert!(x >= 1920.0 && x + W <= 3840.0);
         assert_eq!(y, 1032.0 - H - 12.0);
+    }
+
+    /// 1920×1032 的工作区。
+    const BESIDE_WORK: Rect = Rect {
+        x: 0.0,
+        y: 0.0,
+        width: 1920.0,
+        height: 1032.0,
+    };
+
+    fn main_at(x: f64, y: f64, height: f64) -> Rect {
+        rect(x, y, 340.0, height)
+    }
+
+    #[test]
+    fn 旁边的窗口放在主窗口左侧() {
+        let main = main_at(1568.0, 600.0, 420.0);
+        let (x, y) = position_beside(main, BESIDE_WORK, 560.0, 640.0, 8.0, main.bottom() - 640.0);
+        assert_eq!(x, 1568.0 - 8.0 - 560.0);
+        assert_eq!(y, 1020.0 - 640.0);
+    }
+
+    #[test]
+    fn 旁边的窗口左侧放不下时放右侧() {
+        let main = main_at(100.0, 600.0, 420.0);
+        let (x, _) = position_beside(main, BESIDE_WORK, 560.0, 640.0, 8.0, main.y);
+        assert_eq!(x, 100.0 + 340.0 + 8.0);
+    }
+
+    #[test]
+    fn 旁边的窗口两侧都放不下时贴住空间较大一侧() {
+        let work = rect(0.0, 0.0, 900.0, 1032.0);
+        let (x, _) = position_beside(main_at(548.0, 600.0, 420.0), work, 600.0, 640.0, 8.0, 0.0);
+        assert_eq!(x, 0.0, "主窗口在右边：贴住左边");
+        let (x, _) = position_beside(main_at(12.0, 600.0, 420.0), work, 600.0, 640.0, 8.0, 0.0);
+        assert_eq!(x, 300.0, "主窗口在左边：贴住右边");
+    }
+
+    #[test]
+    fn 旁边的窗口上边缘按要求的位置() {
+        let main = main_at(1568.0, 12.0, 300.0);
+        let (_, y) = position_beside(main, BESIDE_WORK, 560.0, 640.0, 8.0, main.y);
+        assert_eq!(y, 12.0, "任务栏在顶部时顶边对齐");
+        // 最大高度设为 100%：主窗口高 1008，中心在工作区上半，但面板贴着底边。
+        let main = main_at(1568.0, 12.0, 1008.0);
+        let (_, y) = position_beside(main, BESIDE_WORK, 560.0, 640.0, 8.0, main.bottom() - 640.0);
+        assert_eq!(y, 1020.0 - 640.0);
+        let main = main_at(1568.0, 400.0, 600.0);
+        let (_, y) = position_beside(main, BESIDE_WORK, 300.0, 200.0, 8.0, main.y + 120.0);
+        assert_eq!(y, 520.0, "详情浮窗与应用行对齐");
+    }
+
+    #[test]
+    fn 旁边的窗口不超出工作区底部和顶部() {
+        let main = main_at(1568.0, 400.0, 600.0);
+        let (_, y) = position_beside(main, BESIDE_WORK, 300.0, 200.0, 8.0, main.y + 580.0);
+        assert_eq!(y, 1032.0 - 200.0, "靠近底部时向上移");
+        let main = main_at(1568.0, 900.0, 120.0);
+        let (_, y) = position_beside(
+            main,
+            BESIDE_WORK,
+            560.0,
+            1100.0,
+            8.0,
+            main.bottom() - 1100.0,
+        );
+        assert_eq!(y, 0.0, "比工作区还高时贴住顶部");
     }
 }
