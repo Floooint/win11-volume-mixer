@@ -34,7 +34,7 @@ const DEFAULT_LOAD_TIMEOUT: u32 = 3;
 pub const VOLUME_FADE_MS_RANGE: std::ops::RangeInclusive<u32> = 100..=1000;
 const DEFAULT_VOLUME_FADE_MS: u32 = 300;
 
-/// 托盘 / 任务栏滚轮每格调节的百分点。
+/// 每次调节的百分点：托盘 / 任务栏滚轮、按住键 + 滚轮每格，音量快捷键每按一次。
 pub const WHEEL_STEP_RANGE: std::ops::RangeInclusive<u32> = 1..=100;
 const DEFAULT_WHEEL_STEP: u32 = 2;
 
@@ -49,10 +49,10 @@ pub const MIN_HEIGHT_PERCENT_RANGE: std::ops::RangeInclusive<u32> = 0..=100;
 pub const MAX_HEIGHT_PERCENT_RANGE: std::ops::RangeInclusive<u32> = 20..=100;
 const DEFAULT_MAX_HEIGHT_PERCENT: u32 = 80;
 
-/// 主面板的字号缩放（百分比），只缩放文字，不缩放间距。
+/// 主窗口的字号缩放（百分比），只缩放文字，不缩放间距。
 pub const FONT_SCALE_RANGE: std::ops::RangeInclusive<u32> = 90..=120;
 
-/// 窗口隐藏后的运行模式。实测数据见 docs/architecture.md“决策记录”。
+/// 窗口隐藏后的运行模式。各项的内存和打开耗时为 release 构建实测。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub enum WindowPolicy {
@@ -89,7 +89,7 @@ pub enum FontMode {
     System,
 }
 
-/// 主面板的圆角风格。每一档里面板、卡片、应用行、按钮的圆角分别设定（见 src/index.css），
+/// 主窗口的圆角风格。每一档里面板、卡片、应用行、按钮的圆角分别设定（见 src/index.css），
 /// 不让用户自由调数值：套在一起的控件内外圆角要对得上，任意数值很难都好看。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -101,7 +101,7 @@ pub enum CornerStyle {
     Round,
 }
 
-/// 主面板的界面密度：只改应用行、卡片的上下内边距和行间距（见 src/index.css），按钮、图标尺寸不变。
+/// 主窗口的界面密度：只改应用行、卡片的上下内边距和行间距（见 src/index.css），按钮、图标尺寸不变。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub enum Density {
@@ -112,18 +112,18 @@ pub enum Density {
     ExtraSpacious,
 }
 
-/// 主面板音量滑块的样式。
+/// 主窗口音量滑块的样式。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub enum SliderStyle {
     /// 细轨道配圆拖柄。
     Classic,
-    /// 和设置页的滑块一样，白色拖柄嵌在粗轨道里。默认（2026-12-11 默认值改为“标准”预设）。
+    /// 和设置页的滑块一样，白色拖柄嵌在粗轨道里。默认，与“标准”预设一致。
     #[default]
     Capsule,
 }
 
-/// 主面板音量滑块的轨道粗细，经典和胶囊样式各按自己的尺寸取三档（见 src/index.css）。
+/// 主窗口音量滑块的轨道粗细，经典和胶囊样式各按自己的尺寸取三档（见 src/index.css）。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub enum TrackThickness {
@@ -187,7 +187,7 @@ pub enum PopupStyle {
     None,
 }
 
-/// 在哪些固定方式下可以按住标题栏拖动主面板（固定方式见 `window::PinMode`）。
+/// 在哪些固定方式下可以按住标题栏拖动主窗口（固定方式见 `window::PinMode`）。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub enum PanelDrag {
@@ -293,7 +293,7 @@ pub enum DeviceIcon {
     Laptop,
 }
 
-/// 常用输出设备，主界面上显示为一个切换按钮。记下名称，设备断开时也能显示。
+/// 常用输出设备，主窗口上显示为一个切换按钮。记下名称，设备断开时也能显示。
 /// 按钮上的名称用设备的重命名（`output_aliases`），不另存。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -311,19 +311,19 @@ pub enum OutputRow {
     /// 当前设备名，点击打开设备列表。
     #[default]
     Name,
-    /// 常用设备按钮，点击即切换（快捷切换）。
+    /// 常用设备按钮，点击即切换（“显示输出设备”选“常用设备”）。
     Favorites,
     /// 不显示：点卡片或右键“打开设备列表”切换设备。
     Hidden,
 }
 
-/// 主界面常用设备按钮的样式。
+/// 主窗口常用设备按钮的样式。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub enum OutputButtonStyle {
     /// 分段控件：按钮合在一条底色里，选中的一段为卡片色。
     Segmented,
-    /// 浅色按钮：选中的为浅色强调底，其余没有边框和底色。默认（2026-12-11 默认值改为“标准”预设）。
+    /// 浅色按钮：选中的为浅色强调底，其余没有边框和底色。默认，与“标准”预设一致。
     #[default]
     Light,
     /// 紧凑图标：只有图标，放在“总音量”标题行右侧。
@@ -361,7 +361,7 @@ pub struct SeenApp {
     pub last_seen: f64,
 }
 
-/// 增幅器、音量减小的两种模式，只能开一个（2026-12-07 用户决定）。两边不能都是整体（2026-12-09 用户决定）。
+/// 增幅器、音量减小的两种模式，只能开一个。两边不能都是整体。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub enum AmpMode {
@@ -452,7 +452,7 @@ pub struct GroupMember {
     pub full_volume: f64,
 }
 
-/// 应用分组：组内应用在主界面合并为一行，由组音量按比例统一调节。
+/// 应用分组：组内应用在主窗口合并为一行，由组音量按比例统一调节。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct AppGroup {
@@ -462,7 +462,7 @@ pub struct AppGroup {
     pub apps: Vec<GroupMember>,
     /// 组音量（0–1）。组内应用的音量 = 该应用在组音量 100% 时的音量 × 组音量。
     pub volume: f64,
-    /// 在主界面中展开显示组内应用。
+    /// 在主窗口中展开显示组内应用。
     #[serde(default)]
     pub expanded: bool,
 }
@@ -482,7 +482,7 @@ pub struct Settings {
     pub load_timeout_seconds: u32,
     /// 调节系统音量后播放提示音。
     pub volume_feedback: bool,
-    /// 静音时在主面板把音量调到大于 0（拖动、滚轮、输入数字），先取消静音。默认开启，与 Win11 自带面板一致。
+    /// 静音时在主窗口把音量调到大于 0（拖动、滚轮、输入数字），先取消静音。默认开启，与 Win11 自带面板一致。
     pub unmute_on_volume_change: bool,
     /// 音量渐变：在本程序里点击音量条、输入数字、静音 / 取消静音、用快捷键调音量时，音量在 `volume_fade_ms`
     /// 毫秒内逐渐变过去。拖动音量条、滚轮、方向键和外部修改（音量键、音量合成器）不渐变。默认开启。
@@ -494,7 +494,7 @@ pub struct Settings {
     pub popup_direction: PopupDirection,
     pub popup_style: PopupStyle,
     pub popup_speed: PopupSpeed,
-    /// 动画保护：主面板滑入、滑出期间不响应鼠标，免得面板经过光标时误点。默认开启。
+    /// 动画保护：主窗口滑入、滑出期间不响应鼠标，免得面板经过光标时误点。默认开启。
     pub popup_guard: bool,
     /// 窗口宽度（逻辑像素）。
     pub window_width: u32,
@@ -506,9 +506,9 @@ pub struct Settings {
     pub master_at_bottom: bool,
     /// 应用列表倒序：活跃应用排在底部，更靠近任务栏。默认开启。
     pub apps_reversed: bool,
-    /// 标题栏显示“固定窗口”按钮。
     /// 标题栏左侧显示程序名称。
     pub show_title: bool,
+    /// 标题栏显示“定住窗口”按钮。
     pub show_pin_button: bool,
     /// 标题栏显示“新建分组”按钮。
     pub show_group_button: bool,
@@ -516,7 +516,7 @@ pub struct Settings {
     pub show_scene_button: bool,
     /// 标题栏显示“设置”按钮。隐藏后从托盘右键菜单打开设置。
     pub show_settings_button: bool,
-    /// 主面板应用行显示名称。关掉时名称行整行去掉，悬停图标显示名称（极简模式）。
+    /// 主窗口应用行显示名称。关掉时名称行整行去掉，悬停图标显示名称（极简模式）。
     pub show_app_names: bool,
     /// 正在出声的应用名称前显示跳动的播放图标。不显示名称时也不显示。
     pub show_playing_icon: bool,
@@ -524,17 +524,17 @@ pub struct Settings {
     pub show_app_info: bool,
     /// 总音量卡片显示“总音量”标题，默认开启。和设备行都不显示时，音量数字也不显示。
     pub show_master_title: bool,
-    /// 按住标题栏拖动主面板。位置不记住，下次打开仍贴近托盘。
+    /// 按住标题栏拖动主窗口。位置不记住，下次打开仍贴近托盘。
     pub panel_drag: PanelDrag,
-    /// 界面使用 GPU 渲染，默认开启。关闭时窗口显示期间少占约 70 MB 内存（实测见
-    /// docs/architecture.md），界面简单，软件渲染也足够流畅。重启程序后生效。
+    /// 界面使用 GPU 渲染，默认开启。关闭时窗口显示期间少占约 70 MB 内存（主要是
+    /// WebView2 GPU 进程），界面简单，软件渲染也足够流畅。重启程序后生效。
     pub hardware_acceleration: bool,
     pub theme: ThemeMode,
     /// 强调色 `#RRGGBB`；`None` 表示跟随 Windows 强调色。
     pub accent: Option<String>,
     pub font: FontMode,
     pub corners: CornerStyle,
-    /// 主面板的字号缩放（百分比）。
+    /// 主窗口的字号缩放（百分比）。
     pub font_scale: u32,
     pub density: Density,
     pub slider_style: SliderStyle,
@@ -565,7 +565,7 @@ pub struct Settings {
     pub tray_style: TrayStyle,
     /// 在任务栏任意位置滚动滚轮调节系统音量（默认只在托盘图标上）。
     pub taskbar_wheel: bool,
-    /// 托盘 / 任务栏滚轮每格、音量快捷键每次调节的百分点（1–100）。
+    /// 托盘 / 任务栏滚轮、按住键 + 滚轮每格，音量快捷键每次调节的百分点（1–100）。
     pub wheel_step: u32,
     /// 托盘 / 任务栏滚轮停止后播放提示音。
     pub wheel_feedback: bool,
@@ -576,7 +576,7 @@ pub struct Settings {
     /// 托盘图标颜色 `#RRGGBB`；`None` 表示跟随任务栏深浅色（深色任务栏为白色，浅色为黑色）。
     pub tray_color: Option<String>,
     /// 还没询问过是否开机自启：旧版本升级上来、注册已被删掉（见 `autostart::repair`）时为 `true`，
-    /// 启动时据此打开窗口、主界面弹出询问，回答后清除。
+    /// 启动时据此打开窗口、主窗口弹出询问，回答后清除。
     pub autostart_prompt: bool,
     /// 用户在本程序中选择的开机自启，启动时据此修复被安装包删掉或路径过时的注册（见 `autostart.rs`）。
     /// `None` 表示还没记录过（0.3.0 及以前的设置文件）。只由后端修改，`set_settings` 不覆盖。
@@ -584,7 +584,7 @@ pub struct Settings {
     /// 已经看过快速入门。没有这一项（新装，或从没有快速入门的旧版本升级上来）时启动后显示快速入门，
     /// 关闭后记为 `true`。只记在设置文件中，删掉设置文件就会重新显示。只由后端修改，`set_settings` 不覆盖。
     pub quickstart_done: bool,
-    /// 总音量卡片里的设备行：设备名、常用设备按钮（快捷切换）或不显示。
+    /// 总音量卡片里的设备行（设置“显示输出设备”）：设备名、常用设备按钮或不显示。
     pub output_row: OutputRow,
     /// 常用输出设备，按按钮顺序排列，最多 `MAX_FAVORITE_OUTPUTS` 个。
     pub favorite_outputs: Vec<FavoriteOutput>,
@@ -599,7 +599,7 @@ pub struct Settings {
     /// 全局快捷键，格式如 `Ctrl+Alt+V`；`None` 表示未设置。
     pub shortcut_toggle_window: Option<String>,
     pub shortcut_open_settings: Option<String>,
-    /// 切换到下一个常用输出设备，只在开启快捷切换时注册。
+    /// 切换到下一个常用输出设备，只在“显示输出设备”选“常用设备”时注册。
     pub shortcut_next_output: Option<String>,
     /// 增减系统音量（每次为 `wheel_step`，按住连续调节）和切换静音。
     pub shortcut_volume_up: Option<String>,

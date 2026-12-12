@@ -63,13 +63,13 @@ impl Motion {
     }
 }
 
-/// 进入：从任务栏一侧轻微滑入。ease-out cubic `cubic-bezier(0.33, 1, 0.68, 1)`，起步快、平稳停下。
+/// 进入：从弹出方向所在的一侧轻微滑入。ease-out cubic `cubic-bezier(0.33, 1, 0.68, 1)`，起步快、平稳停下。
 pub const ENTER: Motion = Motion {
     duration: Duration::from_millis(50),
     curve: CubicBezier::new(0.33, 1.0, 0.68, 1.0),
 };
 
-/// 退出：向任务栏一侧滑出屏幕。ease-in cubic `cubic-bezier(0.32, 0, 0.67, 0)`，起步慢、逐渐加速。
+/// 退出：向弹出方向所在的一侧滑出屏幕。ease-in cubic `cubic-bezier(0.32, 0, 0.67, 0)`，起步慢、逐渐加速。
 pub const EXIT: Motion = Motion {
     duration: Duration::from_millis(100),
     curve: CubicBezier::new(0.32, 0.0, 0.67, 0.0),
@@ -81,7 +81,8 @@ pub const ENTER_FROM_EDGE: Motion = Motion {
     curve: CubicBezier::new(0.33, 1.0, 0.68, 1.0),
 };
 
-/// 高度变化（切换页面、应用增减）：ease-out cubic，与进入相同的曲线，时长更长以便看清变化。
+/// 面板高度变化（切换页面、应用增减）：在页面里播放，与前端 `PANEL_TRANSITION_MS`
+/// （src/hooks/use-fit-window-height.ts）的时长和曲线保持一致。后端只用时长：面板变矮时等收起结束再缩小可见区域。
 pub const RESIZE: Motion = Motion {
     duration: Duration::from_millis(180),
     curve: CubicBezier::new(0.33, 1.0, 0.68, 1.0),

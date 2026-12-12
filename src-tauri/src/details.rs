@@ -2,7 +2,7 @@
 //! 应用行在主窗口或设置窗口（“应用”列表）中，浮窗贴着该窗口显示。
 //! 再次点击同一应用、点击窗口其他位置、窗口失去焦点或关闭时消失。
 //!
-//! 单独的无边框小窗口（与主窗口同样的 Mica 背景），带 `WS_EX_NOACTIVATE`，显示时不抢焦点。
+//! 单独的无边框小窗口（Mica 背景），带 `WS_EX_NOACTIVATE`，显示时不抢焦点。
 //! 点击浮窗时 WebView2 仍会激活它，主窗口和浮窗之间切换焦点不算失焦（见 `window::handle_event`）。
 //! 首次需要时才创建，主窗口隐藏时销毁，平时不占内存。
 //!
@@ -34,7 +34,7 @@ pub struct AppDetails {
     pub app: AppAudio,
     /// 用户起的名称。
     pub alias: Option<String>,
-    /// 应用没在运行（设置页“应用”列表中的记录）时为 `false`，`app` 中的音量为上次记下的音量。
+    /// 应用没在运行（设置页“应用”列表中的记录）时为 `false`，`app` 中的音量只是占位，不记录音量。
     pub running: bool,
     /// 没在运行时，最近一次出现或退出的时间（自 1970 年起的毫秒数）；不知道时为 `None`。
     pub last_seen: Option<f64>,
@@ -114,7 +114,7 @@ pub fn ready<R: Runtime>(window: &WebviewWindow<R>, content_height: f64) {
         let Ok(request) = state.request.lock() else {
             return;
         };
-        // 渲染期间已经取消（鼠标移开）时不显示。
+        // 渲染期间已经取消（再次点击、点到别处、失焦等）时不显示。
         let Some(request) = request.as_ref() else {
             return;
         };
@@ -161,7 +161,7 @@ pub fn hide<R: Runtime, M: Manager<R>>(manager: &M) {
     });
 }
 
-/// 浮窗贴着 `anchor` 窗口显示时隐藏（该窗口关闭时调用）。
+/// 浮窗贴着 `anchor` 窗口显示时隐藏（该窗口关闭、主窗口面板高度变化时调用）。
 pub fn hide_if_anchored<R: Runtime, M: Manager<R>>(manager: &M, anchor: &str) {
     let anchored = manager
         .state::<DetailsState>()
@@ -198,7 +198,7 @@ pub fn destroy<R: Runtime, M: Manager<R>>(manager: &M) {
     }
 }
 
-/// 以主窗口的配置为模板创建浮窗（初始隐藏）：同样无边框、Mica 背景、不在任务栏显示。
+/// 以主窗口的配置为模板创建浮窗（初始隐藏）：无边框、Mica 背景（主窗口创建时去掉了 Mica，这里保留）、不在任务栏显示。
 /// WebView2 启动参数必须与主窗口一致，否则两者无法共用浏览器进程，创建会失败。
 fn create<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     let mut config = app

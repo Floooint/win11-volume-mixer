@@ -136,7 +136,7 @@ export function DetailsView() {
               [
                 details.lastSeen === null
                   ? t.details.notRunning
-                  : fmt(t.details.lastRun, { time: formatLastSeen(details.lastSeen) }),
+                  : fmt(t.settings.appList.lastSeen, { time: formatLastSeen(details.lastSeen) }),
               ]
           )
             .filter(Boolean)

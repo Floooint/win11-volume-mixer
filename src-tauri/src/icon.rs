@@ -1,7 +1,8 @@
 //! 应用图标：通过 Shell 提取 exe / UWP 应用图标，编码为 PNG 并缓存，
 //! 经自定义协议 `appicon` 提供给前端（前端用 `convertFileSrc(source, "appicon")` 生成地址）。
 //!
-//! 图标来源由 `audio::app_info` 决定，见 docs/architecture.md“应用图标”。
+//! 图标来源由 `audio::app_info` 决定。前端拿到的是来源（exe 路径或 `shell:AppsFolder\<AUMID>`）而不是图片，
+//! 音量变化推送时不会反复传输图片。
 
 use std::collections::HashMap;
 use std::sync::Arc;

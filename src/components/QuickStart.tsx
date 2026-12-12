@@ -115,7 +115,7 @@ const FEATURES: { key: Feature; icon: LucideIcon; title: string; hint: string; o
     key: "reduce",
     icon: Feather,
     title: t.quickstart.features.reduce,
-    hint: t.quickstart.features.reduceHint,
+    hint: t.amp.reduceEnableDescription,
     on: (s) => s.reduceEnabled,
   },
   {
@@ -496,7 +496,7 @@ function StepContent({
           </SettingsGroup>
         </>
       );
-    // 预设下面先放窗口宽度和滑块样式（最影响观感，2026-12-12 用户要求），再是几个示例卡片；
+    // 预设下面先放窗口宽度和滑块样式（最影响观感），再是几个示例卡片；
     // 圆角、字号、密度等收进“细调”，需要时再展开。
     case "main":
       return (
@@ -630,7 +630,7 @@ function StepContent({
           </MoreSettings>
         </>
       );
-    // 与设置页“输出设备”相同：快捷切换（含按钮样式）和设备列表，点亮星标后主窗口立即出现按钮。
+    // 与设置页“输出设备”相同：显示输出设备（含常用设备按钮样式）和设备列表，点亮星标后主窗口立即出现按钮。
     case "output":
       return (
         <>
@@ -821,7 +821,7 @@ function featureStatus(key: Feature, s: Settings_Serialize): { on: boolean; text
 
 /**
  * “完成”一步：勾选过的功能各一行，写出当前状态（勾了但没开的注明未开启，可在设置中打开）。
- * 不放“打开主窗口”：快速入门在设置窗口中，主窗口一直开在旁边（2026-12-11 用户指出）。
+ * 不放“打开主窗口”：快速入门在设置窗口中，主窗口一直开在旁边。
  */
 function Summary({ s, chosen }: { s: Settings_Serialize; chosen: Feature[] }) {
   const rows = FEATURES.filter((f) => chosen.includes(f.key));

@@ -25,8 +25,7 @@ type SettingsState = {
   defaults: Settings | null;
   error: string | null;
   load: () => Promise<void>;
-  /** 乐观保存：先更新界面，失败时回滚并显示错误。 */
-  /** 保存设置，返回是否成功。 */
+  /** 保存设置，返回是否成功。先更新界面，失败时改用后端保存的设置并显示错误。 */
   save: (patch: Partial<Settings>) => Promise<boolean>;
   /** 只更新界面、不写入设置文件，如拖动取色器时预览颜色；松手后再 `save`。 */
   preview: (patch: Partial<Settings>) => void;

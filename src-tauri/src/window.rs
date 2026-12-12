@@ -94,14 +94,14 @@ pub struct WindowState {
     animation: Generation,
     /// 是否正在播放滑出动画。
     hiding: AtomicBool,
-    /// 是否正在播放滑入动画。此时高度变化不做动画，避免两个动画同时移动窗口。
+    /// 是否正在播放滑入动画。此时尺寸变化交给滑入动画（见 `enter_size`），避免两处同时移动窗口。
     entering: AtomicBool,
     /// 滑入动画使用的窗口外框尺寸。滑入期间的高度变化只更新这里，由滑入动画逐帧应用；
-    /// 滑入结束时在持有锁的情况下清除，之后的高度变化走正常的高度动画。
+    /// 滑入结束时在持有锁的情况下清除，之后的尺寸变化直接设置。
     enter_size: Mutex<Option<PhysicalSize<u32>>>,
     /// 为打开而新建窗口时的分段计时，前端报告内容就绪后输出并清除。
     open_timing: Mutex<Option<OpenTiming>>,
-    /// 高度动画代数，新的高度变化会取消进行中的动画（以及面板变矮后延迟缩小的可见区域）。
+    /// 面板变矮后延迟缩小可见区域的代数：新的高度变化、收起窗口、宽度变化时加一，作废还没执行的缩小。
     resize: Generation,
     /// 面板贴着的边和高度，见 `fit_height`。
     panel: Mutex<Panel>,
@@ -918,7 +918,7 @@ fn disable_system_transitions<R: Runtime>(window: &WebviewWindow<R>) {
 
 /// 不让系统在主窗口顶部画标题栏。无边框窗口仍带 `WS_CAPTION`（tao 靠 `WM_NCCALCSIZE` 去掉标题栏占的区域），
 /// 激活状态改变（`WM_NCACTIVATE`，如打开、关闭设置窗口）时系统的默认处理会把标题栏画到窗口顶部。
-/// 窗口里面板以外是透明的，可见区域包含面板以外的部分时（原来回弹动画为“外部”时面板上方留有余量），
+/// 窗口里面板以外是透明的，可见区域包含面板以外的部分时（如面板变矮后、可见区域还没缩小的那一小段时间），
 /// 标题栏就从那里露出来，收起再打开才消失。
 /// `lParam` 为 -1 时系统不重绘非客户区；tao 处理这条消息时只看 `wParam`（窗口是否激活），不受影响。
 fn suppress_caption_paint<R: Runtime>(window: &WebviewWindow<R>) {
@@ -1220,7 +1220,7 @@ fn present<R: Runtime>(window: &WebviewWindow<R>, tray: Option<Rect>) {
         if !completed {
             return;
         }
-        // 持有锁直到结束：此后的高度变化不再交给滑入动画，走正常的高度动画，不会丢失。
+        // 持有锁直到结束：此后的尺寸变化不再交给滑入动画，由 `fit_height` 直接设置，不会丢失。
         let Ok(mut enter_size) = state.enter_size.lock() else {
             return;
         };
@@ -1264,7 +1264,7 @@ fn hide<R: Runtime>(window: &tauri::Window<R>) {
     crate::details::destroy(window);
     // 设置窗口也一起关闭（托盘图标、快捷键收起主窗口时）。
     crate::settings_window::destroy(window);
-    // 也会取消进行中的滑入动画和高度动画。
+    // 也会取消进行中的滑入动画和等待中的可见区域缩小。
     let generation = state.animation.next();
     state.entering.store(false, Ordering::SeqCst);
     state.resize.next();
@@ -1734,7 +1734,7 @@ fn try_apply_width<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<()> {
         return Ok(());
     }
     let state = window.state::<WindowState>();
-    // 取消进行中的高度动画，它按旧宽度逐帧设置尺寸。
+    // 作废等待中的可见区域缩小，它按旧宽度设置区域。
     state.resize.next();
     // 面板模式下按新宽度重设可见区域。
     let panel = state.panel.lock().map(|p| *p).unwrap_or_default();
@@ -2008,8 +2008,8 @@ pub fn final_rect<R: Runtime>(window: &WebviewWindow<R>) -> Option<Rect> {
 
 /// 失焦自动隐藏；关闭请求（如 Alt+F4）改为隐藏，程序继续在托盘运行。
 ///
-/// 主窗口和详情浮窗算作一个整体：点击浮窗（WebView2 会激活它）或从浮窗点回主窗口时，
-/// 焦点只是在两者之间切换，不算失焦。焦点离开两者时收起浮窗，主窗口按固定模式决定是否隐藏。
+/// 主窗口、详情浮窗和设置窗口算作一个整体：点击浮窗（WebView2 会激活它）或在这几个窗口之间点来点去时，
+/// 焦点只是在它们之间切换，不算失焦。焦点离开它们时收起浮窗，主窗口按固定模式决定是否隐藏。
 pub fn handle_event<R: Runtime>(window: &tauri::Window<R>, event: &WindowEvent) {
     let label = window.label();
     if label != MAIN && label != crate::details::LABEL && label != crate::settings_window::LABEL {
@@ -2046,7 +2046,7 @@ pub fn handle_event<R: Runtime>(window: &tauri::Window<R>, event: &WindowEvent) 
     }
 }
 
-/// 前台窗口是主窗口或详情浮窗。失焦事件到达时前台窗口已经切换。
+/// 前台窗口是主窗口、详情浮窗或设置窗口。失焦事件到达时前台窗口已经切换。
 fn foreground_is_ours<R: Runtime, M: Manager<R>>(manager: &M) -> bool {
     use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
     // SAFETY: 只读取前台窗口句柄。
@@ -2061,7 +2061,7 @@ fn foreground_is_ours<R: Runtime, M: Manager<R>>(manager: &M) -> bool {
         })
 }
 
-/// 焦点离开主窗口和详情浮窗：按固定模式隐藏主窗口。
+/// 焦点离开主窗口、详情浮窗和设置窗口：按固定模式隐藏主窗口。
 fn hide_on_blur<R: Runtime>(app: &AppHandle<R>) {
     let Some(window) = main_window(app) else {
         return;
@@ -2071,7 +2071,7 @@ fn hide_on_blur<R: Runtime>(app: &AppHandle<R>) {
     if !window.is_visible().unwrap_or(false)
         || !pin_mode(app).hides_on_blur()
         || state.hold_open.load(Ordering::SeqCst)
-        // 打开设置窗口期间不因失焦隐藏，两个窗口一直置顶，调设置时能同时看到主界面。
+        // 打开设置窗口期间不因失焦隐藏，两个窗口一直置顶，调设置时能同时看到主窗口。
         || crate::settings_window::is_open(app)
     {
         return;

@@ -267,14 +267,14 @@ pub fn set_wheel_modifiers(app: &AppHandle) {
     });
 }
 
-/// 设置中的“悬停任务栏时预加载窗口”变化后调用。可在任意线程调用。
+/// 设置中的“悬停托盘区时预加载”变化后调用。可在任意线程调用。
 pub fn set_prewarm(app: &AppHandle, enabled: bool) {
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || wheel::set_prewarm(&handle, enabled));
 }
 
-/// 音量快捷键：按“每格音量”调节系统音量 / 切换静音，浮层和提示音与托盘滚轮相同。
 pub use promoted::is_promoted;
+/// 音量快捷键：按“每次调节幅度”调节系统音量 / 切换静音，浮层和提示音与托盘滚轮相同。
 pub use wheel::{adjust_master, toggle_mute};
 pub use wheel_block::{is_valid as wheel_keys_valid, same as wheel_keys_same};
 
@@ -430,7 +430,7 @@ fn refresh(app: &AppHandle) {
         inner.mute_state = Some(mute_state);
     }
 
-    // 与主界面一致：不显示设置中隐藏的设备（正在播放或通话的设备除外）。
+    // 与主窗口一致：不显示设置中隐藏的设备（正在播放或通话的设备除外）。
     let outputs_state: Vec<_> = inner
         .outputs
         .iter()

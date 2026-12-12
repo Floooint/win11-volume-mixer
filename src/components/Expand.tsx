@@ -2,11 +2,11 @@ import { AnimatePresence, motion } from "motion/react";
 import { type ReactNode, useRef } from "react";
 import { announceHeightAnimation } from "@/hooks/use-fit-window-height";
 
-/** 与主界面列表动画（MainPage 的 `LIST_TRANSITION`）、窗口高度动画（animation.rs 的 RESIZE）一致。 */
+/** 与主窗口列表动画（MainPage 的 `LIST_TRANSITION`）、窗口高度动画（animation.rs 的 RESIZE）一致。 */
 const TRANSITION = { duration: 0.18, ease: [0.33, 1, 0.68, 1] } as const;
 
 /**
- * 展开 / 折叠的内容：高度从 0 到自然高度，窗口高度同时以动画调整（做法同主界面的分组）。
+ * 展开 / 折叠的内容：高度从 0 到自然高度，窗口高度同时以动画调整（做法同主窗口的分组）。
  * 在浮层中使用时（不影响窗口高度）传 `fitWindow={false}`。
  */
 export function Expand({

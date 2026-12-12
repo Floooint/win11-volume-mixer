@@ -224,7 +224,7 @@ export function useAppCandidates() {
 }
 
 /**
- * 设置页“增幅器（Beta）”：增幅器的总开关（打开前确认风险），模式、限幅等；音量减小的开关、模式；
+ * 设置页“增幅与减小”：增幅器的总开关（打开前确认风险），模式、限幅等；音量减小的开关、模式；
  * 以及两者单应用模式下加入的应用（从正在运行和用过声音的应用中挑，每个一条增幅条 / 减小条）。
  * 规则见 src-tauri/src/audio/boost.rs。`only`：只显示其中一个功能（快速入门里两者各占一步）。
  */
@@ -249,7 +249,7 @@ export function AmpSettings({ only }: { only?: AmpKind }) {
   const boostIds = new Set(s.ampApps.map((a) => a.appId));
   const reduceIds = new Set(s.reduceApps.map((a) => a.appId));
 
-  // 两边不能都是整体：一边选整体时，另一边若是整体改为单应用（2026-12-09 用户决定）。
+  // 两边不能都是整体：一边选整体时，另一边若是整体改为单应用。
   const setMode = (kind: AmpKind, mode: AmpMode) => {
     const otherOverall = kind === "boost" ? s.reduceMode === "overall" : s.ampMode === "overall";
     const other = mode === "overall" && otherOverall;
@@ -298,7 +298,7 @@ export function AmpSettings({ only }: { only?: AmpKind }) {
                           <span className="flex shrink-0 items-center gap-1">
                             {!runningIds.has(app.appId) && (
                               <span className="text-xs text-muted-foreground">
-                                {t.amp.notRunning}
+                                {t.details.notRunning}
                               </span>
                             )}
                             <IconButton
@@ -345,7 +345,7 @@ export function AmpSettings({ only }: { only?: AmpKind }) {
             description={t.amp.enableDescription}
             isDefault={isDefault("ampEnabled")}
             onReset={() => reset("ampEnabled")}
-            // 关闭时收起子设置，同“输出设备快捷切换”。
+            // 关闭时收起子设置，同输出设备页“显示输出设备”。
             subOpen={s.ampEnabled}
             sub={
               <SubSettings>

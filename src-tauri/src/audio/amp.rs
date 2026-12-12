@@ -49,7 +49,7 @@ const PENDING_MAX_MS: u32 = 200;
 const WAIT_MS: u32 = 20;
 
 /// 一个放大中的进程。析构时通知线程停止，不等它结束：线程可能正卡在激活里（最长 5 秒），
-/// 等的话音频线程跟着卡住，主面板调音量没反应。线程最多 `WAIT_MS` 后自己退出。
+/// 等的话音频线程跟着卡住，主窗口调音量没反应。线程最多 `WAIT_MS` 后自己退出。
 pub struct Engine {
     pub device_id: String,
     shared: Arc<Shared>,
@@ -433,7 +433,7 @@ impl IActivateAudioInterfaceCompletionHandler_Impl for Activated_Impl {
 impl IAgileObject_Impl for Activated_Impl {}
 
 /// Windows 按程序路径记住会话的音量和静音：用户在音量合成器里调低或静音过本程序，放大后的声音就跟着
-/// 变小或听不到（原型踩过的坑）。主面板不显示本程序，调不回来，所以这里把本程序在该设备上的会话
+/// 变小或听不到（原型踩过的坑）。主窗口不显示本程序，调不回来，所以这里把本程序在该设备上的会话
 /// 设回 100%、取消静音。
 fn reset_self(device: &IMMDevice) {
     let result = (|| -> Result<()> {

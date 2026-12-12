@@ -24,7 +24,7 @@ function WindowShell({ children }: { children: ReactNode }) {
     else delete document.documentElement.dataset.font;
   }, [font]);
   // 圆角、字号、界面密度、滑块样式、界面动效（见 src/index.css）。在绘制前应用，打开窗口时不闪默认外观。
-  // 圆角、字号、密度、滑块样式只改主面板（CSS 按 data-window 区分；字号只在主窗口设置）。
+  // 圆角、字号、密度、滑块样式只改主窗口（CSS 按 data-window 区分；字号只在主窗口设置）。
   const corners = useSettingsStore((s) => s.settings?.corners ?? "standard");
   const fontScale = useSettingsStore((s) => s.settings?.fontScale ?? 100);
   const density = useSettingsStore((s) => s.settings?.density ?? "standard");
@@ -72,7 +72,7 @@ export default function App() {
   useLayoutEffect(() => markOpen("React 首次渲染完成"), []);
   return (
     <WindowShell>
-      {/* 设置在主窗口旁边的单独窗口中打开，调设置时能同时看到主界面。 */}
+      {/* 设置在主窗口旁边的单独窗口中打开，调设置时能同时看到主窗口。 */}
       {/* 设置按钮：没打开时打开，已打开时关闭。 */}
       <MainPage onOpenSettings={() => void commands.toggleSettingsWindow()} />
     </WindowShell>
@@ -116,7 +116,7 @@ declare global {
   interface Window {
     /** 设置窗口先显示快速入门（src-tauri/src/settings_window.rs 创建窗口时注入）。 */
     __QUICKSTART__?: boolean;
-    /** 设置窗口先显示哪一页（如主界面右键“打开设备列表”时为 `outputs`），同上注入。 */
+    /** 设置窗口先显示哪一页（如主窗口右键“打开设备列表”时为 `outputs`），同上注入。 */
     __SETTINGS_PAGE__?: string | null;
   }
 }

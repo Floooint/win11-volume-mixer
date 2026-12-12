@@ -152,7 +152,7 @@ struct State {
     engines: HashMap<u32, Engine>,
     /// 放大线程出错退出的进程和设备。进程还在这个设备上时不再重试，这个应用也不压低，保持原声。
     failed_engines: HashSet<(u32, String)>,
-    /// 要放大但放大失败、或进程树不能录（`blocked_pids`）的应用，主面板标出。
+    /// 要放大但放大失败、或进程树不能录（`blocked_pids`）的应用，主窗口标出。
     boost_failed: HashSet<String>,
     /// 不能放大的会话进程（见 `boost::blocked_pids`）和父进程表，会话增减时重新计算。
     blocked_pids: HashSet<u32>,
@@ -377,7 +377,7 @@ impl State {
                 self.refresh_outputs();
                 self.mark_dirty(false);
             }
-            // 还原放大失败的应用，主面板标出。
+            // 还原放大失败的应用，主窗口标出。
             Msg::EngineStopped => {
                 self.sync_amp(false);
                 self.mark_dirty(false);
@@ -530,7 +530,7 @@ impl State {
                 // 设置里只有设置文件的位置，恢复文件的位置在启动时就定了。
                 self.amp.recovery = self.amp.recovery.take().or(recovery);
                 self.sync_amp(true);
-                // 还原、压低后主界面显示的音量会变。
+                // 还原、压低后主窗口显示的音量会变。
                 self.mark_dirty(false);
             }
             Command::SetAmpBoost(app_id, boost, reply) => {
@@ -570,7 +570,7 @@ impl State {
                 if !self.amp.background.is_empty() {
                     self.refresh_foreground();
                     self.sync_amp(false);
-                    // 主面板上“后台静音中”的图标。
+                    // 主窗口应用行上的后台静音图标。
                     self.mark_dirty(false);
                 }
             }
@@ -701,7 +701,7 @@ impl State {
         let own = std::process::id();
         let mut apps = aggregate::aggregate(self.sessions.values().filter_map(|session| {
             // 本程序自己的会话（提示音、增幅器放大后的声音）不显示：它的音量会乘到所有放大的声音上，
-            // 调低、静音后被放大的应用看起来正常却没声（2026-12-08 用户决定一直隐藏）。
+            // 调低、静音后被放大的应用看起来正常却没声，所以一直隐藏。
             if session.is_expired() || session.pid == own {
                 return None;
             }
@@ -1029,7 +1029,7 @@ impl State {
         self.fade_due = None;
     }
 
-    /// 音量和静音状态，同主界面显示的：应用取各会话中最大的音量，全部静音才算静音；被压低的取用户设的音量；
+    /// 音量和静音状态，同主窗口显示的：应用取各会话中最大的音量，全部静音才算静音；被压低的取用户设的音量；
     /// 渐变中的取渐变结束后的。
     fn volume_of(&self, target: &FadeTarget) -> AppResult<VolumeState> {
         let mut state = match target {
@@ -1201,7 +1201,7 @@ impl State {
         for (app_id, sessions) in &apps {
             match (ratio_of(app_id), self.ducked.get(*app_id).copied()) {
                 (Some(ratio), entry) => {
-                    // 第一次压低：用户设的音量取各会话的最大值（与主界面显示的一致）。
+                    // 第一次压低：用户设的音量取各会话的最大值（与主窗口显示的一致）。
                     let mut entry = entry.unwrap_or_else(|| {
                         structural = true;
                         self.restored.remove(*app_id);
@@ -1302,8 +1302,8 @@ impl State {
     }
 
     /// 重新算哪些应用算前台：前台进程和它没有窗口的子孙进程（`background::foreground_family`）里出声的
-    /// 应用，以及和前台进程同一个 exe 的应用（浏览器的音频进程等）。桌面、任务栏在前台时只算资源管理器
-    /// 自己，否则从开始菜单打开、只在托盘运行的应用都会算前台。
+    /// 应用，以及和前台进程同一个 exe 的应用（浏览器的音频进程等）。文件资源管理器窗口在前台时只算资源管理器
+    /// 自己：从开始菜单、桌面打开的程序都是它的子进程，否则只在托盘运行的应用都会算前台。
     fn refresh_foreground(&mut self) {
         self.foreground_apps.clear();
         let Some(pid) = self.foreground else {
@@ -1403,7 +1403,6 @@ impl Drop for State {
     }
 }
 
-/// 一组操作中只要有一个成功就算成功；全部失败时返回第一个错误。
 fn app_stopped() -> AppError {
     AppError::new(
         ErrorCode::AppNotFound,
@@ -1411,6 +1410,7 @@ fn app_stopped() -> AppError {
     )
 }
 
+/// 一组操作中只要有一个成功就算成功；全部失败时返回第一个错误。
 fn any_ok(results: Vec<AppResult<()>>) -> AppResult<()> {
     if results.iter().any(Result::is_ok) {
         return Ok(());

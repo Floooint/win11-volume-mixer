@@ -917,7 +917,7 @@ function SystemSoundLinks() {
 
 /**
  * 各页“恢复默认”恢复的设置项。只含偏好，不含置顶、隐藏、分组、场景、重命名、常用设备，以及应用和
- * 设备记录这些用户数据；开机自启以系统中的注册为准，也不在其中。“应用”“关于”页没有可以恢复的设置。
+ * 设备记录这些用户数据；开机自启以系统中的注册为准，也不在其中。“关于”页没有可以恢复的设置。
  */
 const PAGE_DEFAULTS: Partial<Record<PageKey, { keys: (keyof Settings)[]; note?: string }>> = {
   general: {
@@ -984,6 +984,7 @@ const PAGE_DEFAULTS: Partial<Record<PageKey, { keys: (keyof Settings)[]; note?: 
     ],
     note: t.settings.resetPageNotes.outputs,
   },
+  apps: { keys: ["recordAppHistory"] },
   amp: { keys: ["ampMode", "ampAllowExtended", "ampLimiter", "ampDuckPercent", "reduceMode"] },
   tray: {
     keys: [
@@ -1149,7 +1150,7 @@ export function SettingsPage({
   const preview = useSettingsStore((s) => s.preview);
   const deleteScene = useSettingsStore((s) => s.deleteScene);
   const isPage = (key: unknown): key is PageKey => PAGES.some((p) => p.key === key);
-  // 打开时可以指定先显示哪一页（主界面右键“打开设备列表”），已打开时由事件切换。
+  // 打开时可以指定先显示哪一页（主窗口右键“打开设备列表”），已打开时由事件切换。
   const [page, setPage] = useState<PageKey>(() =>
     isPage(window.__SETTINGS_PAGE__) ? window.__SETTINGS_PAGE__ : "general",
   );
@@ -1199,7 +1200,7 @@ export function SettingsPage({
     !settings || !defaults || settings[key] === defaults[key];
   const reset = <K extends keyof NonNullable<typeof settings>>(key: K) =>
     defaults && save({ [key]: defaults[key] });
-  /** 改弹出动画的设置：保存后让主面板按新设置收起再弹出一次。 */
+  /** 改弹出动画的设置：保存后让主窗口按新设置收起再弹出一次。 */
   const savePopup = (patch: Parameters<typeof save>[0]) =>
     void save(patch).then((ok) => {
       if (ok) void commands.previewPopup();
@@ -1249,7 +1250,6 @@ export function SettingsPage({
               <SettingRow
                 icon={Volume2}
                 title={t.settings.unmuteOnVolumeChange}
-                help={t.settings.unmuteOnVolumeChangeHelp}
                 isDefault={isDefault("unmuteOnVolumeChange")}
                 onReset={() => reset("unmuteOnVolumeChange")}
               >
@@ -1302,10 +1302,10 @@ export function SettingsPage({
                   onChange={(volumeFade) => save({ volumeFade })}
                 />
               </SettingRow>
-              {/* 不放进“增幅与减小”页：那页是增幅器和音量减小这个 Beta 模块（2026-12-12 用户决定）。 */}
+              {/* 不放进“增幅与减小”页：那页是增幅器和音量减小这个 Beta 模块。 */}
               <BackgroundMuteSetting />
             </SettingsGroup>
-            {/* 也管音量快捷键和“按住键 + 滚轮”，所以不放在“托盘与任务栏”（2026-12-12 用户决定）。 */}
+            {/* 也管音量快捷键和“按住键 + 滚轮”，所以不放在“托盘与任务栏”。 */}
             <SettingsGroup label={t.settings.groups.wheelAndShortcuts}>
               <SettingRow
                 icon={SlidersVertical}
@@ -1649,7 +1649,7 @@ export function SettingsPage({
                 icon={Volume2}
                 title={t.settings.masterCard}
                 description={t.settings.masterCardDescription}
-                // 示例里也能切换设备行，“恢复默认”一起恢复（“重置本页”仍只管本页，设备行归输出设备页）。
+                // 示例里也能切换设备行，“恢复默认”一起恢复（页面标题旁的“恢复默认”仍只管本页，设备行归输出设备页）。
                 isDefault={isDefault("showMasterTitle") && isDefault("outputRow")}
                 onReset={() =>
                   defaults &&

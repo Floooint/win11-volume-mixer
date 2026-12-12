@@ -2,7 +2,7 @@
 //! 换了时通知音频线程（后台静音用）。
 //!
 //! 用 `SetWinEventHook(EVENT_SYSTEM_FOREGROUND)` 接收通知，不轮询；`WINEVENT_SKIPOWNPROCESS` 让本程序的
-//! 窗口（主面板、设置窗口）到前台时不通知，各应用保持原来的前台 / 后台状态，打开主面板调它的音量时
+//! 窗口（主窗口、设置窗口）到前台时不通知，各应用保持原来的前台 / 后台状态，打开主窗口调它的音量时
 //! 不会先被静音。桌面、任务栏等系统界面到前台时也不通知；前台应用的窗口最小化时通知“没有前台应用”。
 
 use std::collections::HashSet;
@@ -152,7 +152,7 @@ pub fn watch(app: &AppHandle) {
             }
             None
         } else if SHELL_CLASSES.contains(&class_name(hwnd).as_str()) {
-            // 点桌面、任务栏、开始菜单不算切走，上一个应用仍在前台（2026-12-10 用户决定）。
+            // 点桌面、任务栏、开始菜单不算切走，上一个应用仍在前台。
             return;
         } else {
             let Some(pid) = window_pid(hwnd) else {

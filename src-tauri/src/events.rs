@@ -42,14 +42,14 @@ pub struct AppRemoveEvent {
 #[tauri_specta(event_name = "settings://changed")]
 pub struct SettingsChangedEvent;
 
-/// 设置窗口打开或关闭。打开期间主窗口不会自动隐藏，主界面据此把图钉按钮显示为定住。
+/// 设置窗口打开或关闭。打开期间主窗口不会自动隐藏，并据此把图钉按钮显示为定住。
 #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
 #[tauri_specta(event_name = "settings://window")]
 pub struct SettingsWindowEvent {
     pub open: bool,
 }
 
-/// 让已经打开的设置窗口切换到指定的一页（如主界面右键“打开设备列表”）。
+/// 让已经打开的设置窗口切换到指定的一页（如主窗口右键“打开设备列表”）。
 #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
 #[tauri_specta(event_name = "settings://page")]
 pub struct SettingsPageEvent {

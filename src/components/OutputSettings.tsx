@@ -55,7 +55,7 @@ const OUTPUT_ROWS: SelectOption<OutputRow>[] = [
 ];
 
 /**
- * 设置页“输出设备”：总音量卡片里显示设备名、常用设备按钮（快捷切换，下挂按钮样式、名称、图标）还是不显示，
+ * 设置页“输出设备”：总音量卡片里显示设备名、常用设备按钮（下挂按钮样式、名称、图标、“⋯”按钮）还是不显示，
  * 和设备列表。设备列表中每个设备一行，
  * 可设为常用、换图标、隐藏、重命名；常用设备排在前面，可拖动调整按钮顺序。
  * 断开的设备只要设置过（常用、隐藏、重命名）也列出。
@@ -448,7 +448,7 @@ function DeviceList() {
             </button>
           </Tooltip>
           <IconButton
-            label={fmt(r.hidden ? t.settings.showInList : t.settings.hideInList, { name: display })}
+            label={r.hidden ? t.settings.showInList : t.settings.hideInList}
             aria-pressed={r.hidden}
             onClick={() => void setOutputHidden({ id: r.id, name: r.name }, !r.hidden)}
             className={cn("size-7", r.hidden && "text-muted-foreground/60")}
@@ -456,7 +456,7 @@ function DeviceList() {
             {r.hidden ? <EyeOff size={15} /> : <Eye size={15} />}
           </IconButton>
           <IconButton
-            label={fmt(t.settings.renameItem, { name: display })}
+            label={t.common.rename}
             onClick={() => setRenaming(r.id)}
             className="size-7"
           >
@@ -480,13 +480,13 @@ function DeviceList() {
     // min-w-0：设备名过长时在行内截断，不把整个设置页撑宽。
     <div className="min-w-0">
       <p className="pb-1 text-xs text-muted-foreground">{t.settings.editIconHint}</p>
-      <ul aria-label={t.settings.favoriteDevices} className="flex flex-col">
+      <ul aria-label={t.settings.outputRows.favorites} className="flex flex-col">
         {favoriteRows.map(renderRow)}
       </ul>
       {favoriteRows.length > 0 && otherRows.length > 0 && (
         <div aria-hidden className="my-1 border-t border-border/70" />
       )}
-      <ul aria-label={t.settings.otherDevices} className="flex flex-col">
+      <ul aria-label={t.main.otherDevices} className="flex flex-col">
         {otherRows.map(renderRow)}
       </ul>
       <div className="mt-1 flex items-start justify-between gap-3 border-t border-border/70 pt-1.5">
@@ -512,7 +512,7 @@ function DeviceList() {
 /**
  * 常用设备拖动排序：从手柄按下后移动，经过其他常用设备（`data-favorite`）时换位，松手保存。
  * 不用 HTML5 拖放：Tauri 在 Windows 上默认接管窗口的拖放（用于拖入文件），网页收不到 dragover / drop。
- * 主界面的应用拖动（`use-app-drag.ts`）也是这样做的。按 Esc 或窗口失焦时取消。
+ * 主窗口的应用拖动（`use-app-drag.ts`）也是这样做的。按 Esc 或窗口失焦时取消。
  */
 function useFavoriteDrag(saved: string[], onCommit: (order: string[]) => void) {
   const [state, setState] = useState<{ id: string; order: string[] } | null>(null);

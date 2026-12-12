@@ -52,10 +52,10 @@ function positionOf(levels: number[], value: number): number {
 const THUMB = "10px";
 
 /**
- * 主面板音量条下方的细增幅条（增幅器，1.00x–`max`）或减小条（音量减小，0.01x–1.00x）：1.00x 为原音量。
+ * 主窗口音量条下方的细增幅条（增幅器，1.00x–`max`）或减小条（音量减小，0.01x–1.00x）：1.00x 为原音量。
  * 拖动时 `onChange`（只改后端，不写设置），松手时 `onCommit`。左侧图标的宽度与音量条左侧的静音按钮相同。
  * 图标后面一直显示倍数（宽度按当前最大增幅固定，倍数变化时条不跟着变长变短），点击后可直接输入；
- * 条伸到最右端，与音量条右端对齐。手感同主面板音量条：点击轨道时拖柄回弹、到头后还往外拖时轨道往外带、
+ * 条伸到最右端，与音量条右端对齐。手感同主窗口音量条：点击轨道时拖柄回弹、到头后还往外拖时轨道往外带、
  * 按住时拖柄缩小（随“按住变形”设置）。
  * `bubble`：不显示应用名称时，倍数改为拖柄上方的气泡（不能输入），条从图标后面开始，与音量条对齐。
  */
@@ -93,7 +93,7 @@ export function BoostBar({
   const rootRef = useRef<HTMLSpanElement>(null);
   /** 到头后还往外拖或按方向键时轨道往外带一下，见 src/lib/elastic.ts。 */
   const edge = useElasticEdge(rootRef);
-  /** 看得见的拖柄和填充按 --vol-p 画，点击轨道时带回弹，同主面板音量条（见 src/lib/slider-spring.ts）。 */
+  /** 看得见的拖柄和填充按 --vol-p 画，点击轨道时带回弹，同主窗口音量条（见 src/lib/slider-spring.ts）。 */
   const spring = useSliderSpring(rootRef, "--vol-p", p, edge);
   /** 本次按下后还没拖动：值变化时回弹。 */
   const pressBounce = useRef(false);
@@ -192,7 +192,7 @@ export function BoostBar({
         className="group group/boost relative flex h-4 min-w-0 flex-1 cursor-pointer touch-none items-center select-none"
       >
         {/*
-          看得见的填充和拖柄按 --vol-p 自己画（同主面板音量条），Radix 的拖柄不可见，只负责焦点、键盘和读屏。
+          看得见的填充和拖柄按 --vol-p 自己画（同主窗口音量条），Radix 的拖柄不可见，只负责焦点、键盘和读屏。
           弹性边界只平移看得见的部分（STRETCH_CLASS），根元素是点击区域，不动。
         */}
         <SliderPrimitive.Track

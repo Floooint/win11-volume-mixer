@@ -1,4 +1,4 @@
-//! 设置窗口：在主窗口旁边（左侧放不下时放右侧）单独打开设置页，调设置时能同时看到主界面。
+//! 设置窗口：在主窗口旁边（左侧放不下时放右侧）单独打开设置页，调设置时能同时看到主窗口。
 //!
 //! 打开期间两个窗口都置顶，点击其他地方也不会隐藏（见 `window::hide_on_blur`）；
 //! 点设置窗口的关闭按钮、Alt+F4，或主窗口收起（托盘图标、快捷键）时关闭。
@@ -126,7 +126,7 @@ pub fn open<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
-/// 通知主界面设置窗口打开或关闭（图钉按钮的显示随之变化）。
+/// 通知主窗口设置窗口打开或关闭（图钉按钮的显示随之变化）。
 fn notify<R: Runtime, M: Manager<R>>(manager: &M, open: bool) {
     use tauri_specta::Event;
     let event = crate::events::SettingsWindowEvent { open };
@@ -207,7 +207,7 @@ pub fn destroy<R: Runtime, M: Manager<R>>(manager: &M) {
         let _ = main.set_always_on_top(crate::window::pin_mode(manager).always_on_top());
     }
     // 显示快速入门时主窗口一直不因失焦收起（见 `window::init`），关闭快速入门后恢复。
-    // 还要在主界面询问开机自启时（旧版本升级上来）保持不收起，等回答后再恢复。
+    // 还要在主窗口询问开机自启时（旧版本升级上来）保持不收起，等回答后再恢复。
     if !manager
         .state::<crate::config::Config>()
         .read(|s| s.autostart_prompt)
@@ -216,7 +216,7 @@ pub fn destroy<R: Runtime, M: Manager<R>>(manager: &M) {
     }
 }
 
-/// 以主窗口的配置为模板创建（初始隐藏）：同样无边框、Mica 背景、不在任务栏显示、置顶。
+/// 以主窗口的配置为模板创建（初始隐藏）：无边框、Mica 背景（主窗口创建时去掉了 Mica，这里保留）、不在任务栏显示、置顶。
 /// WebView2 启动参数必须与主窗口一致，否则两者无法共用浏览器进程，创建会失败。
 fn create<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     let mut config = app

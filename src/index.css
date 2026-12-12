@@ -29,7 +29,7 @@
  * 数值参考 Fluent 2 / Windows 11 的中性色与圆角。
  */
 :root {
-  /* 主面板的字号缩放，由 src/App.tsx 按设置覆盖（只在主窗口），这里是默认值。 */
+  /* 主窗口的字号缩放，由 src/App.tsx 按设置覆盖（只在主窗口），这里是默认值。 */
   --font-scale: 1;
 
   /* 界面字体：默认自带字体，设置为系统字体时 html 带 data-font="system"（见 src/App.tsx）。 */
@@ -63,7 +63,7 @@
   --input: oklch(0.89 0 0);
   --ring: var(--accent-light);
   /*
-   * 胶囊滑块（设置页 SettingControls.tsx 的 Slider、PresetSlider，主面板胶囊样式的 VolumeSlider）：
+   * 胶囊滑块（设置页 SettingControls.tsx 的 Slider、PresetSlider，主窗口胶囊样式的 VolumeSlider）：
    * 灰色轨道、略淡的强调色填充、白色拖柄。引用的颜色深色模式下会换，这两行不必再写一遍。
    */
   --slider-rail: color-mix(in oklab, var(--muted-foreground) 20%, transparent);
@@ -138,7 +138,7 @@ html:not([data-font="system"]) {
 
 /*
  * 圆角。不放进 inline：工具类引用这些变量，主窗口按“圆角”设置整组替换（见下方 data-corners）。
- * panel 只用于主面板外框。
+ * panel 只用于主窗口外框。
  */
 @theme {
   --radius-sm: 4px;
@@ -151,7 +151,7 @@ html:not([data-font="system"]) {
 }
 
 /*
- * 主面板的圆角风格（设置“圆角”，html 带 data-corners，见 src/App.tsx）；标准即上面的默认值。
+ * 主窗口的圆角风格（设置“圆角”，html 带 data-corners，见 src/App.tsx）；标准即上面的默认值。
  * 每档分别设定，不按比例推算：按钮（md）、应用行和图标（lg）、卡片（xl）、面板外框各自取合适的值。
  */
 /* 面板滑入期间窗口会从光标下经过：屏蔽点击、悬浮和滚轮，避免误触和弹出提示。设置中关闭“动画保护”时不屏蔽。 */
@@ -220,7 +220,7 @@ html[data-window="main"][data-corners="round"] {
 }
 
 /*
- * 界面密度（设置“界面密度”，html 带 data-density，见 src/App.tsx）。只用于主面板的应用行、分组、
+ * 界面密度（设置“界面密度”，html 带 data-density，见 src/App.tsx）。只用于主窗口的应用行、分组、
  * 总音量卡片和列表间距，按钮、图标尺寸不变。与圆角一样不放进 inline，主窗口按设置整组替换。
  */
 @theme {
@@ -255,7 +255,7 @@ html[data-window="main"][data-density="extraSpacious"] {
 }
 
 /*
- * 主面板音量滑块的轨道粗细（设置“轨道粗细”，html 带 data-track）。经典样式见下面三条；
+ * 主窗口音量滑块的轨道粗细（设置“轨道粗细”，html 带 data-track）。经典样式见下面三条；
  * 滑块样式为胶囊（html 带 data-slider）时用再下面三条，画法见 VolumeSlider.tsx。
  * 胶囊：--volume-track 是轨道高，--capsule-thumb 是拖柄宽，--capsule-inset 是白色拖柄四周缩进，
  * 白色拖柄高 = 轨道高 − 2 × 缩进，宽 = 拖柄宽 − 2 × 缩进；左右与上下缩进相同，拖到两端时四周留空一样。缩进在 125% 缩放下要是整像素（0.8px 的倍数），
@@ -449,7 +449,7 @@ html[data-window="main"][data-slider="capsule"][data-track="thick"] {
     );
   }
 
-  /* 主面板的应用列表：鼠标在面板里时显示滚动条，移出面板时淡出。 */
+  /* 主窗口的应用列表：鼠标在面板里时显示滚动条，移出面板时淡出。 */
   .scroll-area-autohide {
     --scrollbar-opacity: 0;
     transition: --scrollbar-opacity 200ms;

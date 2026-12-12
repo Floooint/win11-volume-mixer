@@ -1,4 +1,6 @@
-//! 从会话推断所属应用：AppId、显示名称与图标来源。规则见 docs/architecture.md“应用标识与聚合”。
+//! 从会话推断所属应用：AppId、显示名称与图标来源。
+//! 普通程序以小写的 exe 完整路径为 AppId，UWP 应用以包家族名，系统声音固定为 `system`；
+//! 读不到路径的受保护进程用 `pid:<PID>`，名称依次回退到会话显示名、进程快照中的 exe 名。
 
 use std::ffi::c_void;
 use std::path::Path;

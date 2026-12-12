@@ -66,7 +66,7 @@ impl ShortcutAction {
         Self::ALL.into_iter().find(|a| a.id() == id)
     }
 
-    /// 设置中的快捷键；“切换常用设备”只在开启快捷切换且有常用设备时注册。
+    /// 设置中的快捷键；“切换常用设备”只在“显示输出设备”选“常用设备”且有常用设备时注册。
     fn shortcut(self, settings: &Settings) -> Option<&str> {
         match self {
             Self::ToggleWindow => settings.shortcut_toggle_window.as_deref(),

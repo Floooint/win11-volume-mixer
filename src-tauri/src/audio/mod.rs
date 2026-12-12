@@ -1,5 +1,5 @@
 //! 音频模块。所有 COM 对象只在音频线程上创建和调用，
-//! COM 回调只把事件转成 [`Msg`] 发回音频线程。规则见 docs/architecture.md。
+//! COM 回调只把事件转成 [`Msg`] 发回音频线程，回调里不调用 Core Audio 接口、不注册或注销通知。
 
 mod aggregate;
 mod amp;
@@ -88,7 +88,7 @@ pub enum Command {
     SetDefaultOutput(String, OutputRole, Reply<()>),
     /// 是否有应用正在发声（不含系统声音、已静音或音量为 0 的），用于决定是否播放滚轮提示音。
     AnyAppPlaying(Reply<bool>),
-    /// 增幅器设置变化（保存设置后）。
+    /// 增幅器、音量减小或后台静音的设置变化（保存设置后）。
     SetAmp(Box<AmpConfig>),
     /// 拖动增幅条时只改增益，不写设置文件，松手后由保存设置（`SetAmp`）记下。
     /// 应用为 `None` 时是整体增幅。增幅为倍数。

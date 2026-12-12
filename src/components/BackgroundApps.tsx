@@ -48,7 +48,7 @@ export function BackgroundApps() {
                 <div className="flex min-w-0 flex-1 flex-col">
                   <OverflowText className="text-sm">{name}</OverflowText>
                   {!runningIds.has(app.appId) && (
-                    <span className="text-xs text-muted-foreground">{t.amp.notRunning}</span>
+                    <span className="text-xs text-muted-foreground">{t.details.notRunning}</span>
                   )}
                 </div>
                 <NotchSlider

@@ -36,7 +36,7 @@ function VolumeRowSkeleton({ avatar, detail }: { avatar?: boolean; detail?: bool
 }
 
 /**
- * 首次读取音频状态时的主页面占位：系统音量卡片和几行应用，卡片位置随“系统音量置底”设置。
+ * 首次读取音频状态时的主页面占位：总音量卡片和几行应用，卡片位置随“总音量置底”设置。
  * 放在右侧预留了滚动条的滚动区中。
  */
 export function MainPageSkeleton({ masterAtBottom }: { masterAtBottom: boolean }) {

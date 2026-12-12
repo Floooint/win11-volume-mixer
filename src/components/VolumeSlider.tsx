@@ -17,7 +17,10 @@ import { cn } from "@/lib/utils";
 import { reducedMotion } from "@/lib/motion";
 import { useSettingsStore } from "@/stores/settings";
 
-/** 拖动时向后端发送的最小间隔，见 docs/architecture.md“Commands”。 */
+/**
+ * 拖动时向后端发送的最小间隔：不必每次指针移动都发一条命令。后端音频线程对同一目标积压的音量请求
+ * 也只执行最后一个，其余直接回复成功。
+ */
 const SEND_INTERVAL_MS = 30;
 
 /** 滚轮每格调整的音量（0–1），与系统音量面板一致为 2%。 */

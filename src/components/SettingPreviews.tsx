@@ -21,7 +21,7 @@ import { cn } from "@/lib/utils";
 import { fmt, t } from "@/lib/strings";
 
 /**
- * 设置页里主面板各部分的示例：点示例上的部位来显示或隐藏它，改设置不用先想象效果。
+ * 设置页里主窗口各部分的示例：点示例上的部位来显示或隐藏它，改设置不用先想象效果。
  * 隐藏的部位仍留在原处，画成虚线框、变浅，方便再点回来。
  */
 
@@ -98,7 +98,7 @@ type TitleBarPatch = Partial<
   Pick<Settings, "showTitle" | "showSceneButton" | "showGroupButton" | "showPinButton" | "showSettingsButton">
 >;
 
-/** 主面板标题栏的示例：点软件名、各按钮来显示或隐藏。 */
+/** 主窗口标题栏的示例：点软件名、各按钮来显示或隐藏。 */
 export function TitleBarPreview({
   s,
   onChange,
@@ -162,7 +162,7 @@ const NEXT_OUTPUT_ROW: Record<OutputRow, OutputRow> = { name: "favorites", favor
 /**
  * 总音量卡片的示例：点“总音量”标题显示或隐藏；点设备行在设备名、常用设备、不显示之间轮流切换，
  * 右侧的链接跳到输出设备页（选常用设备、按钮样式在那里）。标题和设备行都不显示时，数字改为拖动时的
- * 气泡（见 MainPage 的 `MasterCard`），这里画成不能点的虚线框。
+ * 气泡（见 MainPage 的 `MasterSection`），这里画成不能点的虚线框。
  */
 export function MasterCardPreview({
   showTitle,
@@ -173,7 +173,7 @@ export function MasterCardPreview({
 }: {
   showTitle: boolean;
   outputRow: OutputRow;
-  /** 选了常用设备但还没有常用设备时，主面板仍显示设备名，提示里说明。 */
+  /** 选了常用设备但还没有常用设备时，主窗口仍显示设备名，提示里说明。 */
   hasFavorites: boolean;
   onChange: (patch: Partial<Pick<Settings, "showMasterTitle" | "outputRow">>) => void;
   onOpenOutputs: () => void;

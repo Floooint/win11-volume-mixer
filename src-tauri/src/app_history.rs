@@ -22,7 +22,7 @@ use crate::audio::{AppAudio, OutputDevice, Update};
 use crate::config::{Config, MAX_SEEN_APPS, MAX_SEEN_OUTPUTS, SeenApp, SeenOutput};
 use crate::error::AppResult;
 
-/// 正在运行的应用（当前输出设备上有会话的）和已连接的输出设备，Tauri 全局状态。
+/// 正在运行的应用（任一输出设备上有会话的）和已连接的输出设备，Tauri 全局状态。
 #[derive(Default)]
 pub struct AppHistory {
     running: Mutex<HashMap<String, AppAudio>>,

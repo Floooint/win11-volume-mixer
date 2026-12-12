@@ -248,8 +248,8 @@ impl Listener {
     }
 }
 
-/// 把系统音量调高（`notches` 为正）或调低 `notches` 格，每格为设置中的“每格音量”。
-/// 按设置显示 Windows 音量浮层、调节停止后播放提示音。托盘 / 任务栏滚轮和音量快捷键共用。
+/// 把系统音量调高（`notches` 为正）或调低 `notches` 格，每格为设置中的“每次调节幅度”。
+/// 按设置显示 Windows 音量浮层、调节停止后播放提示音。托盘 / 任务栏滚轮、按住键 + 滚轮和音量快捷键共用。
 /// `fade`：按“音量渐变”设置渐变（快捷键），滚轮不渐变。
 pub fn adjust_master(app: &AppHandle, notches: i32, fade: bool) {
     let (step, feedback, quiet_when_playing, show_osd, fade) = app.state::<Config>().read(|s| {
@@ -261,7 +261,7 @@ pub fn adjust_master(app: &AppHandle, notches: i32, fade: bool) {
             s.fade_time().filter(|_| fade),
         )
     });
-    // 渐变时不显示浮层：浮层要让系统改一次音量，系统的修改不渐变（2026-12-10 用户决定渐变优先）。
+    // 渐变时不显示浮层：浮层要让系统改一次音量，系统的修改不渐变，两者只能取一，渐变优先。
     let (direct, system) = split(notches, step, show_osd && fade.is_none());
     if system == 0 {
         app.state::<AudioService>()
@@ -274,7 +274,7 @@ pub fn adjust_master(app: &AppHandle, notches: i32, fade: bool) {
     }
 }
 
-/// 把前台窗口所属应用的音量调高或调低 `notches` 格（每格为设置中的“每格音量”），调节停止后按设置
+/// 把前台窗口所属应用的音量调高或调低 `notches` 格（每格为设置中的“每次调节幅度”），调节停止后按设置
 /// 播放提示音。前台应用没有在发声时什么也不做。系统音量浮层显示的是总音量，这里不显示。
 fn adjust_foreground_app(app: &AppHandle, notches: i32) {
     let Some(pid) = crate::foreground::foreground_pid() else {

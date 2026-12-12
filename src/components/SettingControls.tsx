@@ -422,7 +422,7 @@ export function Switch({
 /**
  * 整数输入框。输入过程中允许临时的非法值，失焦或回车时再修正到范围内并保存。
  * `optional` 时允许清空：清空表示使用默认值（`placeholder` 显示默认值）。
- * 没在输入时数字用 RollingNumber 显示，拖动旁边的滑块时和主面板的音量数字一样滚动。
+ * 没在输入时数字用 RollingNumber 显示，拖动旁边的滑块时和主窗口的音量数字一样滚动。
  */
 export function NumberInput({
   value,
@@ -743,7 +743,7 @@ export function NotchSlider<T extends string>({
 const PILL_THUMB = 30;
 
 /**
- * 看得见的白色拖柄：带阴影，像一颗按钮压在轨道上。不含圆角：设置页用全圆，主面板随“圆角”设置，
+ * 看得见的白色拖柄：带阴影，像一颗按钮压在轨道上。不含圆角：设置页用全圆，主窗口随“圆角”设置，
  * 由使用处各自加。
  */
 export const PILL_THUMB_LOOK = "bg-(--slider-thumb) shadow-[0_1px_3px_rgb(0_0_0/0.25),0_0_0_0.5px_rgb(0_0_0/0.1)]";
@@ -765,11 +765,11 @@ function PillFill({ p }: { p: number | string }) {
 /** 胶囊滑块看得见的位置：弹簧写在 --pill-p 上，越过两端的部分截掉（改由弹性边界带出轨道）。 */
 const PILL_SHOWN = "clamp(0, var(--pill-p), 1)";
 
-/** 按下后指针移动超过这个距离（px）算拖动：拖柄改为紧跟指针，不再回弹。同主面板音量滑块。 */
+/** 按下后指针移动超过这个距离（px）算拖动：拖柄改为紧跟指针，不再回弹。同主窗口音量滑块。 */
 const DRAG_SLOP = 3;
 
 /**
- * 胶囊滑块看得见的白色拖柄，比拖柄区域四周各小 3px。按住时很快缩小一点，松手回弹放大（同主面板音量滑块）；
+ * 胶囊滑块看得见的白色拖柄，比拖柄区域四周各小 3px。按住时很快缩小一点，松手回弹放大（同主窗口音量滑块）；
  * `pressed` 为表示按住的变体前缀，Tailwind 要看到完整类名，所以两种写法都列出来。
  */
 function PillThumb({ p, pressed }: { p: string; pressed: "group-data-drag:" | "group-active:" }) {
@@ -830,7 +830,7 @@ export function Slider({
   const root = useRef<HTMLSpanElement>(null);
   const edge = useElasticEdge(root);
   const p = (value - min) / (max - min);
-  /** 看得见的拖柄和填充按 --pill-p 画，点击轨道时带回弹，同主面板音量滑块（见 src/lib/slider-spring.ts）。 */
+  /** 看得见的拖柄和填充按 --pill-p 画，点击轨道时带回弹，同主窗口音量滑块（见 src/lib/slider-spring.ts）。 */
   const spring = useSliderSpring(root, "--pill-p", p, edge);
   /** 本次按下后还没拖动：值变化时回弹。 */
   const pressBounce = useRef(false);
@@ -953,7 +953,7 @@ export function PresetSlider({
   const spring = { transitionTimingFunction: NOTCH_SPRING };
   const box = useRef<HTMLSpanElement>(null);
   const edge = useElasticEdge(box);
-  // 拖柄和填充按 --pill-p 画，换档时带回弹，同主面板音量滑块（见 src/lib/slider-spring.ts）：
+  // 拖柄和填充按 --pill-p 画，换档时带回弹，同主窗口音量滑块（见 src/lib/slider-spring.ts）：
   // 中间的档位越过再落定，到两端时拖柄贴住轨道，越过的部分由弹性边界把整条轨道往外带一下。
   const p = position / last;
   const pillSpring = useSliderSpring(box, "--pill-p", p, edge);

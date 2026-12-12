@@ -31,7 +31,7 @@ export function OutputIcon({ kind, className }: { kind: OutputKind; className?: 
 /**
  * 各样式下常用设备按钮的外观：容器、按钮本身、选中块（`SelectionPill`）、选中、未选中（含悬停）。
  * 选中的底色画在滑动的选中块上，按钮本身只管文字颜色。
- * 主窗口的快捷切换和设置页的样式预览共用，预览与实际一致。
+ * 主窗口的常用设备按钮和设置页的样式预览共用，预览与实际一致。
  */
 export const BUTTON_STYLES: Record<
   OutputButtonStyle,

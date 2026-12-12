@@ -73,7 +73,7 @@ import { AMP_BOOST_MIN, ampBoostMax, useSettingsStore } from "@/stores/settings"
 import { fmt, t } from "@/lib/strings";
 
 const PIN_MODES: Record<PinMode, { next: PinMode; label: string }> = {
-  normal: { next: "pinned", label: t.main.pinNormal },
+  normal: { next: "pinned", label: t.common.pinWindow },
   pinned: { next: "pinnedOnTop", label: t.main.pinPinned },
   pinnedOnTop: { next: "normal", label: t.main.pinOnTop },
 };
@@ -212,7 +212,7 @@ function AutostartPrompt() {
  * 窗口每帧都要重排 WebView，动画会卡顿，内容区还会短暂露出空白。
  * 点击列表外、按 Esc 或窗口失焦时收起。
  *
- * 用 `memo`：调应用音量、拖动应用时主面板每次都重新渲染，总音量的数据没变就跳过。
+ * 用 `memo`：调应用音量、拖动应用时主窗口每次都重新渲染，总音量的数据没变就跳过。
  */
 const MasterSection = memo(function MasterSection({
   device,
@@ -256,7 +256,7 @@ const MasterSection = memo(function MasterSection({
   const outputAliases = useSettingsStore((s) => s.settings?.outputAliases ?? NO_OUTPUT_ALIASES);
   const aliases = new Map(outputAliases.map((a) => [a.id, a.alias]));
   const deviceName = aliases.get(device.id) ?? device.name;
-  // 常用设备选过的图标。不开快捷切换时也用在设备名前和设备列表中，与重命名一样处处生效。
+  // 常用设备选过的图标。不显示常用设备时也用在设备名前和设备列表中，与重命名一样处处生效。
   const icons = new Map(favorites.flatMap((f) => (f.icon ? [[f.id, f.icon] as const] : [])));
   const [open, setOpen] = useState(false);
   /** 浮层最大高度：不超出窗口，放不下时在浮层内滚动。 */
@@ -461,7 +461,7 @@ const MasterSection = memo(function MasterSection({
     >
       {atBottom && list}
       <div
-        // 点在滑块、按钮、输入框上时不弹出。快捷切换时由“其他”按钮打开列表。
+        // 点在滑块、按钮、输入框上时不弹出。显示常用设备时由“⋯”按钮打开列表（“⋯”可隐藏）。
         onClick={(e) => {
           if (
             quick ||
@@ -500,7 +500,7 @@ const MasterSection = memo(function MasterSection({
           detail={showTitle && deviceRow}
           hideName={!showTitle && !deviceRow && !compact}
           volume={device.master}
-          // 键盘：滑块上按 Enter 打开设备列表；快捷切换时进入这一行，在设备按钮之间移动（见 src/lib/keyboard-nav.ts）。
+          // 键盘：滑块上按 Enter 打开设备列表；显示常用设备时进入这一行，在设备按钮之间移动（见 src/lib/keyboard-nav.ts）。
           onEnter={!quick && canPick ? () => setOpen(!open) : undefined}
           onVolumeChange={onVolumeChange}
           onMuteChange={onMuteChange}
@@ -534,7 +534,7 @@ const MasterSection = memo(function MasterSection({
 });
 
 /**
- * 输出设备快捷切换（设置中开启后代替设备名）：每个常用设备一个按钮，点击同时用于播放和通话，
+ * 常用输出设备按钮（设置“显示输出设备”选“常用设备”时代替设备名）：每个常用设备一个按钮，点击同时用于播放和通话，
  * 右键可只用于播放或通话。当前播放设备高亮；通话设备是另一个时，它的按钮带电话角标。
  * 未连接的设备置灰、不可点，位置不变。最后的 ⋯ 打开完整的设备列表，
  * 当前设备不在常用设备中时 ⋯ 高亮。样式见 `BUTTON_STYLES`。
@@ -557,7 +557,7 @@ function QuickSwitchBar({
   aliases: Map<string, string>;
   /** 当前设备的显示名称。 */
   deviceName: string;
-  /** 有其他设备可选，“其他”可用。 */
+  /** 有其他设备可选，“⋯”可用。 */
   canPick: boolean;
   open: boolean;
   triggerRef: Ref<HTMLButtonElement>;
@@ -900,19 +900,19 @@ const AppItem = memo(function AppItem({
           ampApps &&
           (boost === undefined
             ? { label: t.amp.menuAdd, action: `amp-add:${app.appId}` }
-            : { label: t.amp.menuRemove, action: `amp-remove:${app.appId}` }),
-        ampOn && { label: t.amp.menuOpenSettings, action: "open-amp" },
+            : { label: t.amp.remove, action: `amp-remove:${app.appId}` }),
         remember &&
           reduceApps &&
           (reduce === undefined
             ? { label: t.amp.reduceMenuAdd, action: `reduce-add:${app.appId}` }
-            : { label: t.amp.reduceMenuRemove, action: `reduce-remove:${app.appId}` }),
-        reduceOn && { label: t.amp.reduceMenuOpenSettings, action: "open-amp" },
+            : { label: t.amp.reduceRemove, action: `reduce-remove:${app.appId}` }),
+        // 两个功能在同一页，都开着时也只放一项。
+        (ampOn || reduceOn) && { label: t.amp.menuOpenSettings, action: "open-amp" },
         remember &&
           backgroundApps &&
           (background === undefined
             ? { label: t.background.menuAdd, action: `background-add:${app.appId}` }
-            : { label: t.background.menuRemove, action: `background-remove:${app.appId}` }),
+            : { label: t.background.remove, action: `background-remove:${app.appId}` }),
         { separator: true },
         { label: t.main.manageAllApps, action: "open-apps" },
       ])}
@@ -989,7 +989,7 @@ const AppItem = memo(function AppItem({
           )
         }
         scrollAreaRef={scrollAreaRef}
-        // 不显示名称时行尾小图标一律不显示，各行音量条一样长（2026-12-10 用户要求）。
+        // 不显示名称时行尾小图标一律不显示，各行音量条一样长。
         trailing={
           showNames && (
             <>
@@ -1000,7 +1000,7 @@ const AppItem = memo(function AppItem({
               )}
               {app.background && (
                 <Tooltip content={backgroundTip}>
-                  {/* 静音用带星星的月亮，调低用月亮（2026-12-10 用户选定）。 */}
+                  {/* 静音用带星星的月亮，调低用月亮。 */}
                   {background?.action === "lower" ? (
                     <Moon size={12} aria-label={backgroundTip} className="text-muted-foreground/70" />
                   ) : (
@@ -1600,7 +1600,7 @@ export function MainPage({ onOpenSettings }: { onOpenSettings: () => void }) {
   const hasHeaderButtons = showSceneButton || showGroupButton || showPinButton || showSettingsButton;
   const pin = usePinMode(showPinButton);
   const panelDrag = useSettingsStore((s) => s.settings?.panelDrag ?? "pinned");
-  // 隐藏图钉时固定方式已恢复为正常（见设置页“标题栏按钮”），这里不必再读后端。
+  // 隐藏图钉时固定方式已恢复为正常（见设置页“标题栏内容”），这里不必再读后端。
   const pinShown: PinMode = pin.settingsOpen ? "pinnedOnTop" : showPinButton ? pin.mode : "normal";
   const draggable = panelDrag === "always" || (panelDrag === "pinned" && pinShown !== "normal");
   const autostartPrompt = useSettingsStore((s) => s.settings?.autostartPrompt ?? false);
@@ -1691,7 +1691,7 @@ export function MainPage({ onOpenSettings }: { onOpenSettings: () => void }) {
     for (const saved of scene.apps) {
       const app = findApp(saved.appId);
       if (!app) continue;
-      // 切换场景不渐变（2026-12-10 用户决定）。
+      // 切换场景不渐变。
       if (Math.round(app.volume.volume * 100) !== Math.round(saved.volume * 100)) {
         setAppVolume(saved.appId, saved.volume, false);
       }

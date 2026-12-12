@@ -20,7 +20,7 @@ pub async fn get_snapshot(
     Ok(debug.decorate(snapshot))
 }
 
-/// Windows 音频服务是否在运行。主面板没有输出设备时据此区分“没有设备”和“音频服务未运行”。
+/// Windows 音频服务是否在运行。主窗口没有输出设备时据此区分“没有设备”和“音频服务未运行”。
 #[tauri::command]
 #[specta::specta]
 pub fn audio_service_running() -> bool {
@@ -236,7 +236,7 @@ pub fn get_refresh_rate(window: tauri::WebviewWindow) -> Option<u32> {
 }
 
 /// 前端内容高度（逻辑像素）变化时调用，面板和窗口随之调整（见 `window::fit_height`）。
-/// 返回面板贴着的边，以及窗口高度动画的时长（毫秒，只有面板占满窗口时可能大于 0）。
+/// 返回面板贴着的边。
 #[tauri::command]
 #[specta::specta]
 pub fn fit_window_height(
@@ -359,7 +359,7 @@ pub fn pause_shortcuts(app: tauri::AppHandle, paused: bool) {
     crate::shortcuts::set_paused(&app, paused);
 }
 
-/// 打开设置窗口（主界面的设置按钮），放在主窗口旁边。
+/// 打开设置窗口（主窗口的设置按钮），放在主窗口旁边。
 /// 必须是异步命令：在同步命令（主线程）中创建窗口，WebView 无法完成创建（同 `toggle_app_details`）。
 #[tauri::command]
 #[specta::specta]
@@ -371,7 +371,7 @@ pub async fn open_settings_window(app: tauri::AppHandle, page: Option<String>) {
     crate::window::open_settings(&app, crate::tray::rect(&app));
 }
 
-/// 主界面的设置按钮：设置窗口没打开时打开，已打开时关闭（等同于点它的关闭按钮）。
+/// 主窗口的设置按钮：设置窗口没打开时打开，已打开时关闭（等同于点它的关闭按钮）。
 /// 必须是异步命令，原因同 `open_settings_window`。
 #[tauri::command]
 #[specta::specta]
@@ -383,7 +383,7 @@ pub async fn toggle_settings_window(app: tauri::AppHandle) {
     }
 }
 
-/// 设置窗口是否打开着（主界面挂载时读取，之后由 `settings://window` 事件更新）。
+/// 设置窗口是否打开着（主窗口挂载时读取，之后由 `settings://window` 事件更新）。
 #[tauri::command]
 #[specta::specta]
 pub fn is_settings_window_open(app: tauri::AppHandle) -> bool {

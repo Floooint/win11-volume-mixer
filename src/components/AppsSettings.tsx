@@ -23,7 +23,7 @@ import { useUndoStore } from "@/stores/undo";
 /** 与后端 `config::MAX_SEEN_APPS` 一致。 */
 const MAX_SEEN_APPS = 50;
 
-/** 右键菜单“删除这条记录”的动作前缀，后面接应用标识。 */
+/** 右键菜单“删除此记录”的动作前缀，后面接应用标识。 */
 const REMOVE_RECORD = "remove-record:";
 
 /** 列表中的一个应用。没在运行时 `app` 由记录拼出，其中的音量没有意义，不显示。 */
@@ -90,7 +90,7 @@ export function AppsSettings() {
     };
   }, []);
 
-  // 右键菜单“删除这条记录”（菜单项见 `AppEntry`）。设置窗口中只有这里注册右键动作。
+  // 右键菜单“删除此记录”（菜单项见 `AppEntry`），删除后可撤销。设置窗口中只有这里注册右键动作。
   useEffect(
     () =>
       onMenuAction((action) => {
@@ -388,7 +388,7 @@ function AppEntry({
             {hidden ? <EyeOff size={14} /> : <Eye size={14} />}
           </IconButton>
           <IconButton
-            label={fmt(t.settings.renameItem, { name })}
+            label={t.common.rename}
             onClick={onRenameStart}
             className="size-7"
           >

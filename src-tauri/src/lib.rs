@@ -215,13 +215,13 @@ pub fn run() {
             shortcuts::apply(app.handle());
             update::start(app.handle());
             // 设置中没有记下看过快速入门（新装、删掉了设置文件、从旧版本升级上来）时打开窗口和
-            // 快速入门；需要询问是否开机自启时打开窗口，在主界面询问。平时启动只在托盘。
+            // 快速入门；需要询问是否开机自启时打开窗口，在主窗口询问。平时启动只在托盘。
             let config = app.state::<config::Config>();
             let quickstart = !config.read(|s| s.quickstart_done);
             let ask = config.read(|s| s.autostart_prompt);
             if quickstart {
                 settings_window::request_quickstart();
-                // 开机自启在快速入门最后一步选择，主界面不再同时询问。没选就关掉快速入门的，
+                // 开机自启在快速入门最后一步选择，主窗口不再同时询问。没选就关掉快速入门的，
                 // 下次启动时 `autostart::repair` 会重新要求询问。
                 if ask && let Err(e) = config.update(|s| s.autostart_prompt = false) {
                     eprintln!("[startup] 保存设置失败：{}", e.message);
@@ -234,13 +234,13 @@ pub fn run() {
         .expect("启动 Tauri 应用失败");
 
     app.run(|app, event| match event {
-        // 销毁策略下关闭最后一个窗口会触发退出请求（code 为 None），程序应继续在托盘运行。
+        // 省内存模式下关闭最后一个窗口会触发退出请求（code 为 None），程序应继续在托盘运行。
         // 托盘菜单“退出”调用 `app.exit(0)`，code 为 Some，正常退出。
         RunEvent::ExitRequested {
             code: None, api, ..
         } => api.prevent_exit(),
         RunEvent::Exit => {
-            // 记下正在运行的应用此刻的音量（设置页“应用”列表中显示为上次的音量）。
+            // 更新正在运行的应用最近出现的时间（设置页“应用”列表中显示）。
             app_history::flush(app);
             // 在进程退出前注销 COM 回调并释放音频资源。
             app.state::<AudioService>().shutdown();
