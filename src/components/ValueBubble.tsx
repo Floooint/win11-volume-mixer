@@ -2,7 +2,7 @@ import { type CSSProperties, type ReactNode, useId, useLayoutEffect, useRef } fr
 import { cn } from "@/lib/utils";
 
 /** 气泡贴住的两个锚点名：滑块根元素（气泡左右不超出它）和看得见的拖柄（气泡在它正上方）。 */
-export type BubbleAnchors = { range: string; thumb: string };
+type BubbleAnchors = { range: string; thumb: string };
 
 /** 为一个滑块生成锚点名（CSS 锚点定位要求以 `--` 开头的标识符）。 */
 export function useBubbleAnchors(): BubbleAnchors {

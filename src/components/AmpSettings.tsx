@@ -49,7 +49,7 @@ const canAdd = (kind: AmpKind, appId: string, own: string | null) =>
   (kind === "reduce" || appId !== "system") && appId !== own && !appId.startsWith("pid:");
 
 /** 可以加入的应用：正在运行的，或用过声音的（`seenApps`）。 */
-export type Candidate = {
+type Candidate = {
   appId: string;
   name: string;
   icon: string | null;

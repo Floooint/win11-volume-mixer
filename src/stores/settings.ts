@@ -144,7 +144,7 @@ function fullVolume(volume: number, groupVolume: number): number {
 export const AMP_BOOST_MIN = 100;
 /** 与后端 `config::AMP_BOOST_MAX`、`AMP_BOOST_MAX_EXTENDED` 一致：默认最高 10 倍，打开“允许最高 1000 倍”后 1000 倍。 */
 export const AMP_BOOST_MAX = 1000;
-export const AMP_BOOST_MAX_EXTENDED = 100_000;
+const AMP_BOOST_MAX_EXTENDED = 100_000;
 
 /** 增幅条当前允许的最大值（百分比），与后端 `Settings::amp_boost_max` 一致。 */
 export const ampBoostMax = (s: Settings) => (s.ampAllowExtended ? AMP_BOOST_MAX_EXTENDED : AMP_BOOST_MAX);

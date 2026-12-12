@@ -20,7 +20,7 @@ import {
 } from "@/stores/settings";
 
 /** 倍数的写法：内部按百分比存（150 即 1.5 倍），界面上写“1.50x”。 */
-export const multiplier = (percent: number) => `${(percent / 100).toFixed(2)}x`;
+const multiplier = (percent: number) => `${(percent / 100).toFixed(2)}x`;
 
 /**
  * 两种条的图标、下限和从 `v` 往上一格的百分比。100% 即没有放大 / 减小。

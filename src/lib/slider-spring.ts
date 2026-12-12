@@ -14,7 +14,7 @@ const SPRINGS = {
   wheel: { stiffness: 700, damping: 18 },
 };
 
-export type SpringKind = keyof typeof SPRINGS;
+type SpringKind = keyof typeof SPRINGS;
 
 /**
  * 拖动、滚轮或回弹中途值又变化时：拖柄与目标之间剩下的距离按这个时间常数（秒）指数收拢。

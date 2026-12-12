@@ -23,11 +23,6 @@ const KIND_ICONS: Record<OutputKind, typeof Speaker> = {
   display: Monitor,
 };
 
-export function OutputIcon({ kind, className }: { kind: OutputKind; className?: string }) {
-  const Icon = KIND_ICONS[kind];
-  return <Icon size={16} aria-hidden className={cn("shrink-0", className)} />;
-}
-
 /**
  * 各样式下常用设备按钮的外观：容器、按钮本身、选中块（`SelectionPill`）、选中、未选中（含悬停）。
  * 选中的底色画在滑动的选中块上，按钮本身只管文字颜色。
