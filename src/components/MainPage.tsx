@@ -50,7 +50,13 @@ import { IconButton } from "@/components/IconButton";
 import { Ripple } from "@/components/Ripple";
 import { Tooltip } from "@/components/Tooltip";
 import { MainPageSkeleton } from "@/components/Skeleton";
-import { BUTTON_STYLES, FavoriteIcon, OutputPicker, SelectionPill } from "@/components/OutputPicker";
+import {
+  BUTTON_STYLES,
+  FavoriteIcon,
+  favoriteButtonParts,
+  OutputPicker,
+  SelectionPill,
+} from "@/components/OutputPicker";
 import { OverflowText } from "@/components/OverflowText";
 import { PlayingIcon } from "@/components/PlayingIcon";
 import { UndoToast } from "@/components/UndoToast";
@@ -567,11 +573,9 @@ function QuickSwitchBar({
   const currentIsFavorite = favorites.some((f) => outputs.find((o) => o.id === f.id)?.isDefault);
   const compact = buttonStyle === "compact";
   const look = BUTTON_STYLES[buttonStyle];
-  // 紧凑样式只有图标。两项都关闭时（只可能来自手动编辑设置文件）仍显示名称，按钮不会是空的。
   const nameSetting = useSettingsStore((s) => s.settings?.outputButtonName ?? true);
   const iconSetting = useSettingsStore((s) => s.settings?.outputButtonIcon ?? true);
-  const showName = !compact && nameSetting;
-  const showIcon = compact || iconSetting || !showName;
+  const parts = favoriteButtonParts(buttonStyle, nameSetting, iconSetting);
   const showMore = useSettingsStore((s) => s.settings?.outputMoreButton ?? true);
   const buttons = favorites.map((favorite) => {
         const output = outputs.find((o) => o.id === favorite.id);
@@ -617,21 +621,20 @@ function QuickSwitchBar({
                 "relative isolate flex items-center justify-center gap-1 text-xs transition-colors",
                 "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
                 look.button,
-                // 显示名称时平分宽度；只显示图标时不拉伸，挨着排列。
-                !compact && (showName ? "min-w-0 flex-1 px-2" : "w-9 shrink-0"),
+                parts.width,
                 current ? look.on : look.off,
                 !output && "cursor-default opacity-40 hover:bg-transparent hover:text-muted-foreground",
               )}
             >
               <Ripple />
-              {showIcon && (
+              {parts.icon && (
                 <FavoriteIcon
                   icon={favorite.icon}
                   kind={output?.kind}
                   className={compact ? undefined : "size-3.5"}
                 />
               )}
-              {showName && <OverflowText title={null}>{name}</OverflowText>}
+              {parts.name && <OverflowText title={null}>{name}</OverflowText>}
               {callOnly && (
                 <Phone
                   size={9}

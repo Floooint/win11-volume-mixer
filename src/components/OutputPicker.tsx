@@ -59,6 +59,20 @@ export const BUTTON_STYLES: Record<
   },
 };
 
+/**
+ * 常用设备按钮显示什么、多宽（主窗口和设置页的样式预览共用）：紧凑样式只有图标；名称、图标两项都关闭时
+ * （只可能来自手动编辑设置文件）仍显示名称，按钮不会是空的。显示名称时平分宽度；只显示图标时不拉伸，挨着排列。
+ */
+export function favoriteButtonParts(style: OutputButtonStyle, nameSetting: boolean, iconSetting: boolean) {
+  const compact = style === "compact";
+  const name = !compact && nameSetting;
+  return {
+    name,
+    icon: compact || iconSetting || !name,
+    width: !compact && (name ? "min-w-0 flex-1 px-2" : "w-9 shrink-0"),
+  };
+}
+
 type PillBox = { left: number; top: number; width: number; height: number; animate: boolean };
 
 /**

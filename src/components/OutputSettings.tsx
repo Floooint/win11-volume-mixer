@@ -9,7 +9,13 @@ import type {
 } from "@/bindings";
 import { Expand } from "@/components/Expand";
 import { IconButton } from "@/components/IconButton";
-import { BUTTON_STYLES, DEVICE_ICONS, FavoriteIcon, SelectionPill } from "@/components/OutputPicker";
+import {
+  BUTTON_STYLES,
+  DEVICE_ICONS,
+  FavoriteIcon,
+  favoriteButtonParts,
+  SelectionPill,
+} from "@/components/OutputPicker";
 import { OverflowText } from "@/components/OverflowText";
 import {
   NotchSlider,
@@ -201,9 +207,7 @@ function ButtonStylePicker({
   const preview = (style: OutputButtonStyle) => {
     const look = BUTTON_STYLES[style];
     const compact = style === "compact";
-    // 与主窗口相同：两项都关闭时仍显示名称，按钮不会是空的。
-    const name = !compact && showName;
-    const icon = compact || showIcon || !name;
+    const { name, icon, width } = favoriteButtonParts(style, showName, showIcon);
     const buttons = (
       <span className={cn("group/pill", look.group)}>
         <SelectionPill className={look.pill} />
@@ -214,7 +218,7 @@ function ButtonStylePicker({
             className={cn(
               "relative flex items-center justify-center gap-1 text-xs",
               look.button,
-              !compact && (name ? "min-w-0 flex-1 px-2" : "w-9 shrink-0"),
+              width,
               i === 0 ? look.on : look.off,
             )}
           >
