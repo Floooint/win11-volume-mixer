@@ -98,8 +98,16 @@ export function AppsSettings() {
         if (appId === null) return;
         // 浮窗可能正显示这条记录，删除后内容就过时了。
         closeAppDetails();
+        const saved = useSettingsStore.getState().settings?.seenApps.find((a) => a.appId === appId);
         void commands.removeAppHistory(appId).then((result) => {
           setError(result.status === "error" ? result.error.message : null);
+          if (result.status === "ok" && saved) {
+            // 放回时与现有记录合并，删除后又新记下的不受影响。
+            useUndoStore.getState().show(fmt(t.undo.appRecordRemoved, { name: saved.name }), async () => {
+              const restored = await commands.restoreHistory([saved], []);
+              if (restored.status === "error") setError(restored.error.message);
+            });
+          }
         });
       }),
     [],

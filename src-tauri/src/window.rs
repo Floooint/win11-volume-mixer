@@ -297,7 +297,7 @@ pub fn stop_prewarm<R: Runtime>(app: &AppHandle<R>) {
         && let Some(window) = main_window(app)
         && !window.is_visible().unwrap_or(true)
     {
-        let _ = window.destroy();
+        release(app, &window);
     }
 }
 
@@ -797,7 +797,7 @@ fn create_pending<R: Runtime>(app: &AppHandle<R>, requested_at: Instant) {
     }
 }
 
-/// 释放主窗口（智能模式到期、预加载到期）。只能在主线程调用，见 `releasing`。
+/// 释放主窗口（智能模式到期、预加载到期、省内存模式收起）。只能在主线程调用，见 `releasing`。
 fn release<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>) {
     let state = state_of(app);
     state.releasing.store(true, Ordering::SeqCst);
@@ -1415,8 +1415,18 @@ fn finish_hide<R: Runtime>(window: &tauri::Window<R>) -> bool {
             state_of(window).prewarmed.store(true, Ordering::SeqCst);
             false
         }
+        // 销毁转到主线程，经 `release`：这里在滑出线程上，直接销毁的话，销毁完成前点开的那一下会丢掉。
+        // 到主线程时窗口已被重新打开就不销毁。
         WindowPolicy::Silent => {
-            let _ = window.destroy();
+            let _ = window.hide();
+            let app = window.app_handle().clone();
+            let _ = window.run_on_main_thread(move || {
+                if let Some(window) = main_window(&app)
+                    && !window.is_visible().unwrap_or(true)
+                {
+                    release(&app, &window);
+                }
+            });
             true
         }
         WindowPolicy::Smart => {

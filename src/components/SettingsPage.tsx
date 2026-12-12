@@ -847,7 +847,7 @@ export function BackgroundMuteSetting() {
   );
 }
 
-/** 已置顶或已隐藏的应用列表，每项右侧一个取消按钮。 */
+/** 已保存的场景列表，每项右侧一个删除按钮。 */
 function SavedAppList({
   apps,
   actionLabel,
@@ -861,9 +861,7 @@ function SavedAppList({
     <ul className="flex flex-col">
       {apps.map((app) => (
         <li key={app.appId} className="flex items-center justify-between gap-2 py-0.5">
-          <OverflowText title={app.appId} onlyWhenTruncated={false}>
-            {app.name}
-          </OverflowText>
+          <OverflowText>{app.name}</OverflowText>
           <button
             type="button"
             onClick={() => onAction(app.appId)}
@@ -935,7 +933,7 @@ const PAGE_DEFAULTS: Partial<Record<PageKey, { keys: (keyof Settings)[]; note?: 
       "wheelOsd",
       "wheelFeedback",
       "wheelFeedbackQuietWhenPlaying",
-      "wheelModifierMaster",
+      // 不含引用的“滚轮调节总音量”：按键归快捷键页恢复，这里恢复会悄悄清掉。
     ],
     note: t.settings.resetPageNotes.general,
   },

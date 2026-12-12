@@ -440,10 +440,11 @@ fn refresh(app: &AppHandle) {
     if inner.outputs_state.as_ref() != Some(&outputs_state)
         && let Some(menu) = &inner.outputs_menu
     {
-        if let Err(e) = rebuild_outputs_menu(app, menu, &outputs_state) {
-            eprintln!("[tray] 更新输出设备菜单失败：{e}");
+        // 失败时不记下，下次刷新再重建。
+        match rebuild_outputs_menu(app, menu, &outputs_state) {
+            Ok(()) => inner.outputs_state = Some(outputs_state),
+            Err(e) => eprintln!("[tray] 更新输出设备菜单失败：{e}"),
         }
-        inner.outputs_state = Some(outputs_state);
     }
 }
 

@@ -747,6 +747,7 @@
     "sceneDeleted": "已删除场景“{name}”",
     "groupDissolved": "已解散分组“{name}”",
     "appHistoryCleared": "已清空应用记录",
+    "appRecordRemoved": "已删除“{name}”的记录",
     "outputHistoryCleared": "已清空设备记录",
     "settingReset": "已恢复“{title}”的默认值"
   }

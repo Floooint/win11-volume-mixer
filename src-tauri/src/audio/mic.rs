@@ -68,14 +68,25 @@ impl Mics {
     }
 
     /// 有一个没静音就全部静音，否则全部取消静音。返回切换后的状态，没有麦克风时为 `None`。
+    /// 每个都试一遍，有一个成功就算成功，免得前一个出错时后一个没切。
     pub fn toggle(&self) -> Result<Option<bool>> {
         let Some(muted) = self.muted() else {
             return Ok(None);
         };
+        let mut first_error = None;
+        let mut any_ok = false;
         for mic in &self.0 {
-            unsafe { mic.endpoint.SetMute(!muted, &EVENT_CONTEXT)? };
+            match unsafe { mic.endpoint.SetMute(!muted, &EVENT_CONTEXT) } {
+                Ok(()) => any_ok = true,
+                Err(e) => {
+                    first_error.get_or_insert(e);
+                }
+            }
         }
-        Ok(Some(!muted))
+        match first_error {
+            Some(e) if !any_ok => Err(e),
+            _ => Ok(Some(!muted)),
+        }
     }
 }
 
