@@ -14,6 +14,7 @@ mod events;
 mod feedback;
 mod foreground;
 mod icon;
+mod message_window;
 mod settings_window;
 mod shell;
 mod shortcuts;

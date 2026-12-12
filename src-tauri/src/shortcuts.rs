@@ -14,15 +14,11 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::{AppHandle, Manager};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
-use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     HOT_KEY_MODIFIERS, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, MOD_WIN, RegisterHotKey,
     UnregisterHotKey,
 };
-use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, HWND_MESSAGE, RegisterClassW, WINDOW_EX_STYLE, WINDOW_STYLE,
-    WM_HOTKEY, WNDCLASSW,
-};
+use windows::Win32::UI::WindowsAndMessaging::{DefWindowProcW, WM_HOTKEY};
 use windows_core::w;
 
 use crate::audio::{AudioService, Command, OutputDevice, OutputRole};
@@ -143,7 +139,7 @@ fn apply_now(app: &AppHandle) {
     let mut errors = Vec::new();
     LISTENER.with_borrow_mut(|listener| {
         if listener.is_none() {
-            match create_window() {
+            match crate::message_window::create(w!("Win11VolumeMixerHotkeys"), wndproc) {
                 Ok(hwnd) => {
                     *listener = Some(Listener {
                         hwnd,
@@ -306,35 +302,6 @@ fn run(app: &AppHandle, action: ShortcutAction) {
             app.state::<AudioService>()
                 .post(|reply| Command::SetDefaultOutput(id, OutputRole::All, reply));
         }
-    }
-}
-
-fn create_window() -> windows_core::Result<HWND> {
-    let class = w!("Win11VolumeMixerHotkeys");
-    unsafe {
-        let instance = GetModuleHandleW(None)?.into();
-        let wc = WNDCLASSW {
-            lpfnWndProc: Some(wndproc),
-            hInstance: instance,
-            lpszClassName: class,
-            ..Default::default()
-        };
-        // 只在首次创建时注册一次，失败说明类已存在，交给 CreateWindowExW 判断。
-        RegisterClassW(&wc);
-        CreateWindowExW(
-            WINDOW_EX_STYLE::default(),
-            class,
-            None,
-            WINDOW_STYLE::default(),
-            0,
-            0,
-            0,
-            0,
-            Some(HWND_MESSAGE),
-            None,
-            Some(instance),
-            None,
-        )
     }
 }
 

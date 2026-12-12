@@ -27,15 +27,13 @@ use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Manager};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
-use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::{
     GetRawInputData, HRAWINPUT, RAWINPUT, RAWINPUTDEVICE, RAWINPUTHEADER, RID_INPUT,
     RIDEV_INPUTSINK, RIDEV_REMOVE, RIM_TYPEMOUSE, RegisterRawInputDevices,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, FindWindowExW, GA_ROOT, GetAncestor, GetClassNameW,
-    GetCursorPos, GetWindowRect, HWND_MESSAGE, RI_MOUSE_WHEEL, RegisterClassW, WINDOW_EX_STYLE,
-    WINDOW_STYLE, WM_INPUT, WNDCLASSW, WindowFromPoint,
+    DefWindowProcW, FindWindowExW, GA_ROOT, GetAncestor, GetCursorPos, GetWindowRect,
+    RI_MOUSE_WHEEL, WM_INPUT, WindowFromPoint,
 };
 use windows_core::w;
 
@@ -97,7 +95,7 @@ static WHEEL_SEQ: AtomicU64 = AtomicU64::new(0);
 fn with_listener(app: &AppHandle, f: impl FnOnce(&mut Listener)) {
     LISTENER.with_borrow_mut(|listener| {
         if listener.is_none() {
-            match create_window() {
+            match crate::message_window::create(w!("Win11VolumeMixerTrayWheel"), wndproc) {
                 Ok(hwnd) => {
                     *listener = Some(Listener {
                         hwnd,
@@ -374,43 +372,11 @@ fn over_taskbar(pt: POINT) -> bool {
     if root.is_invalid() {
         return false;
     }
-    let mut class = [0u16; 64];
-    let len = unsafe { GetClassNameW(root, &mut class) };
-    let class = String::from_utf16_lossy(&class[..len.max(0) as usize]);
-    is_taskbar_class(&class)
+    is_taskbar_class(&crate::foreground::class_name(root))
 }
 
 fn is_taskbar_class(class: &str) -> bool {
     TASKBAR_CLASSES.contains(&class)
-}
-
-fn create_window() -> windows_core::Result<HWND> {
-    let class = w!("Win11VolumeMixerTrayWheel");
-    unsafe {
-        let instance = GetModuleHandleW(None)?.into();
-        let wc = WNDCLASSW {
-            lpfnWndProc: Some(wndproc),
-            hInstance: instance,
-            lpszClassName: class,
-            ..Default::default()
-        };
-        // 只在首次创建时注册一次，失败说明类已存在，交给 CreateWindowExW 判断。
-        RegisterClassW(&wc);
-        CreateWindowExW(
-            WINDOW_EX_STYLE::default(),
-            class,
-            None,
-            WINDOW_STYLE::default(),
-            0,
-            0,
-            0,
-            0,
-            Some(HWND_MESSAGE),
-            None,
-            Some(instance),
-            None,
-        )
-    }
 }
 
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {

@@ -782,17 +782,13 @@ impl Settings {
         self.groups = normalized_groups(self.groups);
         self.app_aliases = normalized_aliases(self.app_aliases);
         self.scenes = normalized_scenes(self.scenes);
-        let mut seen = std::collections::HashSet::new();
-        self.hidden_outputs
-            .retain(|output| seen.insert(output.id.clone()));
-        let mut seen = std::collections::HashSet::new();
+        dedup_by_key(&mut self.hidden_outputs, |output| output.id.clone());
         self.output_aliases.retain_mut(|a| {
             a.alias = a.alias.trim().chars().take(MAX_ALIAS_CHARS).collect();
-            !a.alias.is_empty() && seen.insert(a.id.clone())
+            !a.alias.is_empty()
         });
-        let mut seen = std::collections::HashSet::new();
-        self.favorite_outputs
-            .retain(|output| seen.insert(output.id.clone()));
+        dedup_by_key(&mut self.output_aliases, |a| a.id.clone());
+        dedup_by_key(&mut self.favorite_outputs, |output| output.id.clone());
         self.favorite_outputs.truncate(MAX_FAVORITE_OUTPUTS);
         for shortcut in [
             &mut self.shortcut_toggle_window,
@@ -836,33 +832,31 @@ impl Settings {
         self.font_scale = self
             .font_scale
             .clamp(*FONT_SCALE_RANGE.start(), *FONT_SCALE_RANGE.end());
-        let mut seen = std::collections::HashSet::new();
-        self.seen_apps
-            .retain(|app| !app.app_id.starts_with("pid:") && seen.insert(app.app_id.clone()));
+        self.seen_apps.retain(|app| !is_pid_app(&app.app_id));
+        dedup_by_key(&mut self.seen_apps, |app| app.app_id.clone());
         self.seen_apps.truncate(MAX_SEEN_APPS);
-        let mut seen = std::collections::HashSet::new();
-        self.seen_outputs
-            .retain(|output| seen.insert(output.id.clone()));
+        dedup_by_key(&mut self.seen_outputs, |output| output.id.clone());
         self.seen_outputs.truncate(MAX_SEEN_OUTPUTS);
         let max = self.amp_boost_max();
         self.amp_overall_boost = self.amp_overall_boost.clamp(AMP_BOOST_MIN, max);
-        let mut seen = std::collections::HashSet::new();
         self.amp_apps.retain_mut(|app| {
             app.boost = app.boost.clamp(AMP_BOOST_MIN, max);
-            !app.app_id.starts_with("pid:") && seen.insert(app.app_id.clone())
+            !is_pid_app(&app.app_id)
         });
+        dedup_by_key(&mut self.amp_apps, |app| app.app_id.clone());
         self.amp_duck_percent = self
             .amp_duck_percent
             .clamp(*AMP_DUCK_RANGE.start(), *AMP_DUCK_RANGE.end());
         let reduce_range = |p: u32| p.clamp(*REDUCE_RANGE.start(), *REDUCE_RANGE.end());
         self.reduce_overall_percent = reduce_range(self.reduce_overall_percent);
         // 一个应用只能在一边：已在增幅器里的不再算进音量减小。
-        let mut seen: std::collections::HashSet<String> =
-            self.amp_apps.iter().map(|a| a.app_id.clone()).collect();
+        let amp_apps: std::collections::HashSet<&str> =
+            self.amp_apps.iter().map(|a| a.app_id.as_str()).collect();
         self.reduce_apps.retain_mut(|app| {
             app.percent = reduce_range(app.percent);
-            !app.app_id.starts_with("pid:") && seen.insert(app.app_id.clone())
+            !is_pid_app(&app.app_id) && !amp_apps.contains(app.app_id.as_str())
         });
+        dedup_by_key(&mut self.reduce_apps, |app| app.app_id.clone());
         if self.amp_mode == AmpMode::Overall && self.reduce_mode == AmpMode::Overall {
             self.reduce_mode = AmpMode::Apps;
         }
@@ -871,12 +865,9 @@ impl Settings {
             *BACKGROUND_LOWER_RANGE.end(),
         );
         // 系统声音没有窗口，一直算后台，不参与。
-        let mut seen = std::collections::HashSet::new();
-        self.background_apps.retain(|app| {
-            !app.app_id.starts_with("pid:")
-                && app.app_id != crate::audio::SYSTEM_APP_ID
-                && seen.insert(app.app_id.clone())
-        });
+        self.background_apps
+            .retain(|app| !is_pid_app(&app.app_id) && app.app_id != crate::audio::SYSTEM_APP_ID);
+        dedup_by_key(&mut self.background_apps, |app| app.app_id.clone());
         self
     }
 
@@ -890,60 +881,58 @@ impl Settings {
     }
 }
 
-/// 去重，并去掉以 PID 标识的应用：进程重启后 PID 会变，记住也没有意义。
-fn saved_apps(apps: Vec<SavedApp>) -> Vec<SavedApp> {
+/// 以 PID 标识的应用：进程重启后 PID 会变，记住也没有意义，不保存。
+fn is_pid_app(app_id: &str) -> bool {
+    app_id.starts_with("pid:")
+}
+
+/// 去重：`key` 相同的项只保留第一个。
+fn dedup_by_key<T>(items: &mut Vec<T>, mut key: impl FnMut(&T) -> String) {
     let mut seen = std::collections::HashSet::new();
-    apps.into_iter()
-        .filter(|app| !app.app_id.starts_with("pid:") && seen.insert(app.app_id.clone()))
-        .collect()
+    items.retain(|item| seen.insert(key(item)));
+}
+
+/// 去重，并去掉以 PID 标识的应用。
+fn saved_apps(mut apps: Vec<SavedApp>) -> Vec<SavedApp> {
+    apps.retain(|app| !is_pid_app(&app.app_id));
+    dedup_by_key(&mut apps, |app| app.app_id.clone());
+    apps
 }
 
 /// 去重、去掉以 PID 标识的应用；名称去掉首尾空白并限制长度，为空的去掉。
-fn normalized_aliases(aliases: Vec<AppAlias>) -> Vec<AppAlias> {
-    let mut seen = std::collections::HashSet::new();
+fn normalized_aliases(mut aliases: Vec<AppAlias>) -> Vec<AppAlias> {
+    aliases.retain_mut(|a| {
+        a.alias = a.alias.trim().chars().take(MAX_ALIAS_CHARS).collect();
+        !a.alias.is_empty() && !is_pid_app(&a.app_id)
+    });
+    dedup_by_key(&mut aliases, |a| a.app_id.clone());
     aliases
-        .into_iter()
-        .filter_map(|mut a| {
-            a.alias = a.alias.trim().chars().take(MAX_ALIAS_CHARS).collect();
-            let keep = !a.alias.is_empty()
-                && !a.app_id.starts_with("pid:")
-                && seen.insert(a.app_id.clone());
-            keep.then_some(a)
-        })
-        .collect()
 }
 
 /// 去掉重复的场景和场景中重复的应用，以及以 PID 标识的应用；音量限制在 0–1。
-fn normalized_scenes(scenes: Vec<Scene>) -> Vec<Scene> {
-    let mut ids = std::collections::HashSet::new();
+fn normalized_scenes(mut scenes: Vec<Scene>) -> Vec<Scene> {
+    dedup_by_key(&mut scenes, |scene| scene.id.clone());
+    for scene in &mut scenes {
+        scene.apps.retain(|a| !is_pid_app(&a.app_id));
+        dedup_by_key(&mut scene.apps, |a| a.app_id.clone());
+        for app in &mut scene.apps {
+            app.volume = unit_or_full(app.volume);
+        }
+    }
     scenes
-        .into_iter()
-        .filter(|scene| ids.insert(scene.id.clone()))
-        .map(|mut scene| {
-            let mut apps = std::collections::HashSet::new();
-            scene
-                .apps
-                .retain(|a| !a.app_id.starts_with("pid:") && apps.insert(a.app_id.clone()));
-            for app in &mut scene.apps {
-                app.volume = unit_or_full(app.volume);
-            }
-            scene
-        })
-        .collect()
 }
 
 /// 去掉重复的分组；一个应用只保留在它最先出现的分组中；组音量限制在 0–1。
-fn normalized_groups(groups: Vec<AppGroup>) -> Vec<AppGroup> {
-    let mut group_ids = std::collections::HashSet::new();
+fn normalized_groups(mut groups: Vec<AppGroup>) -> Vec<AppGroup> {
+    dedup_by_key(&mut groups, |group| group.id.clone());
     let mut app_ids = std::collections::HashSet::new();
     groups
         .into_iter()
-        .filter(|group| group_ids.insert(group.id.clone()))
         .map(|mut group| {
             group.apps = group
                 .apps
                 .into_iter()
-                .filter(|app| !app.app_id.starts_with("pid:") && app_ids.insert(app.app_id.clone()))
+                .filter(|app| !is_pid_app(&app.app_id) && app_ids.insert(app.app_id.clone()))
                 .map(|mut app| {
                     app.full_volume = unit_or_full(app.full_volume);
                     app

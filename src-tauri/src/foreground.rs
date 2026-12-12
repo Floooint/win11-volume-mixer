@@ -67,7 +67,8 @@ fn window_pid(hwnd: HWND) -> Option<u32> {
     (pid != 0).then_some(pid)
 }
 
-fn class_name(hwnd: HWND) -> String {
+/// 窗口的类名；窗口已销毁时为空。
+pub fn class_name(hwnd: HWND) -> String {
     let mut buf = [0u16; 64];
     // SAFETY: 缓冲区在调用期间有效，长度由切片给出。
     let len = unsafe { GetClassNameW(hwnd, &mut buf) };
