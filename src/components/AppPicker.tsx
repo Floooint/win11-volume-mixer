@@ -1,6 +1,7 @@
 import { Plus, Search, X } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { type AppAudio, commands, type SavedApp } from "@/bindings";
+import { LinkButton } from "@/components/Button";
 import { AppAvatar } from "@/components/AppAvatar";
 import { Expand } from "@/components/Expand";
 import { IconButton } from "@/components/IconButton";
@@ -55,19 +56,14 @@ export function AddAppPicker({
   return (
     <div>
       <div className="flex flex-wrap items-center gap-x-1.5">
-        <button
-          type="button"
+        <LinkButton
           aria-expanded={open}
           onClick={() => (open ? close() : setOpen(true))}
-          className={cn(
-            "relative isolate inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-primary hover:bg-accent",
-            "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-          )}
+          className="inline-flex items-center gap-1 text-xs"
         >
-          <Ripple />
           <Plus size={13} aria-hidden className={cn("transition-transform", open && "rotate-45")} />
           {t.amp.add}
-        </button>
+        </LinkButton>
         <span className="text-xs text-muted-foreground">{hint}</span>
       </div>
       <Expand open={open} fitWindow={false}>

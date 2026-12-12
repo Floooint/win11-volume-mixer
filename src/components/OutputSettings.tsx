@@ -7,6 +7,7 @@ import type {
   OutputKind,
   OutputRow,
 } from "@/bindings";
+import { LinkButton } from "@/components/Button";
 import { Expand } from "@/components/Expand";
 import { IconButton } from "@/components/IconButton";
 import {
@@ -486,14 +487,9 @@ function DeviceList() {
           {fmt(t.settings.deviceHistoryFootnote, { max: MAX_SEEN_OUTPUTS })}
         </p>
         {settings.seenOutputs.some((o) => !outputs.some((c) => c.id === o.id)) && (
-          <button
-            type="button"
-            onClick={() => void clearHistory("outputs", setError)}
-            className="relative isolate shrink-0 rounded-md px-1.5 py-0.5 text-xs text-primary hover:bg-accent"
-          >
-            <Ripple />
+          <LinkButton onClick={() => void clearHistory("outputs", setError)} className="shrink-0 text-xs">
             {t.common.clearHistory}
-          </button>
+          </LinkButton>
         )}
       </div>
       {error && <p className="pt-1 text-xs text-destructive">{error}</p>}

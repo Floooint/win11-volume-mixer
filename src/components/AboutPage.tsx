@@ -4,6 +4,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import appIcon from "../../src-tauri/icons/128x128.png";
 import { ABOUT, CREDITS, REFERENCES } from "@/about";
 import { commands, type DevtoolsTarget } from "@/bindings";
+import { Button, LinkButton } from "@/components/Button";
 import { IconButton } from "@/components/IconButton";
 import { OverflowText } from "@/components/OverflowText";
 import { RichText } from "@/components/RichText";
@@ -11,6 +12,7 @@ import { Ripple } from "@/components/Ripple";
 import { fmt, t } from "@/lib/strings";
 import { formatLastSeen } from "@/lib/time";
 import { useUpdateStatus } from "@/lib/update";
+import { cn } from "@/lib/utils";
 import { useSettingsStore } from "@/stores/settings";
 
 /** 赞助二维码：src/assets/sponsor/ 下的 wechat.*，没有时为 undefined。 */
@@ -28,15 +30,13 @@ function LinkRow({ title, url, label }: { title: string; url: string; label?: st
     <div className="flex min-h-7 items-center justify-between gap-3">
       <span className="shrink-0 text-muted-foreground">{title}</span>
       {url ? (
-        <button
-          type="button"
+        <LinkButton
           onClick={() => void commands.openUrl(url)}
-          className="relative isolate inline-flex min-w-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-primary hover:bg-accent"
+          className="inline-flex min-w-0 items-center gap-1"
         >
-          <Ripple />
           <OverflowText>{label ?? url.replace(/^https?:\/\//, "")}</OverflowText>
           <ExternalLink size={12} className="shrink-0" />
-        </button>
+        </LinkButton>
       ) : (
         <span className="text-xs text-muted-foreground/60">{t.about.notFilled}</span>
       )}
@@ -176,16 +176,14 @@ function UpdateRow() {
             {text}
           </OverflowText>
         )}
-        <button
-          type="button"
+        <LinkButton
           disabled={checking}
           onClick={() => void check()}
-          className="relative isolate inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-primary hover:bg-accent disabled:opacity-60"
+          className="inline-flex shrink-0 items-center gap-1 disabled:opacity-60"
         >
-          <Ripple disabled={checking} />
           <RefreshCw size={12} aria-hidden className={checking ? "shrink-0 animate-spin" : "shrink-0"} />
           {t.about.updateCheck}
-        </button>
+        </LinkButton>
       </span>
     </div>
   );
@@ -204,23 +202,20 @@ function UpdateNotice() {
         <p className="text-xs text-muted-foreground">{fmt(t.about.updateCurrent, { version: status.current })}</p>
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <button
-          type="button"
+        <Button
+          variant="primary"
           onClick={() => void commands.openUrl(`${ABOUT.releases}/latest`)}
-          className="relative isolate inline-flex h-8 items-center gap-1 rounded-md bg-primary px-3 text-primary-foreground hover:bg-primary/90"
+          className="inline-flex h-8 items-center gap-1 px-3 font-normal"
         >
-          <Ripple />
           {t.about.updateOpen}
           <ExternalLink size={12} aria-hidden className="shrink-0" />
-        </button>
-        <button
-          type="button"
+        </Button>
+        <Button
           onClick={() => void save({ updateCheck: false })}
-          className="relative isolate inline-flex h-8 items-center rounded-md border border-input bg-background px-3 hover:bg-accent/60"
+          className="inline-flex h-8 items-center border-input bg-background px-3 hover:bg-accent/60"
         >
-          <Ripple />
           {t.about.updateDisable}
-        </button>
+        </Button>
       </div>
     </div>
   );
@@ -265,41 +260,25 @@ function AboutContent({ onQuickStart }: { onQuickStart: () => void }) {
         <UpdateRow />
         <div className="flex min-h-7 items-center justify-between gap-3">
           <span className="shrink-0 text-muted-foreground">{t.about.settingsFile}</span>
-          <button
-            type="button"
-            onClick={() => void revealSettings()}
-            className="relative isolate rounded-md px-1.5 py-0.5 text-primary hover:bg-accent"
-          >
-            <Ripple />
-            {t.about.revealSettings}
-          </button>
+          <LinkButton onClick={() => void revealSettings()}>{t.about.revealSettings}</LinkButton>
         </div>
         <div className="flex min-h-7 items-center justify-between gap-3">
           <span className="shrink-0 text-muted-foreground">{t.about.quickstart}</span>
-          <button
-            type="button"
-            onClick={onQuickStart}
-            className="relative isolate rounded-md px-1.5 py-0.5 text-primary hover:bg-accent"
-          >
-            <Ripple />
-            {t.quickstart.reopen}
-          </button>
+          <LinkButton onClick={onQuickStart}>{t.quickstart.reopen}</LinkButton>
         </div>
         <div className="flex min-h-7 items-center justify-between gap-3">
           <span className="shrink-0 text-muted-foreground">{t.about.debugPanel}</span>
           <span className="flex items-center gap-1">
             {DEBUG_TARGETS.map(({ target, label }) => (
-              <button
+              <LinkButton
                 key={target}
-                type="button"
                 aria-label={fmt(t.about.debugLabel, { name: label })}
                 onClick={() => void openDevtools(target)}
-                className="relative isolate inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-primary hover:bg-accent"
+                className="inline-flex items-center gap-1"
               >
-                <Ripple />
                 <Bug size={12} aria-hidden className="shrink-0" />
                 {label}
-              </button>
+              </LinkButton>
             ))}
           </span>
         </div>
@@ -313,7 +292,10 @@ function AboutContent({ onQuickStart }: { onQuickStart: () => void }) {
             <button
               type="button"
               onClick={() => void commands.openUrl(item.url)}
-              className="relative isolate flex w-full items-center justify-between gap-2 rounded-md px-1 py-0.5 text-left hover:bg-accent"
+              className={cn(
+                "relative isolate flex w-full items-center justify-between gap-2 rounded-md px-1 py-0.5 text-left hover:bg-accent",
+                "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+              )}
             >
               <Ripple />
               <OverflowText>
@@ -334,7 +316,10 @@ function AboutContent({ onQuickStart }: { onQuickStart: () => void }) {
                 <button
                   type="button"
                   onClick={() => void commands.openUrl(item.url)}
-                  className="relative isolate flex w-full items-center justify-between gap-2 rounded-md px-1 py-0.5 text-left hover:bg-accent"
+                  className={cn(
+                    "relative isolate flex w-full items-center justify-between gap-2 rounded-md px-1 py-0.5 text-left hover:bg-accent",
+                    "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+                  )}
                 >
                   <Ripple />
                   <OverflowText>{item.name}</OverflowText>
@@ -355,14 +340,9 @@ function AboutContent({ onQuickStart }: { onQuickStart: () => void }) {
           </>
         )}
       </p>
-      <button
-        type="button"
-        onClick={() => setShowLicenses(true)}
-        className="relative isolate -mt-1 self-start rounded-md px-1 py-0.5 text-xs text-primary hover:bg-accent"
-      >
-        <Ripple />
+      <LinkButton onClick={() => setShowLicenses(true)} className="-mt-1 self-start px-1 text-xs">
         {t.about.licenses}
-      </button>
+      </LinkButton>
       {showLicenses && <LicensesDialog onClose={() => setShowLicenses(false)} />}
 
       {(ABOUT.sponsor.enabled || WECHAT_QR) && (

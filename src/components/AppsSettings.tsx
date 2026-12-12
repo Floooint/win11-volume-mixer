@@ -1,6 +1,7 @@
 import { Eye, EyeOff, FolderClosed, Pencil, Pin, Search } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { type AppAudio, commands } from "@/bindings";
+import { LinkButton } from "@/components/Button";
 import { AppAvatar } from "@/components/AppAvatar";
 import { IconButton } from "@/components/IconButton";
 import { RenameInput } from "@/components/OutputSettings";
@@ -250,14 +251,9 @@ export function AppsSettings() {
             {fmt(t.settings.appList.footnote, { max: MAX_SEEN_APPS })}
           </p>
           {settings.seenApps.length > 0 && (
-            <button
-              type="button"
-              onClick={() => void clear()}
-              className="relative isolate shrink-0 rounded-md px-1.5 py-0.5 text-xs text-primary hover:bg-accent"
-            >
-              <Ripple />
+            <LinkButton onClick={() => void clear()} className="shrink-0 text-xs">
               {t.common.clearHistory}
-            </button>
+            </LinkButton>
           )}
         </div>
         {error && <p className="px-1 text-xs text-destructive">{error}</p>}

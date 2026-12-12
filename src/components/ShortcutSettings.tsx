@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { commands, type Settings, type ShortcutAction, type ShortcutError } from "@/bindings";
+import { Button, LinkButton } from "@/components/Button";
 import { Ripple } from "@/components/Ripple";
 import { SettingRow, ShortcutInput } from "@/components/SettingControls";
 import { Tooltip } from "@/components/Tooltip";
@@ -104,19 +105,10 @@ export function ShortcutSettings({
   const shown = SHORTCUTS.filter(({ action }) => !(hideNextOutput && action === "nextOutput"));
   const outputsLink = (text: string) =>
     onOpenOutputs ? (
-      <button
-        type="button"
-        onClick={onOpenOutputs}
-        data-nav-skip
-        className={cn(
-          "relative isolate -mx-1 inline-flex items-center gap-1 rounded-md px-1 py-0.5 text-xs text-primary",
-          "hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-        )}
-      >
-        <Ripple />
+      <LinkButton onClick={onOpenOutputs} data-nav-skip className="-mx-1 inline-flex items-center gap-1 px-1 text-xs">
         {text}
         <ArrowRight size={11} aria-hidden className="shrink-0" />
-      </button>
+      </LinkButton>
     ) : (
       text
     );
@@ -138,18 +130,13 @@ export function ShortcutSettings({
             >
               {!favoritesOn && (
                 <Tooltip content={t.settings.nextFavoriteOutputEnableTip}>
-                  <button
-                    type="button"
+                  <Button
+                    variant="primary"
                     onClick={() => void save({ outputRow: "favorites" })}
-                    className={cn(
-                      "relative isolate inline-flex h-8 min-w-28 items-center justify-center rounded-md px-2 text-xs font-medium",
-                      "bg-primary text-primary-foreground hover:bg-primary/90",
-                      "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-                    )}
+                    className="inline-flex h-8 min-w-28 items-center justify-center px-2 text-xs"
                   >
-                    <Ripple />
                     {t.settings.nextFavoriteOutputEnable}
-                  </button>
+                  </Button>
                 </Tooltip>
               )}
             </SettingRow>

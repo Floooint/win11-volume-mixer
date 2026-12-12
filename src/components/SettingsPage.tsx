@@ -64,6 +64,7 @@ import {
   type WindowPolicy_Serialize as WindowPolicy,
   type VirtualAudio,
 } from "@/bindings";
+import { LinkButton } from "@/components/Button";
 import { AboutPage } from "@/components/AboutPage";
 import { useUpdateStatus } from "@/lib/update";
 import { focusFirstCard, isEntered, isTextInput, returnToCard } from "@/lib/keyboard-nav";
@@ -592,14 +593,9 @@ function SavedAppList({
       {apps.map((app) => (
         <li key={app.appId} className="flex items-center justify-between gap-2 py-0.5">
           <OverflowText>{app.name}</OverflowText>
-          <button
-            type="button"
-            onClick={() => onAction(app.appId)}
-            className="relative isolate shrink-0 rounded-md px-2 py-0.5 text-xs text-primary hover:bg-accent"
-          >
-            <Ripple />
+          <LinkButton onClick={() => onAction(app.appId)} className="shrink-0 px-2 text-xs">
             {actionLabel}
-          </button>
+          </LinkButton>
         </li>
       ))}
     </ul>
@@ -623,21 +619,15 @@ function SystemSoundLinks() {
     <nav aria-label={t.settings.systemLinks} className="flex shrink-0 flex-col items-end">
       <span className="flex items-center gap-1">
         {SYSTEM_PAGES.map(({ page, label }) => (
-          <button
+          <LinkButton
             key={page}
-            type="button"
             onClick={() => void open(page)}
-            className={cn(
-              // 内边距较小：三个链接和“恢复默认”要和页面标题放在同一行。
-              "relative isolate inline-flex items-center gap-1 rounded-md px-1 py-0.5 text-xs text-primary",
-              "hover:bg-accent",
-              "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-            )}
+            // 内边距较小：三个链接和“恢复默认”要和页面标题放在同一行。
+            className="inline-flex items-center gap-1 px-1 text-xs"
           >
-            <Ripple />
             {label}
             <ExternalLink size={11} aria-hidden className="shrink-0" />
-          </button>
+          </LinkButton>
         ))}
       </span>
       {error && <span className="text-11 text-destructive">{error}</span>}
@@ -814,21 +804,15 @@ function ResetPageButton({
 }) {
   return (
     <Tooltip content={changed ? fmt(t.settings.resetPageLabel, { page }) : t.settings.resetPageNone}>
-      <button
-        type="button"
+      <LinkButton
         // 用 aria-disabled 而不是 disabled：禁用的按钮收不到悬停，看不到原因。
         aria-disabled={!changed}
         onClick={() => changed && onClick()}
-        className={cn(
-          "relative isolate inline-flex shrink-0 items-center gap-1 rounded-md px-1 py-0.5 text-xs",
-          "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-          changed ? "text-primary hover:bg-accent" : "cursor-default text-muted-foreground/60",
-        )}
+        className="inline-flex shrink-0 items-center gap-1 px-1 text-xs"
       >
-        <Ripple disabled={!changed} />
         <RotateCcw size={12} aria-hidden className="shrink-0" />
         {t.settings.resetPage}
-      </button>
+      </LinkButton>
     </Tooltip>
   );
 }

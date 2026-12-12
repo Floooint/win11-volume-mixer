@@ -1,12 +1,8 @@
 import { type ReactNode, useEffect, useId, useRef } from "react";
 import { createPortal } from "react-dom";
-import { Ripple } from "@/components/Ripple";
-import { cn } from "@/lib/utils";
+import { Button } from "@/components/Button";
 
-const BUTTON = cn(
-  "relative isolate h-7 rounded-md px-3 text-xs transition-colors",
-  "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-);
+const BUTTON = "h-7 px-3 text-xs transition-colors";
 
 /**
  * 确认窗口：盖住整个窗口，点“取消”、按 Esc 或点外面关闭。
@@ -70,24 +66,12 @@ export function ConfirmDialog({
           {children}
         </div>
         <div className="mt-4 flex justify-end gap-2">
-          <button
-            ref={cancelRef}
-            type="button"
-            onClick={onCancel}
-            className={cn(BUTTON, "border border-border bg-card hover:bg-accent")}
-          >
-            <Ripple />
+          <Button ref={cancelRef} onClick={onCancel} className={BUTTON}>
             {cancelLabel}
-          </button>
-          <button
-            ref={confirmRef}
-            type="button"
-            onClick={onConfirm}
-            className={cn(BUTTON, "bg-primary font-medium text-primary-foreground hover:bg-primary/90")}
-          >
-            <Ripple />
+          </Button>
+          <Button ref={confirmRef} variant="primary" onClick={onConfirm} className={BUTTON}>
             {confirmLabel}
-          </button>
+          </Button>
         </div>
       </div>
     </div>,

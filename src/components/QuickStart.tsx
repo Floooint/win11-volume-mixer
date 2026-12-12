@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { commands, type Settings_Serialize } from "@/bindings";
+import { Button, LinkButton } from "@/components/Button";
 import { AmpSettings } from "@/components/AmpSettings";
 import { Expand } from "@/components/Expand";
 import { IconButton } from "@/components/IconButton";
@@ -171,7 +172,10 @@ export function QuickStart({ onClose }: { onClose: () => void }) {
           <button
             type="button"
             onClick={onClose}
-            className="relative isolate rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
+            className={cn(
+              "relative isolate rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground",
+              "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+            )}
           >
             <Ripple />
             {t.quickstart.skip}
@@ -291,20 +295,13 @@ function FooterButton({
   children: ReactNode;
 }) {
   return (
-    <button
-      type="button"
+    <Button
+      variant={primary ? "primary" : "secondary"}
       onClick={onClick}
-      className={cn(
-        "relative isolate h-8 rounded-md px-4 text-sm",
-        "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:outline-none",
-        primary
-          ? "bg-primary font-medium text-primary-foreground hover:bg-primary/90"
-          : "border border-border bg-card hover:bg-accent",
-      )}
+      className="h-8 px-4 text-sm focus-visible:ring-offset-1"
     >
-      <Ripple />
       {children}
-    </button>
+    </Button>
   );
 }
 
@@ -693,14 +690,9 @@ function TrayStep() {
         )}
         <span className="flex-1" />
         {!promoted && (
-          <button
-            type="button"
-            onClick={() => void commands.openSystemSettings("taskbar")}
-            className="relative isolate rounded-md px-1.5 py-0.5 text-xs text-primary hover:bg-accent"
-          >
-            <Ripple />
+          <LinkButton onClick={() => void commands.openSystemSettings("taskbar")} className="text-xs">
             {t.quickstart.trayOpenSettings}
-          </button>
+          </LinkButton>
         )}
       </div>
     </div>

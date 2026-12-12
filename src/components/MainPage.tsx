@@ -43,6 +43,7 @@ import {
   type Scene,
   type SceneApp,
 } from "@/bindings";
+import { Button } from "@/components/Button";
 import { Settings as SettingsIcon } from "@/components/animate-ui/icons/settings";
 import { VolumeOff } from "@/components/animate-ui/icons/volume-off";
 import { AppAvatar } from "@/components/AppAvatar";
@@ -189,22 +190,12 @@ function AutostartPrompt() {
       </p>
       {error && <p className="mt-1 text-xs text-destructive">{error}</p>}
       <div className="mt-2 flex justify-end gap-2">
-        <button
-          type="button"
-          onClick={() => void answer(false)}
-          className="relative isolate rounded-md border border-border bg-card px-3 py-1 text-xs hover:bg-accent"
-        >
-          <Ripple />
+        <Button onClick={() => void answer(false)} className="px-3 py-1 text-xs">
           {t.main.autostartLater}
-        </button>
-        <button
-          type="button"
-          onClick={() => void answer(true)}
-          className="relative isolate rounded-md bg-primary px-3 py-1 text-xs font-medium text-primary-foreground hover:bg-primary/90"
-        >
-          <Ripple />
+        </Button>
+        <Button variant="primary" onClick={() => void answer(true)} className="px-3 py-1 text-xs">
           {t.main.autostartEnable}
-        </button>
+        </Button>
       </div>
     </section>
   );
