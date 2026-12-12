@@ -34,7 +34,7 @@ import { PresetSetting, presetName } from "@/components/PresetSetting";
 import { RichText } from "@/components/RichText";
 import { Ripple } from "@/components/Ripple";
 import { SettingRow, SettingsCard, SettingsGroup } from "@/components/SettingControls";
-import { AccentSetting, TrayColorSetting } from "@/components/SettingsPage";
+import { AccentSetting, TrayColorSetting } from "@/components/ColorSettings";
 import {
   AppCardSetting,
   AppsReversedSetting,

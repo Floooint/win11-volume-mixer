@@ -319,8 +319,11 @@ export function BackgroundMuteSetting() {
   );
 }
 
-/** 共用设置项读写设置：当前设置、保存，几项是否都为默认值、把它们一起恢复默认（默认值尚未读到时视为默认）。 */
-function useSettingKeys() {
+/**
+ * 设置项读写设置：当前设置、默认值、保存，几项是否都为默认值、把它们一起恢复默认（默认值尚未读到时视为默认）。
+ * 共用设置项和设置各页共用。
+ */
+export function useSettingKeys() {
   const s = useSettingsStore((s) => s.settings);
   const defaults = useSettingsStore((s) => s.defaults);
   const save = useSettingsStore((s) => s.save);
@@ -328,7 +331,7 @@ function useSettingKeys() {
     !s || !defaults || keys.every((key) => s[key] === defaults[key]);
   const reset = (...keys: (keyof Settings)[]) =>
     defaults && void save(Object.fromEntries(keys.map((key) => [key, defaults[key]])));
-  return { s, save, isDefault, reset };
+  return { s, defaults, save, isDefault, reset };
 }
 
 export function ThemeSetting() {
