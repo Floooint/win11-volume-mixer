@@ -7,7 +7,7 @@ use super::{RECOVERY_SAVE_DELAY, State};
 use crate::audio::amp::Engine;
 use crate::audio::app_info;
 use crate::audio::background::{self, Factor};
-use crate::audio::boost::{self, Ducked, Effect};
+use crate::audio::boost::{self, AmpConfig, Ducked, Effect};
 use crate::audio::fade;
 
 impl State {
@@ -37,12 +37,28 @@ impl State {
             .filter(|s| s.pid != 0 && s.pid != own)
             .map(|s| (s.pid, s.app.app_id.clone()))
             .collect();
+        let unboostable = self.unboostable_apps(&session_pids, tree_changed, own);
+        let (structural, changed) = self.write_ducked(&unboostable, now, tree_changed, own);
+        self.sync_engines(&unboostable, &session_pids, own);
+        if structural || changed {
+            self.mark_recovery(structural);
+        }
+    }
+
+    /// 不能放大的应用：进程树不能录（`blocked_pids`）或放大线程出错退出的。同时按需重读父进程表、
+    /// 清理出错退出的放大线程，并记下其中要放大的应用，主窗口标出（`boost_failed`）。
+    fn unboostable_apps(
+        &mut self,
+        session_pids: &HashMap<u32, String>,
+        tree_changed: bool,
+        own: u32,
+    ) -> HashSet<String> {
         if !self.amp.enabled {
             self.parents.clear();
             self.blocked_pids.clear();
         } else if tree_changed {
             self.parents = app_info::parent_pids();
-            let blocked = boost::blocked_pids(&session_pids, &self.parents, own);
+            let blocked = boost::blocked_pids(session_pids, &self.parents, own);
             if blocked != self.blocked_pids && !blocked.is_empty() {
                 eprintln!("[amp] 这些进程的进程树里有本程序或别的应用，不能放大：{blocked:?}");
             }
@@ -68,7 +84,7 @@ impl State {
             .values()
             .filter(|s| s.pid != 0 && s.pid != own && !s.is_expired())
             .map(|s| {
-                let root = boost::capture_root(s.pid, &session_pids, &self.parents);
+                let root = boost::capture_root(s.pid, session_pids, &self.parents);
                 (root, s.device_id.as_str(), s.app.app_id.as_str())
             })
             .collect();
@@ -78,22 +94,29 @@ impl State {
             .filter(|&&(r, d, _)| failed.contains(&(r, d.to_owned())))
             .map(|&(_, _, app_id)| app_id)
             .collect();
-        // 进程树不能录、放大失败的应用不放大，也不压低（减小不录音，不受影响）。
-        let target = |app_id: &str| match self.amp.effect_of(app_id) {
-            Some(Effect::Boost(_))
-                if blocked_apps.contains(app_id) || failed_apps.contains(app_id) =>
-            {
-                None
-            }
-            effect => effect,
-        };
         self.boost_failed = failed_apps
             .iter()
             .chain(&blocked_apps)
             .filter(|a| matches!(self.amp.effect_of(a), Some(Effect::Boost(_))))
             .map(|a| (*a).to_owned())
             .collect();
+        blocked_apps
+            .into_iter()
+            .chain(failed_apps)
+            .map(str::to_owned)
+            .collect()
+    }
 
+    /// 按放大、减小的比例和后台系数压低或还原各会话的音量，并记下已压低的会话（`ducked_sessions`）。
+    /// 返回（增减了压低的应用，改了用户音量或比例），用来决定恢复文件何时写。
+    fn write_ducked(
+        &mut self,
+        unboostable: &HashSet<String>,
+        now: Instant,
+        tree_changed: bool,
+        own: u32,
+    ) -> (bool, bool) {
+        let target = |app_id: &str| effect(&self.amp, unboostable, app_id);
         // 按应用分组：会话标识和当前音量。
         let mut apps: HashMap<&str, Vec<(&str, f32)>> = HashMap::new();
         for (id, session) in &self.sessions {
@@ -187,16 +210,26 @@ impl State {
             .filter(|(_, s)| self.ducked.contains_key(&s.app.app_id) && s.pid != own)
             .map(|(id, _)| id.clone())
             .collect();
-        // 放大线程：要放大的应用里正在出声的进程，从同一应用最上层的会话进程录。
+        (structural, changed)
+    }
+
+    /// 放大线程：要放大的应用里正在出声的进程，从同一应用最上层的会话进程录；不再要放大的停掉。
+    fn sync_engines(
+        &mut self,
+        unboostable: &HashSet<String>,
+        session_pids: &HashMap<u32, String>,
+        own: u32,
+    ) {
         let mut wanted: HashMap<u32, (String, f32)> = HashMap::new();
         for session in self.sessions.values() {
             if session.pid == 0 || session.pid == own || !session.is_active() {
                 continue;
             }
-            let Some(Effect::Boost(boost)) = target(&session.app.app_id) else {
+            let Some(Effect::Boost(boost)) = effect(&self.amp, unboostable, &session.app.app_id)
+            else {
                 continue;
             };
-            let root = boost::capture_root(session.pid, &session_pids, &self.parents);
+            let root = boost::capture_root(session.pid, session_pids, &self.parents);
             wanted
                 .entry(root)
                 .or_insert_with(|| (session.device_id.clone(), boost / self.amp.duck));
@@ -206,7 +239,7 @@ impl State {
                 .get(pid)
                 .is_some_and(|(device, _)| *device == engine.device_id)
         });
-        // 放大失败的应用不在 `wanted` 里（`target` 为 `None`），不会重试。
+        // 放大失败的应用不在 `wanted` 里（`effect` 为 `None`），不会重试。
         for (pid, (device, gain)) in wanted {
             match self.engines.get(&pid) {
                 Some(engine) => engine.set(gain, self.amp.limiter),
@@ -216,9 +249,6 @@ impl State {
                     self.engines.insert(pid, engine);
                 }
             }
-        }
-        if structural || changed {
-            self.mark_recovery(structural);
         }
     }
 
@@ -298,5 +328,13 @@ impl State {
         if let Some(path) = &self.amp.recovery {
             boost::save_recovery(path, &self.ducked, &self.restored);
         }
+    }
+}
+
+/// 应用要怎么处理；不能放大的应用（`unboostable`）不放大，也不压低（减小不录音，不受影响）。
+fn effect(amp: &AmpConfig, unboostable: &HashSet<String>, app_id: &str) -> Option<Effect> {
+    match amp.effect_of(app_id) {
+        Some(Effect::Boost(_)) if unboostable.contains(app_id) => None,
+        effect => effect,
     }
 }
