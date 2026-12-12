@@ -1025,15 +1025,16 @@ impl Config {
             }
             None => (None, false),
         };
-        let mut settings = settings.unwrap_or_default();
-        settings = settings.normalized();
+        let mut settings = settings.unwrap_or_default().normalized();
 
-        // 仅用于对比测量，不写回文件。
-        match std::env::var("VOLUME_MIXER_WINDOW").as_deref() {
-            Ok("resident" | "keep") => settings.window_policy = WindowPolicy::Resident,
-            Ok("silent" | "destroy") => settings.window_policy = WindowPolicy::Silent,
-            Ok("smart") => settings.window_policy = WindowPolicy::Smart,
-            _ => {}
+        // 仅开发版，用于对比测量。改的是内存里的设置，之后保存时会写进设置文件，所以正式版不读它。
+        if cfg!(debug_assertions) {
+            match std::env::var("VOLUME_MIXER_WINDOW").as_deref() {
+                Ok("resident" | "keep") => settings.window_policy = WindowPolicy::Resident,
+                Ok("silent" | "destroy") => settings.window_policy = WindowPolicy::Silent,
+                Ok("smart") => settings.window_policy = WindowPolicy::Smart,
+                _ => {}
+            }
         }
 
         Self {

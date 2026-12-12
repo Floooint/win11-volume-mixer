@@ -495,7 +495,6 @@ fn monitor_rects(monitor: &tauri::Monitor) -> (Rect, Rect) {
     };
     let area = monitor.work_area();
     let screen = to_rect(*monitor.position(), *monitor.size());
-    #[allow(unused_mut)]
     let mut work_area = reserve_autohide_taskbar(
         screen,
         to_rect(area.position, area.size),
@@ -503,8 +502,7 @@ fn monitor_rects(monitor: &tauri::Monitor) -> (Rect, Rect) {
     );
     // 仅开发版：`VOLUME_MIXER_TASKBAR=top` 时当作任务栏在上方（把工作区移到屏幕底部），
     // 用来在不移动任务栏的情况下查看面板从上往下展开的样子。
-    #[cfg(debug_assertions)]
-    if std::env::var("VOLUME_MIXER_TASKBAR").as_deref() == Ok("top") {
+    if cfg!(debug_assertions) && std::env::var("VOLUME_MIXER_TASKBAR").as_deref() == Ok("top") {
         work_area.y = screen.bottom() - work_area.height;
     }
     (screen, work_area)
@@ -2083,6 +2081,50 @@ fn hide_on_blur<R: Runtime>(app: &AppHandle<R>) {
     hide(&window.as_ref().window());
 }
 
+/// 可以打开调试面板的窗口。
+#[derive(Debug, Clone, Copy, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum DevtoolsTarget {
+    Main,
+    Settings,
+}
+
+/// 打开窗口网页的调试面板（WebView2 开发者工具，单独的普通窗口，可最小化、最大化、关闭）。
+/// 正式版创建窗口时关闭了开发者工具，这里先临时开启；窗口重新创建后恢复关闭。
+pub fn open_devtools<R: Runtime>(
+    app: &AppHandle<R>,
+    target: DevtoolsTarget,
+) -> crate::error::AppResult<()> {
+    let label = match target {
+        DevtoolsTarget::Main => MAIN,
+        DevtoolsTarget::Settings => crate::settings_window::LABEL,
+    };
+    let failed = || {
+        crate::error::AppError::new(
+            crate::error::ErrorCode::ShellFailure,
+            &crate::strings::t().errors.cannot_open,
+        )
+    };
+    let window = app.get_webview_window(label).ok_or_else(failed)?;
+    window
+        .with_webview(|webview| {
+            // SAFETY: 在主线程上使用该窗口自己的 WebView2 对象。
+            let result = unsafe {
+                webview.controller().CoreWebView2().and_then(|core| {
+                    core.Settings()?.SetAreDevToolsEnabled(true)?;
+                    core.OpenDevToolsWindow()
+                })
+            };
+            if let Err(e) = result {
+                eprintln!("[window] 打开调试面板失败：{e}");
+            }
+        })
+        .map_err(|e| {
+            eprintln!("[window] 打开调试面板失败：{e}");
+            failed()
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2497,48 +2539,4 @@ mod tests {
         assert!(x >= 1920.0 && x + W <= 3840.0);
         assert_eq!(y, 1032.0 - H - 12.0);
     }
-}
-
-/// 可以打开调试面板的窗口。
-#[derive(Debug, Clone, Copy, Deserialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub enum DevtoolsTarget {
-    Main,
-    Settings,
-}
-
-/// 打开窗口网页的调试面板（WebView2 开发者工具，单独的普通窗口，可最小化、最大化、关闭）。
-/// 正式版创建窗口时关闭了开发者工具，这里先临时开启；窗口重新创建后恢复关闭。
-pub fn open_devtools<R: Runtime>(
-    app: &AppHandle<R>,
-    target: DevtoolsTarget,
-) -> crate::error::AppResult<()> {
-    let label = match target {
-        DevtoolsTarget::Main => MAIN,
-        DevtoolsTarget::Settings => crate::settings_window::LABEL,
-    };
-    let failed = || {
-        crate::error::AppError::new(
-            crate::error::ErrorCode::ShellFailure,
-            &crate::strings::t().errors.cannot_open,
-        )
-    };
-    let window = app.get_webview_window(label).ok_or_else(failed)?;
-    window
-        .with_webview(|webview| {
-            // SAFETY: 在主线程上使用该窗口自己的 WebView2 对象。
-            let result = unsafe {
-                webview.controller().CoreWebView2().and_then(|core| {
-                    core.Settings()?.SetAreDevToolsEnabled(true)?;
-                    core.OpenDevToolsWindow()
-                })
-            };
-            if let Err(e) = result {
-                eprintln!("[window] 打开调试面板失败：{e}");
-            }
-        })
-        .map_err(|e| {
-            eprintln!("[window] 打开调试面板失败：{e}");
-            failed()
-        })
 }

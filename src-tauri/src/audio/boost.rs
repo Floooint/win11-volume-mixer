@@ -58,24 +58,6 @@ pub struct AmpConfig {
     pub fade: FadeTime,
 }
 
-impl Default for AmpConfig {
-    fn default() -> Self {
-        Self {
-            enabled: false,
-            overall: None,
-            apps: HashMap::new(),
-            limiter: LimiterMode::default(),
-            duck: 0.03,
-            recovery: None,
-            reduce_enabled: false,
-            reduce_overall: None,
-            reduce_apps: HashMap::new(),
-            background: HashMap::new(),
-            fade: None,
-        }
-    }
-}
-
 impl AmpConfig {
     pub fn from_settings(settings: &Settings, recovery: Option<PathBuf>) -> Self {
         let multiplier = |percent: u32| percent as f32 / 100.0;

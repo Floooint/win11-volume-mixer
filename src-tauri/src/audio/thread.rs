@@ -872,8 +872,7 @@ impl State {
         for i in 0..count {
             // 单个会话读取失败（通常是刚好退出）只跳过它，不影响其他会话的跟踪和清理。
             let (control, id) = match read_session(&list, i) {
-                Ok(Some(session)) => session,
-                Ok(None) => continue,
+                Ok(session) => session,
                 Err(e) => {
                     eprintln!("[audio] 读取会话失败：{e}");
                     continue;
@@ -1429,10 +1428,10 @@ fn patch_app(last: &mut AudioSnapshot, app_id: &str, patch: impl FnOnce(&mut Vol
 fn read_session(
     list: &IAudioSessionEnumerator,
     i: i32,
-) -> windows_core::Result<Option<(IAudioSessionControl2, String)>> {
+) -> windows_core::Result<(IAudioSessionControl2, String)> {
     let control: IAudioSessionControl2 = unsafe { list.GetSession(i)? }.cast()?;
     let id = session::instance_id(&control)?;
-    Ok(Some((control, id)))
+    Ok((control, id))
 }
 
 #[derive(PartialEq, Eq, Hash)]
